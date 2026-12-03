@@ -85,7 +85,7 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
     iniciarTransicion(async () => {
       const respuesta = await crearOrden(formData);
       if (respuesta?.ok) {
-        router.push(`/ordenes/${respuesta.id}`);
+        router.push(`/ordenes/${respuesta.id}?creada=1`);
         router.refresh();
       } else {
         setErrores(respuesta?.errores ?? ['Ocurrió un error inesperado']);
@@ -103,7 +103,8 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
       )}
 
       <div className="tarjeta">
-        <h2>Datos de la orden</h2>
+        <h2 className="paso"><span>1</span> Datos de la orden</h2>
+        <p className="ayuda">¿A quién le compras y para cuándo necesitas la tela?</p>
         <div className="rejilla">
           <div className="campo">
             <label htmlFor="proveedor">Proveedor *</label>
@@ -119,19 +120,23 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
             <input id="fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} required />
           </div>
           <div className="campo">
-            <label htmlFor="fechaProgramada">Fecha programada *</label>
+            <label htmlFor="fechaProgramada">Fecha programada de llegada *</label>
             <input id="fechaProgramada" type="date" value={fechaProgramada} min={fecha}
               onChange={(e) => setFechaProgramada(e.target.value)} required />
           </div>
         </div>
         <div className="campo">
-          <label htmlFor="observaciones">Observaciones</label>
+          <label htmlFor="observaciones">Observaciones (opcional)</label>
           <textarea id="observaciones" rows={2} value={observaciones} onChange={(e) => setObservaciones(e.target.value)} maxLength={1000} />
         </div>
       </div>
 
       <div className="tarjeta">
-        <h2>Telas</h2>
+        <h2 className="paso"><span>2</span> Telas que vas a pedir</h2>
+        <p className="ayuda">
+          Escribe la referencia: si la tela ya existe, se completa sola. Si es nueva, escribe su nombre y sube una foto.
+          Usa <strong>+ Agregar otra tela</strong> si el pedido trae varias.
+        </p>
         <datalist id="referencias-telas">
           {telas.map((t) => (
             <option key={t.id} value={t.referencia}>{t.nombre}</option>
@@ -207,14 +212,17 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
         <button type="button" className="secundario" onClick={agregarLinea}>+ Agregar otra tela</button>
       </div>
 
-      <div className="tarjeta totales">
-        <span>
-          Valor total a pagar:{' '}
-          <strong>{formatoMoneda(redondear(lineas.reduce((s, l) => s + calcularSubtotal(l.metraje, l.precioUnitario), 0)))}</strong>
-        </span>
+      <div className="tarjeta">
+        <h2 className="paso"><span>3</span> Revisa y guarda</h2>
+        <div className="resumen-final">
+          <span>{lineas.length} tela{lineas.length === 1 ? '' : 's'}</span>
+          <span>
+            Valor total a pagar:{' '}
+            <strong>{formatoMoneda(redondear(lineas.reduce((s, l) => s + calcularSubtotal(l.metraje, l.precioUnitario), 0)))}</strong>
+          </span>
+        </div>
+        <button type="submit" className="grande" disabled={enviando}>{enviando ? 'Guardando…' : 'Guardar orden de compra'}</button>
       </div>
-
-      <button type="submit" disabled={enviando}>{enviando ? 'Guardando…' : 'Guardar orden de compra'}</button>
     </form>
   );
 }

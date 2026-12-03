@@ -83,6 +83,11 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
   // Todo cuadra = todas las telas aceptadas (solo se pueden aceptar si están dentro de la tolerancia).
   const todoDecidido = estados.every((e) => e.resultado);
   const todoBien = todoDecidido && estados.every((e) => e.resultado === 'ACEPTADA');
+  // Unas telas aceptadas y otras devueltas: se puede recibir parcialmente (se sugiere por defecto).
+  const esParcial = todoDecidido && estados.some((e) => e.resultado === 'ACEPTADA') && estados.some((e) => e.resultado === 'DEVUELTA');
+  const opcionesEstado = ESTADOS_RECEPCION_CON_PROBLEMA.filter((e) => e !== 'RECIBIDA_PARCIAL' || esParcial);
+  const estadoElegido = opcionesEstado.includes(estadoOrden) ? estadoOrden : esParcial ? 'RECIBIDA_PARCIAL' : '';
+  const justificacionObligatoria = estadoElegido === 'DEVUELTA' || estadoElegido === 'RECIBIDA_PARCIAL';
 
   function enviar(evento) {
     evento.preventDefault();
@@ -91,7 +96,7 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
 
     const datos = {
       fechaLlegada,
-      estadoOrden: todoBien ? null : estadoOrden || null,
+      estadoOrden: todoBien ? null : estadoElegido || null,
       justificacionEstado: todoBien ? '' : justificacionEstado,
       observaciones,
       lineas: lineas.map((l, i) => ({
@@ -106,7 +111,7 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
     iniciarTransicion(async () => {
       const respuesta = await guardar(datos);
       if (respuesta?.ok) {
-        router.push('/recepcion');
+        router.push(`/recepcion?verificada=${encodeURIComponent(pedido.numero)}`);
         router.refresh();
       } else {
         setErrores(respuesta?.errores ?? ['Ocurrió un error inesperado']);
@@ -123,7 +128,9 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
         </div>
       )}
 
-      <div className="tarjeta rejilla">
+      <div className="tarjeta">
+        <h2 className="paso"><span>1</span> ¿Cuándo llegó?</h2>
+        <div className="rejilla">
         <div>
           <label>Proveedor</label>
           <div>{pedido.proveedor}</div>
@@ -143,7 +150,14 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
             <div style={{ whiteSpace: 'pre-wrap' }}>{pedido.observaciones}</div>
           </div>
         )}
+        </div>
       </div>
+
+      <h2 className="paso"><span>2</span> Registra los rollos de cada tela</h2>
+      <p className="ayuda">
+        Escribe los metros de cada rollo (presiona <strong>Enter</strong> para pasar al siguiente). El sistema suma solo y te dice
+        si está dentro de la tolerancia. Luego marca si la tela se acepta o se devuelve.
+      </p>
 
       {pedido.detalles.map((tela, i) => {
         const linea = lineas[i];
@@ -249,6 +263,7 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
       })}
 
       <div className="tarjeta">
+        <h2 className="paso"><span>3</span> Revisa y guarda</h2>
         <div className="resumen-metros" style={{ fontSize: '1.05rem', marginBottom: '1rem' }}>
           <span>Total pedido: <strong>{formatoNumero(pedido.totalPedido)} m</strong></span>
           <span>Total llegado: <strong>{formatoNumero(totalLlegado)} m</strong></span>
@@ -265,33 +280,47 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
           <div className="devolucion" style={{ marginBottom: '1rem' }}>
             <h3>Hay telas que no cuadran</h3>
             <p className="nota" style={{ marginTop: 0 }}>
-              Para guardar debes escoger qué pasa con el pedido. Usa <strong>Pendiente por verificación</strong> si llegó mal pero
-              aún no se ha decidido si se recibe o se devuelve.
+              Para guardar debes escoger qué pasa con el pedido.
+              {esParcial && <> Si se quedan las telas aceptadas y se devuelven las demás, usa <strong>Recibida parcialmente</strong>.</>}{' '}
+              Usa <strong>Pendiente por verificación</strong> si llegó mal pero aún no se ha decidido qué hacer.
             </p>
             <div className="rejilla">
               <div className="campo">
                 <label htmlFor="estadoOrden">Estado del pedido *</label>
-                <select id="estadoOrden" value={estadoOrden} onChange={(e) => setEstadoOrden(e.target.value)} required>
+                <select id="estadoOrden" value={estadoElegido} onChange={(e) => setEstadoOrden(e.target.value)} required>
                   <option value="">Selecciona…</option>
-                  {ESTADOS_RECEPCION_CON_PROBLEMA.map((valor) => (
+                  {opcionesEstado.map((valor) => (
                     <option key={valor} value={valor}>{ESTADOS_ORDEN[valor]}</option>
                   ))}
                 </select>
-                {estadoOrden === 'DEVUELTA' && <div className="nota">El estado Devuelta es permanente: no se podrá cambiar después.</div>}
+                {(estadoElegido === 'DEVUELTA' || estadoElegido === 'RECIBIDA_PARCIAL') && (
+                  <div className="nota">{ESTADOS_ORDEN[estadoElegido]} es permanente: no se podrá cambiar después.</div>
+                )}
+                {estadoElegido === 'RECIBIDA_PARCIAL' && (
+                  <div className="nota">Solo se pagará lo de las telas aceptadas.</div>
+                )}
               </div>
               <div className="campo" style={{ gridColumn: 'span 2' }}>
                 <label htmlFor="justificacionEstado">
-                  {estadoOrden === 'DEVUELTA' ? 'Justificación de la devolución *' : 'Justificación (opcional)'}
+                  {estadoElegido === 'DEVUELTA'
+                    ? 'Justificación de la devolución *'
+                    : estadoElegido === 'RECIBIDA_PARCIAL'
+                      ? '¿Por qué solo se reciben algunas telas? *'
+                      : 'Justificación (opcional)'}
                 </label>
                 <textarea
                   id="justificacionEstado"
                   rows={2}
                   maxLength={1000}
-                  minLength={estadoOrden === 'DEVUELTA' ? 10 : undefined}
-                  required={estadoOrden === 'DEVUELTA'}
+                  minLength={justificacionObligatoria ? 10 : undefined}
+                  required={justificacionObligatoria}
                   value={justificacionEstado}
                   onChange={(e) => setJustificacionEstado(e.target.value)}
-                  placeholder="Ej.: llegaron 500 m de 200 pedidos y la alpaca roja venía manchada."
+                  placeholder={
+                    estadoElegido === 'RECIBIDA_PARCIAL'
+                      ? 'Ej.: se recibe la alpaca roja; el dril azul llegó manchado y se devuelve.'
+                      : 'Ej.: llegaron 500 m de 200 pedidos y la alpaca roja venía manchada.'
+                  }
                 />
               </div>
             </div>
@@ -301,7 +330,7 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
           <label htmlFor="observaciones">Observaciones generales</label>
           <textarea id="observaciones" rows={2} maxLength={1000} value={observaciones} onChange={(e) => setObservaciones(e.target.value)} />
         </div>
-        <button type="submit" disabled={enviando}>{enviando ? 'Guardando…' : 'Guardar verificación'}</button>
+        <button type="submit" className="grande" disabled={enviando}>{enviando ? 'Guardando…' : 'Guardar verificación'}</button>
       </div>
     </form>
   );

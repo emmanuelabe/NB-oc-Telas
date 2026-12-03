@@ -1,30 +1,50 @@
 // Lógica y acceso a datos de las órdenes de compra.
 import { prisma } from '@/lib/prisma';
 import { guardarImagen, eliminarImagen } from '@/lib/uploads';
-import {
-  aFechaDB,
-  deFechaDB,
-  numeroOC,
-  ESTADOS_ORDEN,
-  ESTADOS_FINALES,
-  ESTADOS_SOLO_VERIFICADOS,
-  ESTADOS_CON_JUSTIFICACION,
-} from '@/lib/formato';
-import { calcularSubtotal, redondear, evaluarTolerancia } from '@/lib/reglas';
+import { aFechaDB, deFechaDB, numeroOC, ESTADOS_ORDEN, ESTADOS_FINALES, TRANSICIONES_MANUALES } from '@/lib/formato';
+import { calcularSubtotal, calcularPago, redondear } from '@/lib/reglas';
 
 export const POR_PAGINA = 20;
 
+/** Último cambio de estado: cuándo, quién y por qué. */
+const incluirMovimiento = {
+  cambiosEstado: { orderBy: { id: 'desc' }, take: 1, include: { usuario: { select: { nombre: true } } } },
+  recepcion: { select: { fechaLlegada: true, registradaEn: true } },
+};
+
+function aMovimiento(orden) {
+  const c = orden.cambiosEstado?.[0];
+  return {
+    ultimoMovimiento: c
+      ? { fecha: c.fecha.toISOString(), usuario: c.usuario.nombre, justificacion: c.justificacion, estado: c.estadoNuevo }
+      : null,
+    llegada: orden.recepcion
+      ? { fecha: deFechaDB(orden.recepcion.fechaLlegada), registradaEn: orden.recepcion.registradaEn.toISOString() }
+      : null,
+  };
+}
+
 const incluirDetalle = {
+  ...incluirMovimiento,
   proveedor: { select: { id: true, nombre: true, telefono: true, correo: true } },
   detalles: {
     orderBy: { id: 'asc' },
-    include: { tela: { select: { id: true, referencia: true, nombre: true, fotoUrl: true } } },
+    include: {
+      tela: { select: { id: true, referencia: true, nombre: true, fotoUrl: true } },
+      recepcion: { select: { resultado: true, motivoDevolucion: true, detalleDevolucion: true } },
+    },
   },
 };
 
 /** Convierte la orden de la BD a un objeto simple (sin Decimal ni Date). */
 function aOrdenPlana(orden) {
+  const lineas = orden.detalles.map((d) => ({
+    subtotal: calcularSubtotal(d.metraje, d.precioUnitario),
+    resultado: d.recepcion?.resultado ?? null,
+  }));
+  const pago = calcularPago(orden.estado, lineas);
   return {
+    valorAPagar: pago.valorAPagar,
     id: orden.id,
     numero: numeroOC(orden.id),
     fecha: deFechaDB(orden.fecha),
@@ -33,7 +53,8 @@ function aOrdenPlana(orden) {
     observaciones: orden.observaciones,
     valorTotal: Number(orden.valorTotal),
     proveedor: orden.proveedor,
-    detalles: orden.detalles.map((d) => ({
+    ...aMovimiento(orden),
+    detalles: orden.detalles.map((d, i) => ({
       id: d.id,
       telaId: d.tela.id,
       referencia: d.tela.referencia,
@@ -41,7 +62,12 @@ function aOrdenPlana(orden) {
       fotoUrl: d.tela.fotoUrl,
       metraje: Number(d.metraje),
       precioUnitario: Number(d.precioUnitario),
-      subtotal: calcularSubtotal(d.metraje, d.precioUnitario),
+      subtotal: lineas[i].subtotal,
+      // Resultado de la verificación de esta tela y si finalmente se recibe (null = por definir).
+      resultado: lineas[i].resultado,
+      motivoDevolucion: d.recepcion?.motivoDevolucion ?? null,
+      detalleDevolucion: d.recepcion?.detalleDevolucion ?? null,
+      recibida: pago.porLinea[i],
     })),
   };
 }
@@ -54,13 +80,14 @@ function rangoFechas(desde, hasta) {
   return { ...(inicio && { gte: inicio }), ...(fin && { lte: fin }) };
 }
 
-/** Búsqueda por referencia de tela, fecha de la orden y/o fecha programada, paginada. */
+/** Búsqueda por referencia de tela, proveedor, fecha de la orden y/o fecha programada, paginada. */
 export async function listarOrdenes({
   referencia = '',
   desde = '',
   hasta = '',
   progDesde = '',
   progHasta = '',
+  proveedorId = null,
   pagina = 1,
 } = {}) {
   const where = {};
@@ -72,6 +99,7 @@ export async function listarOrdenes({
   if (fecha) where.fecha = fecha;
   const fechaProgramada = rangoFechas(progDesde, progHasta);
   if (fechaProgramada) where.fechaProgramada = fechaProgramada;
+  if (proveedorId) where.proveedorId = proveedorId;
 
   const [total, ordenes] = await prisma.$transaction([
     prisma.ordenCompra.count({ where }),
@@ -168,72 +196,46 @@ export async function crearOrden(datos, fotos) {
   }
 }
 
-/** true si la verificación existe y todo cuadró: todas las telas aceptadas y dentro de la tolerancia. */
-export function verificacionTodoBien(recepcion) {
-  if (!recepcion) return false;
-  return recepcion.detalles.every((d) => {
-    if (d.resultado !== 'ACEPTADA') return false;
-    const llegado = redondear(d.rollos.reduce((s, r) => s + Number(r.metraje), 0));
-    return evaluarTolerancia(Number(d.ordenDetalle.metraje), llegado).dentro;
-  });
-}
-
 /**
- * Cambia el estado de la orden a mano y lo registra en el historial. Reglas:
- * - Devuelta es permanente: no se puede cambiar después.
- * - Anulada y Devuelta exigen justificación.
- * - Devuelta y Pendiente por verificación solo después de verificar.
- * - Recibida solo si se verificó y todo cuadró, o desde "Pendiente por verificación"
- *   con justificación (la empresa decide quedarse con el pedido aunque no cuadró).
+ * Cambia el estado de la orden a mano y lo registra en el historial.
+ * Solo se permiten las transiciones de TRANSICIONES_MANUALES y siempre con justificación:
+ * - Pendiente -> Anulada.
+ * - Pendiente por verificación -> Recibida o Devuelta.
+ * - Recibida, Devuelta y Anulada son permanentes.
  */
 export async function cambiarEstadoOrden({ id, estado, justificacion, usuarioId, minimoJustificacion }) {
   return prisma.$transaction(async (tx) => {
     const orden = await tx.ordenCompra.findUnique({
       where: { id },
-      select: {
-        estado: true,
-        recepcion: {
-          select: {
-            detalles: {
-              select: { resultado: true, rollos: { select: { metraje: true } }, ordenDetalle: { select: { metraje: true } } },
-            },
-          },
-        },
-      },
+      select: { estado: true, recepcion: { select: { detalles: { select: { resultado: true } } } } },
     });
     if (!orden) return { ok: false, error: 'La orden no existe' };
-    if (ESTADOS_FINALES.includes(orden.estado)) {
-      return { ok: false, error: 'Este pedido fue devuelto: su estado es permanente y no se puede cambiar.' };
-    }
-    if (orden.estado === estado) return { ok: false, error: 'La orden ya está en ese estado' };
 
-    const verificada = Boolean(orden.recepcion);
-    const nombre = ESTADOS_ORDEN[estado];
-    if (!verificada && ESTADOS_SOLO_VERIFICADOS.includes(estado)) {
-      return { ok: false, error: `Solo se puede marcar como "${nombre}" después de verificar el pedido.` };
+    const actual = ESTADOS_ORDEN[orden.estado];
+    if (ESTADOS_FINALES.includes(orden.estado)) {
+      return { ok: false, error: `Este pedido ya está "${actual}": su estado es permanente y no se puede cambiar.` };
     }
-    if (estado === 'RECIBIDA' && !verificacionTodoBien(orden.recepcion)) {
-      if (orden.estado !== 'POR_VERIFICAR') {
+    const permitidos = TRANSICIONES_MANUALES[orden.estado] ?? [];
+    if (!permitidos.includes(estado)) {
+      const opciones = permitidos.map((e) => `"${ESTADOS_ORDEN[e]}"`).join(' o ');
+      return { ok: false, error: `Un pedido "${actual}" solo puede pasar a ${opciones || 'ningún otro estado'}.` };
+    }
+    if (estado === 'RECIBIDA_PARCIAL') {
+      const resultados = orden.recepcion?.detalles.map((d) => d.resultado) ?? [];
+      if (!resultados.includes('ACEPTADA') || !resultados.includes('DEVUELTA')) {
         return {
           ok: false,
-          error:
-            'Solo se puede marcar como "Recibida" si el pedido fue verificado y todo cuadró, o si está "Pendiente por verificación" (con justificación).',
-        };
-      }
-      if (justificacion.length < minimoJustificacion) {
-        return {
-          ok: false,
-          error: `El pedido no cuadró en la verificación. Para recibirlo de todas formas escribe una justificación de al menos ${minimoJustificacion} caracteres.`,
+          error: 'Solo se puede recibir parcialmente si en la verificación hay telas aceptadas y telas devueltas.',
         };
       }
     }
-    if (ESTADOS_CON_JUSTIFICACION.includes(estado) && justificacion.length < minimoJustificacion) {
-      return { ok: false, error: `Para marcar como "${nombre}" escribe una justificación de al menos ${minimoJustificacion} caracteres.` };
+    if (justificacion.length < minimoJustificacion) {
+      return { ok: false, error: `Escribe una justificación de al menos ${minimoJustificacion} caracteres.` };
     }
 
     await tx.ordenCompra.update({ where: { id }, data: { estado } });
     await tx.cambioEstadoOrden.create({
-      data: { ordenCompraId: id, usuarioId, estadoAnterior: orden.estado, estadoNuevo: estado, justificacion: justificacion || null },
+      data: { ordenCompraId: id, usuarioId, estadoAnterior: orden.estado, estadoNuevo: estado, justificacion },
     });
     return { ok: true };
   });
@@ -253,5 +255,59 @@ export async function listarCambiosEstado(ordenCompraId) {
     estadoAnterior: c.estadoAnterior,
     estadoNuevo: c.estadoNuevo,
     justificacion: c.justificacion,
+  }));
+}
+
+/** Apartados de la página "Pedidos", en el orden en que se muestran. */
+export const SECCIONES_PEDIDOS = ['PENDIENTE', 'POR_VERIFICAR', 'RECIBIDA', 'RECIBIDA_PARCIAL', 'DEVUELTA', 'ANULADA'];
+export const PEDIDOS_POR_PAGINA = 24;
+
+/** Cuántos pedidos hay en cada estado: { PENDIENTE: 3, RECIBIDA: 10, ... } */
+export async function contarPedidosPorEstado() {
+  const grupos = await prisma.ordenCompra.groupBy({ by: ['estado'], _count: { _all: true } });
+  const conteo = Object.fromEntries(SECCIONES_PEDIDOS.map((e) => [e, 0]));
+  for (const g of grupos) conteo[g.estado] = g._count._all;
+  return conteo;
+}
+
+/** Pedidos de un estado (los más recientes primero), paginados. */
+export async function listarPedidosDeEstado(estado, { pagina = 1 } = {}) {
+  const ordenes = await prisma.ordenCompra.findMany({
+    where: { estado },
+    orderBy: { id: 'desc' },
+    skip: (pagina - 1) * PEDIDOS_POR_PAGINA,
+    take: PEDIDOS_POR_PAGINA,
+    include: {
+      ...incluirMovimiento,
+      proveedor: { select: { nombre: true } },
+      detalles: {
+        orderBy: { id: 'asc' },
+        select: {
+          metraje: true,
+          precioUnitario: true,
+          tela: { select: { referencia: true, fotoUrl: true } },
+          recepcion: { select: { resultado: true } },
+        },
+      },
+    },
+  });
+  return ordenes.map((o) => ({
+    valorAPagar: calcularPago(
+      o.estado,
+      o.detalles.map((d) => ({ subtotal: calcularSubtotal(d.metraje, d.precioUnitario), resultado: d.recepcion?.resultado ?? null })),
+    ).valorAPagar,
+    id: o.id,
+    numero: numeroOC(o.id),
+    proveedor: o.proveedor.nombre,
+    fecha: deFechaDB(o.fecha),
+    fechaProgramada: o.fechaProgramada ? deFechaDB(o.fechaProgramada) : null,
+    valorTotal: Number(o.valorTotal),
+    telas: o.detalles.map((d) => ({
+      referencia: d.tela.referencia,
+      fotoUrl: d.tela.fotoUrl,
+      metraje: Number(d.metraje),
+      devuelta: o.estado === 'RECIBIDA_PARCIAL' && d.recepcion?.resultado === 'DEVUELTA',
+    })),
+    ...aMovimiento(o),
   }));
 }

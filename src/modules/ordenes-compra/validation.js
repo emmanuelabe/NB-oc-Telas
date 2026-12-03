@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { numeroRequerido } from '@/lib/validacion';
-import { esFechaValida, ESTADOS_EDITABLES } from '@/lib/formato';
+import { esFechaValida, ESTADOS_DESTINO_MANUAL } from '@/lib/formato';
 
 export const MIN_JUSTIFICACION = 10;
 
 export const cambioEstadoSchema = z.object({
-  estado: z.enum(ESTADOS_EDITABLES, { errorMap: () => ({ message: 'Selecciona un estado válido' }) }),
+  estado: z.enum(ESTADOS_DESTINO_MANUAL, { errorMap: () => ({ message: 'Selecciona un estado válido' }) }),
   justificacion: z.string().trim().max(1000, 'La justificación es muy larga').optional().default(''),
 });
 

@@ -1,30 +1,62 @@
 import Link from 'next/link';
 import { listarOrdenes } from '@/modules/ordenes-compra/service';
-import { formatoMoneda, ESTADOS_ORDEN, esFechaValida } from '@/lib/formato';
+import { listarProveedores } from '@/modules/proveedores/service';
+import { formatoMoneda, esFechaValida } from '@/lib/formato';
+import BuscadorOrdenes from './BuscadorOrdenes';
+import EtiquetaEstado from '@/components/EtiquetaEstado';
 
 export const metadata = { title: 'Órdenes de compra · Nauty Blue' };
 
 const texto = (v) => (typeof v === 'string' ? v : '');
+const TIPOS = ['compra', 'llegada', 'referencia', 'proveedor'];
+
+/** Lee la búsqueda de la URL. Solo se aplican los campos del tipo de búsqueda escogido. */
+function leerBusqueda(sp) {
+  let tipo = texto(sp.tipo);
+  // Enlaces sin "tipo" (ej.: "Ver órdenes" desde Telas) buscan por referencia.
+  if (!TIPOS.includes(tipo)) tipo = texto(sp.referencia).trim() ? 'referencia' : '';
+  const fecha = (v) => (esFechaValida(texto(v)) ? v : '');
+  const busqueda = { tipo, desde: '', hasta: '', referencia: '', proveedorId: null };
+
+  if (tipo === 'compra' || tipo === 'llegada') {
+    busqueda.desde = fecha(sp.desde);
+    busqueda.hasta = fecha(sp.hasta);
+  } else if (tipo === 'referencia') {
+    busqueda.referencia = texto(sp.referencia).trim();
+  } else if (tipo === 'proveedor') {
+    const id = parseInt(texto(sp.proveedor), 10);
+    busqueda.proveedorId = Number.isInteger(id) && id > 0 ? id : null;
+  }
+  return busqueda;
+}
 
 export default async function OrdenesPage({ searchParams }) {
   const sp = await searchParams;
-  const referencia = texto(sp.referencia).trim();
-  const desde = esFechaValida(texto(sp.desde)) ? sp.desde : '';
-  const hasta = esFechaValida(texto(sp.hasta)) ? sp.hasta : '';
-  const progDesde = esFechaValida(texto(sp.progDesde)) ? sp.progDesde : '';
-  const progHasta = esFechaValida(texto(sp.progHasta)) ? sp.progHasta : '';
+  const busqueda = leerBusqueda(sp);
   const pagina = Math.max(1, parseInt(texto(sp.pagina), 10) || 1);
 
-  const { ordenes, total, paginas } = await listarOrdenes({ referencia, desde, hasta, progDesde, progHasta, pagina });
-  const hayFiltros = referencia || desde || hasta || progDesde || progHasta;
+  const [{ ordenes, total, paginas }, proveedores] = await Promise.all([
+    listarOrdenes({
+      referencia: busqueda.referencia,
+      // Fecha de compra = fecha de la orden; fecha de llegada = fecha programada.
+      desde: busqueda.tipo === 'compra' ? busqueda.desde : '',
+      hasta: busqueda.tipo === 'compra' ? busqueda.hasta : '',
+      progDesde: busqueda.tipo === 'llegada' ? busqueda.desde : '',
+      progHasta: busqueda.tipo === 'llegada' ? busqueda.hasta : '',
+      proveedorId: busqueda.proveedorId,
+      pagina,
+    }),
+    listarProveedores(),
+  ]);
+  const hayFiltros = Boolean(busqueda.tipo);
 
   const enlacePagina = (p) => {
     const params = new URLSearchParams();
-    if (referencia) params.set('referencia', referencia);
-    if (desde) params.set('desde', desde);
-    if (hasta) params.set('hasta', hasta);
-    if (progDesde) params.set('progDesde', progDesde);
-    if (progHasta) params.set('progHasta', progHasta);
+    if (busqueda.tipo) params.set('tipo', busqueda.tipo);
+    if (busqueda.desde) params.set('desde', busqueda.desde);
+    if (busqueda.hasta) params.set('hasta', busqueda.hasta);
+    if (busqueda.referencia) params.set('referencia', busqueda.referencia);
+    if (busqueda.proveedorId) params.set('proveedor', String(busqueda.proveedorId));
     params.set('pagina', String(p));
     return `/ordenes?${params.toString()}`;
   };
@@ -35,42 +67,35 @@ export default async function OrdenesPage({ searchParams }) {
         <h1>Órdenes de compra</h1>
         <Link href="/ordenes/nueva" className="boton">+ Nueva orden</Link>
       </div>
+      <p className="ayuda">Busca una orden y presiona <strong>Ver</strong> para abrir su detalle.</p>
 
-      <form className="tarjeta filtros" method="get">
-        <div className="campo">
-          <label htmlFor="referencia">Referencia de tela</label>
-          <input id="referencia" name="referencia" defaultValue={referencia} placeholder="Ej: LIC-204" />
-        </div>
-        <div className="campo">
-          <label htmlFor="desde">Fecha orden desde</label>
-          <input id="desde" name="desde" type="date" defaultValue={desde} />
-        </div>
-        <div className="campo">
-          <label htmlFor="hasta">Fecha orden hasta</label>
-          <input id="hasta" name="hasta" type="date" defaultValue={hasta} />
-        </div>
-        <div className="campo">
-          <label htmlFor="progDesde">Programada desde</label>
-          <input id="progDesde" name="progDesde" type="date" defaultValue={progDesde} />
-        </div>
-        <div className="campo">
-          <label htmlFor="progHasta">Programada hasta</label>
-          <input id="progHasta" name="progHasta" type="date" defaultValue={progHasta} />
-        </div>
-        <button type="submit">Buscar</button>
-        {hayFiltros && <Link href="/ordenes" className="boton secundario">Limpiar</Link>}
-      </form>
+      <BuscadorOrdenes
+        proveedores={proveedores.map((p) => ({ id: p.id, nombre: p.nombre, activo: p.activo }))}
+        inicial={busqueda}
+      />
 
       <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
         {ordenes.length === 0 ? (
-          <p className="vacio">{hayFiltros ? 'No hay órdenes con esos filtros.' : 'Aún no hay órdenes registradas.'}</p>
+          <div className="vacio">
+            {hayFiltros ? (
+              <>
+                <p>No encontramos órdenes con esa búsqueda.</p>
+                <Link href="/ordenes" className="boton secundario">Ver todas las órdenes</Link>
+              </>
+            ) : (
+              <>
+                <p>Aún no hay órdenes registradas.</p>
+                <Link href="/ordenes/nueva" className="boton">Crear la primera orden</Link>
+              </>
+            )}
+          </div>
         ) : (
           <table>
             <thead>
               <tr>
                 <th>N° OC</th>
-                <th>Fecha orden</th>
-                <th>Programada</th>
+                <th>Fecha compra</th>
+                <th>Fecha llegada</th>
                 <th>Proveedor</th>
                 <th>Telas (referencias)</th>
                 <th className="num">Valor total</th>
@@ -87,7 +112,7 @@ export default async function OrdenesPage({ searchParams }) {
                   <td>{o.proveedor.nombre}</td>
                   <td>{o.detalles.map((d) => d.referencia).join(', ')}</td>
                   <td className="num">{formatoMoneda(o.valorTotal)}</td>
-                  <td><span className={`etiqueta ${o.estado}`}>{ESTADOS_ORDEN[o.estado]}</span></td>
+                  <td><EtiquetaEstado estado={o.estado} movimiento={o.ultimoMovimiento} /></td>
                   <td><Link href={`/ordenes/${o.id}`}>Ver</Link></td>
                 </tr>
               ))}

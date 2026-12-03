@@ -37,6 +37,7 @@ enum EstadoOrden {
   ANULADA
   DEVUELTA // final: el pedido se devolvió (solo después de verificar; no se puede cambiar)
   POR_VERIFICAR // llegó, pero queda pendiente por verificación
+  RECIBIDA_PARCIAL // se recibieron unas telas y otras se devolvieron (permanente)
 }
 
 model Usuario {
@@ -116,6 +117,7 @@ model Recepcion {
   ordenCompraId Int                @unique @map("orden_compra_id")
   verificadorId Int                @map("verificador_id")
   fechaLlegada  DateTime           @map("fecha_llegada") @db.Date
+  registradaEn  DateTime           @default(now()) @map("registrada_en") // hora de llegada (automática)
   observaciones String?
   orden         OrdenCompra        @relation(fields: [ordenCompraId], references: [id], onDelete: Cascade)
   verificador   Usuario            @relation(fields: [verificadorId], references: [id])

@@ -54,20 +54,34 @@ export const ESTADOS_ORDEN = {
   PENDIENTE: 'Pendiente',
   POR_VERIFICAR: 'Pendiente por verificación',
   RECIBIDA: 'Recibida',
+  RECIBIDA_PARCIAL: 'Recibida parcialmente',
   DEVUELTA: 'Devuelta',
   ANULADA: 'Anulada',
 };
 
+/**
+ * Cambios de estado manuales permitidos (todos exigen justificación).
+ * Los demás movimientos los hace la verificación de llegada.
+ * - Pendiente (por llegar): solo se puede anular.
+ * - Pendiente por verificación: se decide si se recibe (todo o una parte) o se devuelve.
+ * - Recibida, Recibida parcialmente, Devuelta y Anulada: permanentes.
+ */
+export const TRANSICIONES_MANUALES = {
+  PENDIENTE: ['ANULADA'],
+  POR_VERIFICAR: ['RECIBIDA', 'RECIBIDA_PARCIAL', 'DEVUELTA'],
+  RECIBIDA: [],
+  RECIBIDA_PARCIAL: [],
+  DEVUELTA: [],
+  ANULADA: [],
+};
+
 /** Estados permanentes: una vez asignados, no se pueden cambiar. */
-export const ESTADOS_FINALES = ['DEVUELTA'];
-/** Estados que se pueden escoger a mano en el detalle de la orden. */
-export const ESTADOS_EDITABLES = ['PENDIENTE', 'POR_VERIFICAR', 'RECIBIDA', 'DEVUELTA', 'ANULADA'];
-/** Estados que solo se pueden poner si el pedido ya fue verificado. */
-export const ESTADOS_SOLO_VERIFICADOS = ['POR_VERIFICAR', 'DEVUELTA'];
-/** Estados que exigen justificación. */
-export const ESTADOS_CON_JUSTIFICACION = ['ANULADA', 'DEVUELTA'];
+export const ESTADOS_FINALES = ['RECIBIDA', 'RECIBIDA_PARCIAL', 'DEVUELTA', 'ANULADA'];
+/** Estados a los que se puede llegar con un cambio manual. */
+export const ESTADOS_DESTINO_MANUAL = ['RECIBIDA', 'RECIBIDA_PARCIAL', 'DEVUELTA', 'ANULADA'];
+
 /**
  * Al verificar: si todo cuadra el pedido queda RECIBIDA automáticamente.
  * Si algo no cuadra, el verificador debe escoger uno de estos.
  */
-export const ESTADOS_RECEPCION_CON_PROBLEMA = ['POR_VERIFICAR', 'DEVUELTA'];
+export const ESTADOS_RECEPCION_CON_PROBLEMA = ['RECIBIDA_PARCIAL', 'POR_VERIFICAR', 'DEVUELTA'];

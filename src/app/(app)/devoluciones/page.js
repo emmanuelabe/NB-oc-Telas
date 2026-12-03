@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { requerirSesion } from '@/lib/auth';
 import { listarDevoluciones } from '@/modules/recepcion/service';
-import { formatoNumero, formatoFechaHora, MOTIVOS_DEVOLUCION, RESULTADOS_RECEPCION } from '@/lib/formato';
+import { formatoNumero, formatoFechaHora, MOTIVOS_DEVOLUCION, RESULTADOS_RECEPCION, ESTADOS_ORDEN } from '@/lib/formato';
 import { redondear, TOLERANCIA } from '@/lib/reglas';
+import Justificacion from '@/components/Justificacion';
 
 export const metadata = { title: 'Devoluciones · Nauty Blue' };
 
@@ -15,10 +16,10 @@ export default async function DevolucionesPage() {
     <>
       <h1>Devoluciones</h1>
       <p style={{ color: 'var(--gris)', marginTop: 0 }}>
-        Pedidos devueltos al proveedor, con la justificación y el detalle de cada tela.
+        Pedidos devueltos al proveedor y telas devueltas de pedidos recibidos parcialmente, con su justificación.
       </p>
 
-      {pedidos.length === 0 && <div className="tarjeta vacio">No hay pedidos devueltos.</div>}
+      {pedidos.length === 0 && <div className="tarjeta vacio">No hay devoluciones.</div>}
 
       {pedidos.map((p) => (
         <div className="tarjeta devolucion-pedido" key={p.id}>
@@ -29,16 +30,17 @@ export default async function DevolucionesPage() {
               </h2>
               <div className="nota">
                 {p.fechaLlegada && <>Llegó el {p.fechaLlegada} (verificó {p.verificador}) · </>}
-                {p.fechaDevolucion && <>Devuelto el {formatoFechaHora(p.fechaDevolucion)} por {p.devolvio}</>}
+                {p.fechaDevolucion && <>Decidido el {formatoFechaHora(p.fechaDevolucion)} por {p.devolvio}</>}
               </div>
             </div>
-            <span className="etiqueta DEVUELTA" style={{ alignSelf: 'flex-start' }}>Devuelta</span>
+            <span className={`etiqueta ${p.estado}`} style={{ alignSelf: 'flex-start' }}>{ESTADOS_ORDEN[p.estado]}</span>
           </div>
 
-          <div style={{ marginBottom: '1rem' }}>
-            <label>Justificación</label>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{p.justificacion ?? '—'}</div>
-          </div>
+          {p.justificacion ? (
+            <Justificacion texto={p.justificacion} estado={p.estado} fecha={p.fechaDevolucion} usuario={p.devolvio} />
+          ) : (
+            <p className="nota">Sin justificación registrada.</p>
+          )}
 
           <div className="tabla-contenedor">
             <table>

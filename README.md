@@ -11,10 +11,14 @@ Aplicación web para registrar y buscar órdenes de compra (OC) de telas.
 - **Órdenes de compra:** proveedor, fecha de la orden, fecha programada, observaciones y **varias telas por orden**. Cada tela lleva referencia, nombre, metraje (m), precio por metro, subtotal (metraje × precio) y foto. El **valor total a pagar** se calcula automáticamente como la suma de los subtotales.
   - Si la referencia ya existe, se completan el nombre y la foto automáticamente.
   - Si es nueva, la tela se crea al guardar la orden.
-- **Búsqueda** de órdenes por **referencia de tela**, **rango de fecha de la orden** y/o **rango de fecha programada**, con paginación.
-- **Estados** de la orden: Pendiente (por llegar), Pendiente por verificación, Recibida, Devuelta y Anulada.
+- **Buscador** de órdenes: primero se escoge *cómo* buscar — **fecha de compra** (cuando se hizo la orden), **fecha de llegada** (programada), **referencia** de tela o **proveedor** — y aparecen solo esos campos. Con paginación.
+- **Estados** de la orden: Pendiente (por llegar), Pendiente por verificación, Recibida, **Recibida parcialmente**, Devuelta y Anulada.
   - Al verificar: si **todo cuadra** (todas las telas aceptadas y dentro de la tolerancia) el pedido queda **Recibida automáticamente**. Si algo no cuadra, el verificador **debe** escoger *Devuelta* (con justificación) o *Pendiente por verificación* (llegó mal y aún no se decide).
-  - Cambio manual: *Anulada* y *Devuelta* exigen justificación; *Devuelta* y *Pendiente por verificación* solo después de verificar; *Recibida* solo si se verificó y todo cuadró, **o** desde *Pendiente por verificación* con justificación obligatoria (cuando la empresa decide quedarse con el pedido aunque no cuadró). *Devuelta* es **permanente**.
+  - **Recibida parcialmente:** unas telas se aceptan y otras se devuelven. Exige justificación (por qué solo se reciben algunas). Solo se paga lo recibido.
+  - Cambio manual (siempre con justificación): *Pendiente* → *Anulada* (solo los pendientes se pueden anular); *Pendiente por verificación* → *Recibida*, *Recibida parcialmente* o *Devuelta*. **Recibida, Recibida parcialmente, Devuelta y Anulada son permanentes.** Las reglas están en `TRANSICIONES_MANUALES` (`src/lib/formato.js`).
+- **Pedidos:** un apartado (pestaña) por estado — Pendientes, Por verificar, Recibidos, Devueltos y Anulados — con su contador. Cada pedido se muestra como tarjeta con sus telas, fechas, metros, valor y última acción. Cada estado muestra la **fecha y hora** del movimiento, quién lo hizo y su justificación.
+- **Hora de llegada automática:** al registrar la verificación se guarda la fecha y hora exactas (no se digitan).
+- **Recepción y pago** (en el detalle de cada pedido verificado): telas recibidas, telas no recibidas con su motivo, valor total del pedido completo y **valor a pagar** (solo lo recibido = Σ metros pedidos × precio por metro de las telas recibidas). La regla está en `calcularPago` (`src/lib/reglas.js`).
 - **Catálogo de telas** con fotos.
 - **Recepción de pedidos (rol Verificador):** el verificador solo ve los pedidos por llegar. Registra la fecha de llegada y, por cada tela, los metros **rollo por rollo**. El sistema compara lo pedido contra lo llegado con una **tolerancia de ±20 %** (si se piden 200 m, se acepta entre 160 y 240 m). Fuera de ese rango la tela **se debe devolver**. Cada devolución lleva un **motivo** y sus **razones**. Al guardar, la orden pasa a *Recibida*.
 - **Devoluciones:** página con los pedidos devueltos, su justificación, quién los devolvió y el detalle de cada tela.
@@ -38,6 +42,13 @@ npm run dev          # inicia en http://localhost:3000
 4. Entra con el correo y la contraseña de administrador que pusiste en `.env`.
 
 Para producción: `npm run build` y luego `npm start`.
+
+## Pensado para que sea fácil de usar
+
+- El menú resalta la sección en la que estás.
+- Cada página tiene una frase corta que explica para qué sirve.
+- Los formularios largos (nueva orden y verificación) están divididos en **pasos numerados**.
+- Al guardar aparece un mensaje de confirmación, y las páginas vacías dicen qué hacer.
 
 ## Estructura del proyecto
 

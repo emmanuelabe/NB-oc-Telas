@@ -13,6 +13,7 @@ export default async function UsuariosPage() {
   return (
     <>
       <h1>Usuarios</h1>
+      <p className="ayuda">Crea las cuentas de quienes usan el sistema. <strong>Compras</strong> crea órdenes, <strong>Verificador</strong> recibe los pedidos y <strong>Administrador</strong> puede hacer todo.</p>
       <div className="tarjeta">
         <h2>Nuevo usuario</h2>
         <UsuarioForm accion={crearUsuarioAction} />

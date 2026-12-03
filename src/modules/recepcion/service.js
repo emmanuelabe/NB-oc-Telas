@@ -75,6 +75,7 @@ export async function listarVerificadas({ limite = 15 } = {}) {
     proveedor: r.orden.proveedor.nombre,
     estado: r.orden.estado,
     fechaLlegada: deFechaDB(r.fechaLlegada),
+    registradaEn: r.registradaEn.toISOString(),
     verificador: r.verificador.nombre,
     aceptadas: r.detalles.filter((d) => d.resultado === 'ACEPTADA').length,
     devueltas: r.detalles.filter((d) => d.resultado === 'DEVUELTA').length,
@@ -121,6 +122,7 @@ export async function obtenerRecepcion(ordenCompraId) {
   return {
     id: r.id,
     fechaLlegada: deFechaDB(r.fechaLlegada),
+    registradaEn: r.registradaEn.toISOString(),
     verificador: r.verificador.nombre,
     observaciones: r.observaciones,
     detalles,
@@ -203,10 +205,24 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
       if (!datos.estadoOrden) {
         return {
           ok: false,
-          errores: ['Hay telas que no cuadran: escoge si el pedido queda "Devuelta" o "Pendiente por verificación".'],
+          errores: ['Hay telas que no cuadran: escoge qué pasa con el pedido.'],
         };
       }
       estadoFinal = datos.estadoOrden;
+      const hayAceptadas = datos.lineas.some((l) => l.resultado === 'ACEPTADA');
+      const hayDevueltas = datos.lineas.some((l) => l.resultado === 'DEVUELTA');
+      if (estadoFinal === 'RECIBIDA_PARCIAL' && !(hayAceptadas && hayDevueltas)) {
+        return {
+          ok: false,
+          errores: ['"Recibida parcialmente" necesita al menos una tela aceptada y una devuelta.'],
+        };
+      }
+      if (estadoFinal === 'RECIBIDA_PARCIAL' && datos.justificacionEstado.length < minimoJustificacion) {
+        return {
+          ok: false,
+          errores: [`Explica por qué solo se reciben algunas telas (mínimo ${minimoJustificacion} caracteres).`],
+        };
+      }
       if (estadoFinal === 'DEVUELTA' && datos.justificacionEstado.length < minimoJustificacion) {
         return { ok: false, errores: [`Escribe la justificación de la devolución (mínimo ${minimoJustificacion} caracteres).`] };
       }
@@ -227,16 +243,19 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
   });
 }
 
-/** Pedidos devueltos, con su justificación y el detalle de sus telas. */
+/**
+ * Devoluciones: pedidos devueltos completos y pedidos recibidos parcialmente
+ * (de estos solo las telas que se devolvieron), con su justificación.
+ */
 export async function listarDevoluciones() {
   const ordenes = await prisma.ordenCompra.findMany({
-    where: { estado: 'DEVUELTA' },
+    where: { estado: { in: ['DEVUELTA', 'RECIBIDA_PARCIAL'] } },
     orderBy: { id: 'desc' },
     include: {
       proveedor: { select: { nombre: true } },
       recepcion: { select: { fechaLlegada: true, verificador: { select: { nombre: true } } } },
       cambiosEstado: {
-        where: { estadoNuevo: 'DEVUELTA' },
+        where: { estadoNuevo: { in: ['DEVUELTA', 'RECIBIDA_PARCIAL'] } },
         orderBy: { id: 'desc' },
         take: 1,
         include: { usuario: { select: { nombre: true } } },
@@ -253,8 +272,12 @@ export async function listarDevoluciones() {
 
   return ordenes.map((o) => {
     const cambio = o.cambiosEstado[0];
+    // De un pedido recibido parcialmente solo se listan las telas devueltas.
+    const detalles =
+      o.estado === 'RECIBIDA_PARCIAL' ? o.detalles.filter((d) => d.recepcion?.resultado === 'DEVUELTA') : o.detalles;
     return {
       id: o.id,
+      estado: o.estado,
       numero: numeroOC(o.id),
       proveedor: o.proveedor.nombre,
       fechaLlegada: o.recepcion ? deFechaDB(o.recepcion.fechaLlegada) : null,
@@ -262,7 +285,7 @@ export async function listarDevoluciones() {
       fechaDevolucion: cambio ? cambio.fecha.toISOString() : null,
       devolvio: cambio?.usuario.nombre ?? null,
       justificacion: cambio?.justificacion ?? null,
-      telas: o.detalles.map((d) => {
+      telas: detalles.map((d) => {
         const metrajePedido = Number(d.metraje);
         const metrajeLlegado = d.recepcion ? redondear(d.recepcion.rollos.reduce((s, r) => s + Number(r.metraje), 0)) : 0;
         return {

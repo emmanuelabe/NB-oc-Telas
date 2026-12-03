@@ -11,6 +11,7 @@ export default async function ProveedoresPage() {
   return (
     <>
       <h1>Proveedores</h1>
+      <p className="ayuda">Registra aquí a quienes les compras tela. Cada proveedor necesita al menos un teléfono o un correo.</p>
 
       <div className="tarjeta">
         <h2>Nuevo proveedor</h2>
@@ -19,7 +20,7 @@ export default async function ProveedoresPage() {
 
       <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
         {proveedores.length === 0 ? (
-          <p className="vacio">Aún no hay proveedores.</p>
+          <p className="vacio">Aún no hay proveedores. Crea el primero con el formulario de arriba.</p>
         ) : (
           <table>
             <thead>

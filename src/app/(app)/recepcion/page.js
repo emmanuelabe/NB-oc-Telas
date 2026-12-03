@@ -1,18 +1,23 @@
 import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
 import { listarPorLlegar, listarVerificadas } from '@/modules/recepcion/service';
-import { fechaHoy, formatoNumero, ESTADOS_ORDEN } from '@/lib/formato';
+import { fechaHoy, formatoNumero, ESTADOS_ORDEN, formatoFechaHora } from '@/lib/formato';
 
 export const metadata = { title: 'Pedidos por llegar · Nauty Blue' };
 
-export default async function RecepcionPage() {
+export default async function RecepcionPage({ searchParams }) {
   await requerirRol('ADMIN', 'VERIFICADOR');
+  const { verificada } = await searchParams;
   const [pedidos, verificadas] = await Promise.all([listarPorLlegar(), listarVerificadas()]);
   const hoy = fechaHoy();
 
   return (
     <>
       <h1>Pedidos por llegar</h1>
+      {typeof verificada === 'string' && (
+        <div className="alerta ok"><strong>¡Listo!</strong> La verificación del pedido {verificada} quedó guardada.</div>
+      )}
+      <p className="ayuda">Cuando llegue un pedido, búscalo en la lista y presiona <strong>Verificar</strong> para registrar los rollos que llegaron.</p>
 
       <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
         {pedidos.length === 0 ? (
@@ -77,7 +82,10 @@ export default async function RecepcionPage() {
                 <tr key={v.id}>
                   <td><strong>{v.numero}</strong></td>
                   <td>{v.proveedor}</td>
-                  <td>{v.fechaLlegada}</td>
+                  <td>
+                    {v.fechaLlegada}
+                    <div className="nota">Registrada: {formatoFechaHora(v.registradaEn)}</div>
+                  </td>
                   <td>{v.verificador}</td>
                   <td><span className={`etiqueta ${v.estado}`}>{ESTADOS_ORDEN[v.estado]}</span></td>
                   <td>

@@ -24,7 +24,10 @@ export default async function TelasPage({ searchParams }) {
       </p>
 
       {telas.length === 0 ? (
-        <div className="tarjeta vacio">No hay telas{busqueda ? ' con esa búsqueda' : ' registradas'}.</div>
+        <div className="tarjeta vacio">
+          <p>No hay telas{busqueda ? ' con esa búsqueda' : ' registradas'}.</p>
+          {!busqueda && <Link href="/ordenes/nueva" className="boton">Crear una orden de compra</Link>}
+        </div>
       ) : (
         <div className="galeria">
           {telas.map((t) => (
