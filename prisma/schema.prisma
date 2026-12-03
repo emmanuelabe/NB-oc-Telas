@@ -1,0 +1,87 @@
+// Esquema de la base de datos. Cada cambio aquí se aplica con una migración:
+//   npm run db:migrate -- --name descripcion_del_cambio
+// Nunca modifiques las tablas a mano en pgAdmin.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Rol {
+  ADMIN
+  USUARIO
+}
+
+enum EstadoOrden {
+  PENDIENTE
+  RECIBIDA
+  ANULADA
+}
+
+model Usuario {
+  id           Int     @id @default(autoincrement())
+  nombre       String
+  email        String  @unique
+  passwordHash String  @map("password_hash")
+  rol          Rol     @default(USUARIO)
+  activo       Boolean @default(true)
+
+  @@map("usuarios")
+}
+
+// Regla extra en la migración: debe tener teléfono o correo (al menos uno).
+model Proveedor {
+  id       Int           @id @default(autoincrement())
+  nombre   String
+  telefono String?
+  correo   String?
+  activo   Boolean       @default(true)
+  ordenes  OrdenCompra[]
+
+  @@map("proveedores")
+}
+
+model Tela {
+  id         Int                  @id @default(autoincrement())
+  referencia String               @unique
+  nombre     String
+  fotoUrl    String?              @map("foto_url")
+  detalles   OrdenCompraDetalle[]
+
+  @@map("telas")
+}
+
+model OrdenCompra {
+  id            Int                  @id @default(autoincrement())
+  proveedorId   Int                  @map("proveedor_id")
+  fecha           DateTime             @db.Date // fecha en que se hace la orden
+  fechaProgramada DateTime?            @map("fecha_programada") @db.Date // para cuándo está programada
+  estado        EstadoOrden          @default(PENDIENTE)
+  observaciones String?
+  valorTotal    Decimal              @map("valor_total") @db.Decimal(14, 2) // digitado a mano
+  proveedor     Proveedor            @relation(fields: [proveedorId], references: [id])
+  detalles      OrdenCompraDetalle[]
+
+  @@index([fecha])
+  @@index([fechaProgramada])
+  @@index([proveedorId])
+  @@map("ordenes_compra")
+}
+
+model OrdenCompraDetalle {
+  id             Int         @id @default(autoincrement())
+  ordenCompraId  Int         @map("orden_compra_id")
+  telaId         Int         @map("tela_id")
+  metraje        Decimal     @db.Decimal(12, 2) // metros
+  precioUnitario Decimal     @map("precio_unitario") @db.Decimal(14, 2) // precio por metro (solo informativo)
+  orden          OrdenCompra @relation(fields: [ordenCompraId], references: [id], onDelete: Cascade)
+  tela           Tela        @relation(fields: [telaId], references: [id])
+
+  @@index([ordenCompraId])
+  @@index([telaId])
+  @@map("ordenes_compra_detalle")
+}

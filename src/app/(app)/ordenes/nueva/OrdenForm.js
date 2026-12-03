@@ -1,0 +1,217 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { crearOrdenAction } from '@/modules/ordenes-compra/actions';
+
+let siguienteClave = 0;
+const nuevaLinea = () => ({
+  clave: ++siguienteClave,
+  referencia: '',
+  nombre: '',
+  metraje: '',
+  precioUnitario: '',
+  foto: null,
+  preview: null,
+});
+
+export default function OrdenForm({ proveedores, telas, hoy }) {
+  const router = useRouter();
+  const [enviando, iniciarTransicion] = useTransition();
+  const [proveedorId, setProveedorId] = useState('');
+  const [fecha, setFecha] = useState(hoy);
+  const [fechaProgramada, setFechaProgramada] = useState('');
+  const [observaciones, setObservaciones] = useState('');
+  const [valorTotal, setValorTotal] = useState('');
+  const [lineas, setLineas] = useState(() => [nuevaLinea()]);
+  const [errores, setErrores] = useState([]);
+  const alertaRef = useRef(null);
+
+  const telasPorReferencia = useMemo(() => new Map(telas.map((t) => [t.referencia, t])), [telas]);
+  const buscarTela = (ref) => telasPorReferencia.get(ref.trim().toUpperCase());
+
+  // Libera las vistas previas de fotos al salir de la página.
+  const lineasRef = useRef(lineas);
+  lineasRef.current = lineas;
+  useEffect(() => () => lineasRef.current.forEach((l) => l.preview && URL.revokeObjectURL(l.preview)), []);
+
+  useEffect(() => {
+    if (errores.length) alertaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [errores]);
+
+  const actualizar = (clave, campo, valor) =>
+    setLineas((ls) => ls.map((l) => (l.clave === clave ? { ...l, [campo]: valor } : l)));
+
+  const cambiarFoto = (clave, archivo) =>
+    setLineas((ls) =>
+      ls.map((l) => {
+        if (l.clave !== clave) return l;
+        if (l.preview) URL.revokeObjectURL(l.preview);
+        return { ...l, foto: archivo ?? null, preview: archivo ? URL.createObjectURL(archivo) : null };
+      }),
+    );
+
+  const agregarLinea = () => setLineas((ls) => [...ls, nuevaLinea()]);
+  const quitarLinea = (clave) =>
+    setLineas((ls) => {
+      const linea = ls.find((l) => l.clave === clave);
+      if (linea?.preview) URL.revokeObjectURL(linea.preview);
+      return ls.filter((l) => l.clave !== clave);
+    });
+
+  function enviar(evento) {
+    evento.preventDefault();
+    setErrores([]);
+
+    const formData = new FormData();
+    formData.append(
+      'datos',
+      JSON.stringify({
+        proveedorId,
+        fecha,
+        fechaProgramada,
+        observaciones,
+        valorTotal,
+        lineas: lineas.map(({ referencia, nombre, metraje, precioUnitario }) => ({
+          referencia,
+          nombre,
+          metraje,
+          precioUnitario,
+        })),
+      }),
+    );
+    lineas.forEach((l, i) => l.foto && formData.append(`foto_${i}`, l.foto));
+
+    iniciarTransicion(async () => {
+      const respuesta = await crearOrdenAction(formData);
+      if (respuesta?.ok) {
+        router.push(`/ordenes/${respuesta.id}`);
+        router.refresh();
+      } else {
+        setErrores(respuesta?.errores ?? ['Ocurrió un error inesperado']);
+      }
+    });
+  }
+
+  return (
+    <form onSubmit={enviar}>
+      {errores.length > 0 && (
+        <div className="alerta error" ref={alertaRef}>
+          <strong>Revisa lo siguiente:</strong>
+          <ul>{errores.map((e, i) => <li key={i}>{e}</li>)}</ul>
+        </div>
+      )}
+
+      <div className="tarjeta">
+        <h2>Datos de la orden</h2>
+        <div className="rejilla">
+          <div className="campo">
+            <label htmlFor="proveedor">Proveedor *</label>
+            <select id="proveedor" value={proveedorId} onChange={(e) => setProveedorId(e.target.value)} required>
+              <option value="">Selecciona…</option>
+              {proveedores.map((p) => (
+                <option key={p.id} value={p.id}>{p.nombre}</option>
+              ))}
+            </select>
+          </div>
+          <div className="campo">
+            <label htmlFor="fecha">Fecha de la orden *</label>
+            <input id="fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} required />
+          </div>
+          <div className="campo">
+            <label htmlFor="fechaProgramada">Fecha programada *</label>
+            <input id="fechaProgramada" type="date" value={fechaProgramada} min={fecha}
+              onChange={(e) => setFechaProgramada(e.target.value)} required />
+          </div>
+        </div>
+        <div className="campo">
+          <label htmlFor="observaciones">Observaciones</label>
+          <textarea id="observaciones" rows={2} value={observaciones} onChange={(e) => setObservaciones(e.target.value)} maxLength={1000} />
+        </div>
+      </div>
+
+      <div className="tarjeta">
+        <h2>Telas</h2>
+        <datalist id="referencias-telas">
+          {telas.map((t) => (
+            <option key={t.id} value={t.referencia}>{t.nombre}</option>
+          ))}
+        </datalist>
+
+        {lineas.map((linea, i) => {
+          const existente = buscarTela(linea.referencia);
+          const fotoMostrada = linea.preview ?? existente?.fotoUrl ?? null;
+          return (
+            <div className="linea" key={linea.clave}>
+              <div className="foto">
+                {fotoMostrada ? <img src={fotoMostrada} alt="Foto de la tela" /> : <div className="sin-foto">Sin foto</div>}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  aria-label={`Foto de la tela ${i + 1}`}
+                  onChange={(e) => cambiarFoto(linea.clave, e.target.files?.[0])}
+                />
+              </div>
+
+              <div>
+                <div className="titulo">
+                  <strong>Tela {i + 1}</strong>
+                  {lineas.length > 1 && (
+                    <button type="button" className="peligro pequeno" onClick={() => quitarLinea(linea.clave)}>
+                      Quitar
+                    </button>
+                  )}
+                </div>
+                <div className="rejilla">
+                  <div className="campo">
+                    <label>Referencia *</label>
+                    <input
+                      list="referencias-telas"
+                      value={linea.referencia}
+                      onChange={(e) => actualizar(linea.clave, 'referencia', e.target.value)}
+                      required
+                    />
+                    {linea.referencia.trim() && (
+                      <div className="nota">{existente ? 'Tela registrada' : 'Referencia nueva: se creará la tela'}</div>
+                    )}
+                  </div>
+                  <div className="campo">
+                    <label>Nombre de la tela {existente ? '' : '*'}</label>
+                    <input
+                      value={existente ? existente.nombre : linea.nombre}
+                      onChange={(e) => actualizar(linea.clave, 'nombre', e.target.value)}
+                      readOnly={Boolean(existente)}
+                      required={!existente}
+                    />
+                  </div>
+                  <div className="campo">
+                    <label>Metraje (m) *</label>
+                    <input type="number" min="0.01" step="0.01" inputMode="decimal" value={linea.metraje}
+                      onChange={(e) => actualizar(linea.clave, 'metraje', e.target.value)} required />
+                  </div>
+                  <div className="campo">
+                    <label>Precio por metro *</label>
+                    <input type="number" min="0" step="0.01" inputMode="decimal" value={linea.precioUnitario}
+                      onChange={(e) => actualizar(linea.clave, 'precioUnitario', e.target.value)} required />
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+
+        <button type="button" className="secundario" onClick={agregarLinea}>+ Agregar otra tela</button>
+      </div>
+
+      <div className="tarjeta">
+        <div className="campo" style={{ maxWidth: 320 }}>
+          <label htmlFor="valorTotal">Valor total a pagar *</label>
+          <input id="valorTotal" type="number" min="0" step="0.01" inputMode="decimal" value={valorTotal}
+            onChange={(e) => setValorTotal(e.target.value)} required />
+        </div>
+      </div>
+
+      <button type="submit" disabled={enviando}>{enviando ? 'Guardando…' : 'Guardar orden de compra'}</button>
+    </form>
+  );
+}

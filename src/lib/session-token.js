@@ -1,0 +1,32 @@
+// Firma y verificación del token de sesión. Solo usa "jose" para que funcione
+// también dentro del middleware.
+import { SignJWT, jwtVerify } from 'jose';
+
+export const SESSION_COOKIE = 'nb_session';
+export const SESSION_HORAS = 8;
+
+function clave() {
+  const secreto = process.env.AUTH_SECRET;
+  if (!secreto || secreto.length < 32) {
+    throw new Error('AUTH_SECRET debe existir en .env y tener al menos 32 caracteres');
+  }
+  return new TextEncoder().encode(secreto);
+}
+
+export async function firmarToken(usuario) {
+  return new SignJWT({ nombre: usuario.nombre, rol: usuario.rol })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(String(usuario.id))
+    .setIssuedAt()
+    .setExpirationTime(`${SESSION_HORAS}h`)
+    .sign(clave());
+}
+
+export async function verificarToken(token) {
+  try {
+    const { payload } = await jwtVerify(token, clave());
+    return { id: Number(payload.sub), nombre: payload.nombre, rol: payload.rol };
+  } catch {
+    return null;
+  }
+}

@@ -1,0 +1,61 @@
+import Link from 'next/link';
+import { listarProveedores } from '@/modules/proveedores/service';
+import { crearProveedorAction, cambiarActivoProveedorAction } from '@/modules/proveedores/actions';
+import ProveedorForm from './ProveedorForm';
+
+export const metadata = { title: 'Proveedores · Nauty Blue' };
+
+export default async function ProveedoresPage() {
+  const proveedores = await listarProveedores();
+
+  return (
+    <>
+      <h1>Proveedores</h1>
+
+      <div className="tarjeta">
+        <h2>Nuevo proveedor</h2>
+        <ProveedorForm accion={crearProveedorAction} textoBoton="Crear proveedor" />
+      </div>
+
+      <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
+        {proveedores.length === 0 ? (
+          <p className="vacio">Aún no hay proveedores.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Nombre</th>
+                <th>Teléfono</th>
+                <th>Correo</th>
+                <th>Estado</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {proveedores.map((p) => (
+                <tr key={p.id}>
+                  <td><strong>{p.nombre}</strong></td>
+                  <td>{p.telefono ?? '—'}</td>
+                  <td>{p.correo ?? '—'}</td>
+                  <td>
+                    <span className={`etiqueta ${p.activo ? 'activo' : 'inactivo'}`}>{p.activo ? 'Activo' : 'Inactivo'}</span>
+                  </td>
+                  <td style={{ display: 'flex', gap: '.5rem', justifyContent: 'flex-end' }}>
+                    <Link href={`/proveedores/${p.id}`} className="boton secundario pequeno">Editar</Link>
+                    <form action={cambiarActivoProveedorAction}>
+                      <input type="hidden" name="id" value={p.id} />
+                      <input type="hidden" name="activo" value={String(!p.activo)} />
+                      <button type="submit" className={`pequeno ${p.activo ? 'peligro' : 'secundario'}`}>
+                        {p.activo ? 'Desactivar' : 'Activar'}
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </>
+  );
+}
