@@ -5,6 +5,13 @@ import { SignJWT, jwtVerify } from 'jose';
 export const SESSION_COOKIE = 'nb_session';
 export const SESSION_HORAS = 8;
 
+/** Página de inicio de cada rol. */
+const INICIO_POR_ROL = { ADMIN: '/ordenes', USUARIO: '/ordenes', VERIFICADOR: '/recepcion' };
+export const inicioPara = (rol) => INICIO_POR_ROL[rol] ?? '/ordenes';
+
+/** Rutas a las que puede entrar el verificador. */
+export const RUTAS_VERIFICADOR = ['/recepcion', '/devoluciones', '/api/uploads'];
+
 function clave() {
   const secreto = process.env.AUTH_SECRET;
   if (!secreto || secreto.length < 32) {

@@ -1,10 +1,12 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { requerirSesion } from '@/lib/auth';
+import { requerirRol } from '@/lib/auth';
 import { esArchivo, validarImagen } from '@/lib/uploads';
-import { ordenSchema, mensajesOrden, ESTADOS } from './validation';
+import { ordenSchema, mensajesOrden, cambioEstadoSchema, MIN_JUSTIFICACION } from './validation';
 import { crearOrden, cambiarEstadoOrden } from './service';
+
+const ROLES = ['ADMIN', 'USUARIO'];
 
 /**
  * Recibe FormData con:
@@ -12,7 +14,7 @@ import { crearOrden, cambiarEstadoOrden } from './service';
  *  - "foto_<i>": foto opcional de la tela de la línea i
  */
 export async function crearOrdenAction(formData) {
-  await requerirSesion();
+  await requerirRol(...ROLES);
 
   let datos;
   try {
@@ -50,11 +52,34 @@ export async function crearOrdenAction(formData) {
   }
 }
 
-export async function cambiarEstadoAction(id, formData) {
-  await requerirSesion();
-  const estado = String(formData.get('estado'));
-  if (!ESTADOS.includes(estado)) return;
-  await cambiarEstadoOrden(Number(id), estado);
+export async function cambiarEstadoAction(id, _estadoPrevio, formData) {
+  const sesion = await requerirRol(...ROLES);
+  const valores = {
+    estado: String(formData.get('estado') ?? ''),
+    justificacion: String(formData.get('justificacion') ?? ''),
+  };
+  const resultado = cambioEstadoSchema.safeParse(valores);
+  if (!resultado.success) {
+    return { ok: false, error: resultado.error.issues[0].message, valores };
+  }
+
+  try {
+    const respuesta = await cambiarEstadoOrden({
+      id: Number(id),
+      estado: resultado.data.estado,
+      justificacion: resultado.data.justificacion,
+      usuarioId: sesion.id,
+      minimoJustificacion: MIN_JUSTIFICACION,
+    });
+    if (!respuesta.ok) return { ...respuesta, valores };
+  } catch (error) {
+    console.error('Error al cambiar el estado:', error);
+    return { ok: false, error: 'No se pudo cambiar el estado. Intenta de nuevo.', valores };
+  }
+
   revalidatePath('/ordenes');
   revalidatePath(`/ordenes/${id}`);
+  revalidatePath('/recepcion');
+  revalidatePath('/devoluciones');
+  return { ok: true, mensaje: 'Estado actualizado', valores: {} };
 }

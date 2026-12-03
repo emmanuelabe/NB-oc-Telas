@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { requerirAdmin, crearSesion, cerrarSesion } from '@/lib/auth';
+import { requerirAdmin, crearSesion, cerrarSesion, inicioPara } from '@/lib/auth';
 import { erroresPorCampo } from '@/lib/validacion';
 import { autenticar, crearUsuario, cambiarActivoUsuario } from './service';
 
@@ -11,7 +11,7 @@ const usuarioSchema = z.object({
   nombre: z.string().trim().min(2, 'El nombre es obligatorio').max(100),
   email: z.string().trim().toLowerCase().email('Correo no válido'),
   password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').max(100),
-  rol: z.enum(['ADMIN', 'USUARIO'], { errorMap: () => ({ message: 'Rol no válido' }) }),
+  rol: z.enum(['ADMIN', 'USUARIO', 'VERIFICADOR'], { errorMap: () => ({ message: 'Rol no válido' }) }),
 });
 
 export async function loginAction(_estadoPrevio, formData) {
@@ -25,7 +25,7 @@ export async function loginAction(_estadoPrevio, formData) {
     return { error: 'Correo o contraseña incorrectos', email };
   }
   await crearSesion(usuario);
-  redirect('/ordenes');
+  redirect(inicioPara(usuario.rol));
 }
 
 export async function logoutAction() {

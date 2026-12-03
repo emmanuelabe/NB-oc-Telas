@@ -1,0 +1,98 @@
+import Link from 'next/link';
+import { requerirSesion } from '@/lib/auth';
+import { listarDevoluciones } from '@/modules/recepcion/service';
+import { formatoNumero, formatoFechaHora, MOTIVOS_DEVOLUCION, RESULTADOS_RECEPCION } from '@/lib/formato';
+import { redondear, TOLERANCIA } from '@/lib/reglas';
+
+export const metadata = { title: 'Devoluciones · Nauty Blue' };
+
+export default async function DevolucionesPage() {
+  const sesion = await requerirSesion();
+  const pedidos = await listarDevoluciones();
+  const puedeVerOrden = sesion.rol !== 'VERIFICADOR';
+
+  return (
+    <>
+      <h1>Devoluciones</h1>
+      <p style={{ color: 'var(--gris)', marginTop: 0 }}>
+        Pedidos devueltos al proveedor, con la justificación y el detalle de cada tela.
+      </p>
+
+      {pedidos.length === 0 && <div className="tarjeta vacio">No hay pedidos devueltos.</div>}
+
+      {pedidos.map((p) => (
+        <div className="tarjeta devolucion-pedido" key={p.id}>
+          <div className="cabecera">
+            <div>
+              <h2 style={{ margin: 0 }}>
+                {puedeVerOrden ? <Link href={`/ordenes/${p.id}`}>{p.numero}</Link> : p.numero} · {p.proveedor}
+              </h2>
+              <div className="nota">
+                {p.fechaLlegada && <>Llegó el {p.fechaLlegada} (verificó {p.verificador}) · </>}
+                {p.fechaDevolucion && <>Devuelto el {formatoFechaHora(p.fechaDevolucion)} por {p.devolvio}</>}
+              </div>
+            </div>
+            <span className="etiqueta DEVUELTA" style={{ alignSelf: 'flex-start' }}>Devuelta</span>
+          </div>
+
+          <div style={{ marginBottom: '1rem' }}>
+            <label>Justificación</label>
+            <div style={{ whiteSpace: 'pre-wrap' }}>{p.justificacion ?? '—'}</div>
+          </div>
+
+          <div className="tabla-contenedor">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tela</th>
+                  <th className="num">Pedido (m)</th>
+                  <th className="num">Llegado (m)</th>
+                  <th className="num">Diferencia</th>
+                  <th>Resultado y razones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {p.telas.map((t) => {
+                  const diferencia = redondear(t.metrajeLlegado - t.metrajePedido);
+                  return (
+                    <tr key={t.id}>
+                      <td>
+                        <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center' }}>
+                          {t.fotoUrl ? <img src={t.fotoUrl} alt={t.nombre} className="miniatura" /> : <div className="sin-foto">Sin foto</div>}
+                          <div>
+                            <strong>{t.referencia}</strong>
+                            <div className="nota">{t.nombre}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="num">{formatoNumero(t.metrajePedido)}</td>
+                      <td className="num">
+                        {formatoNumero(t.metrajeLlegado)}
+                        <div className="nota">{t.rollos} rollo(s)</div>
+                      </td>
+                      <td className="num">
+                        {diferencia > 0 ? '+' : ''}{formatoNumero(diferencia)}
+                        <div className={`nota ${t.dentroTolerancia ? 'texto-ok' : 'texto-error'}`}>
+                          {t.dentroTolerancia ? 'Dentro' : 'Fuera'} de ±{TOLERANCIA * 100}%
+                        </div>
+                      </td>
+                      <td>
+                        {t.resultado ? (
+                          <span className={`etiqueta ${t.resultado}`}>{RESULTADOS_RECEPCION[t.resultado]}</span>
+                        ) : (
+                          <span className="nota">Sin verificar</span>
+                        )}
+                        {t.motivoDevolucion && <div className="nota">{MOTIVOS_DEVOLUCION[t.motivoDevolucion]}</div>}
+                        {t.detalleDevolucion && <div className="nota">{t.detalleDevolucion}</div>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}

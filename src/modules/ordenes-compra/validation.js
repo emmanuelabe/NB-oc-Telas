@@ -1,8 +1,13 @@
 import { z } from 'zod';
 import { numeroRequerido } from '@/lib/validacion';
-import { esFechaValida } from '@/lib/formato';
+import { esFechaValida, ESTADOS_EDITABLES } from '@/lib/formato';
 
-export const ESTADOS = ['PENDIENTE', 'RECIBIDA', 'ANULADA'];
+export const MIN_JUSTIFICACION = 10;
+
+export const cambioEstadoSchema = z.object({
+  estado: z.enum(ESTADOS_EDITABLES, { errorMap: () => ({ message: 'Selecciona un estado válido' }) }),
+  justificacion: z.string().trim().max(1000, 'La justificación es muy larga').optional().default(''),
+});
 
 const lineaSchema = z.object({
   referencia: z
@@ -30,9 +35,6 @@ export const ordenSchema = z
       .string({ required_error: 'Escribe la fecha programada' })
       .refine(esFechaValida, 'Escribe la fecha programada'),
     observaciones: z.string().trim().max(1000).optional().default(''),
-    valorTotal: numeroRequerido('Escribe el valor total a pagar').pipe(
-      z.number().nonnegative('El valor total no puede ser negativo').max(1_000_000_000_000),
-    ),
     lineas: z.array(lineaSchema).min(1, 'Agrega al menos una tela'),
   })
   .superRefine((datos, ctx) => {

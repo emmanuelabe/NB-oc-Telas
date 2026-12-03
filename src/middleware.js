@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { SESSION_COOKIE, verificarToken } from '@/lib/session-token';
+import { SESSION_COOKIE, verificarToken, inicioPara, RUTAS_VERIFICADOR } from '@/lib/session-token';
 
 // Protege todas las rutas: sin sesión válida se va al login.
 export async function middleware(request) {
@@ -8,7 +8,7 @@ export async function middleware(request) {
   const { pathname } = request.nextUrl;
 
   if (pathname.startsWith('/login')) {
-    return sesion ? NextResponse.redirect(new URL('/ordenes', request.url)) : NextResponse.next();
+    return sesion ? NextResponse.redirect(new URL(inicioPara(sesion.rol), request.url)) : NextResponse.next();
   }
 
   if (!sesion) {
@@ -18,9 +18,22 @@ export async function middleware(request) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 
+  // El verificador solo puede ver los pedidos por llegar y verificarlos.
+  const permitidaVerificador = RUTAS_VERIFICADOR.some((ruta) => pathname.startsWith(ruta));
+  if (sesion.rol === 'VERIFICADOR' && !permitidaVerificador) {
+    if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Sin permiso' }, { status: 403 });
+    return NextResponse.redirect(new URL(inicioPara(sesion.rol), request.url));
+  }
+
+  // Compras (USUARIO) no entra a recepción ni a usuarios.
+  if (sesion.rol === 'USUARIO' && (pathname.startsWith('/recepcion') || pathname.startsWith('/usuarios'))) {
+    return NextResponse.redirect(new URL(inicioPara(sesion.rol), request.url));
+  }
+
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  // Excluye archivos de Next, el ícono y el logo (se ven también en el login sin sesión).
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.png|marca/).*)'],
 };

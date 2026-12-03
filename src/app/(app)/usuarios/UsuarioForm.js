@@ -29,7 +29,8 @@ export default function UsuarioForm({ accion }) {
         <div className="campo">
           <label htmlFor="u-rol">Rol</label>
           <select id="u-rol" name="rol" defaultValue={valores.rol ?? 'USUARIO'}>
-            <option value="USUARIO">Usuario</option>
+            <option value="USUARIO">Compras (crea órdenes)</option>
+            <option value="VERIFICADOR">Verificador (recibe pedidos)</option>
             <option value="ADMIN">Administrador</option>
           </select>
         </div>

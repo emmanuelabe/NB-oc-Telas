@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { crearOrdenAction } from '@/modules/ordenes-compra/actions';
+import { formatoMoneda } from '@/lib/formato';
+import { calcularSubtotal, redondear } from '@/lib/reglas';
 
 let siguienteClave = 0;
 const nuevaLinea = () => ({
@@ -15,14 +16,14 @@ const nuevaLinea = () => ({
   preview: null,
 });
 
-export default function OrdenForm({ proveedores, telas, hoy }) {
+// La acción de guardar llega desde la página (servidor) como prop.
+export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
   const router = useRouter();
   const [enviando, iniciarTransicion] = useTransition();
   const [proveedorId, setProveedorId] = useState('');
   const [fecha, setFecha] = useState(hoy);
   const [fechaProgramada, setFechaProgramada] = useState('');
   const [observaciones, setObservaciones] = useState('');
-  const [valorTotal, setValorTotal] = useState('');
   const [lineas, setLineas] = useState(() => [nuevaLinea()]);
   const [errores, setErrores] = useState([]);
   const alertaRef = useRef(null);
@@ -71,7 +72,6 @@ export default function OrdenForm({ proveedores, telas, hoy }) {
         fecha,
         fechaProgramada,
         observaciones,
-        valorTotal,
         lineas: lineas.map(({ referencia, nombre, metraje, precioUnitario }) => ({
           referencia,
           nombre,
@@ -83,7 +83,7 @@ export default function OrdenForm({ proveedores, telas, hoy }) {
     lineas.forEach((l, i) => l.foto && formData.append(`foto_${i}`, l.foto));
 
     iniciarTransicion(async () => {
-      const respuesta = await crearOrdenAction(formData);
+      const respuesta = await crearOrden(formData);
       if (respuesta?.ok) {
         router.push(`/ordenes/${respuesta.id}`);
         router.refresh();
@@ -194,6 +194,10 @@ export default function OrdenForm({ proveedores, telas, hoy }) {
                     <input type="number" min="0" step="0.01" inputMode="decimal" value={linea.precioUnitario}
                       onChange={(e) => actualizar(linea.clave, 'precioUnitario', e.target.value)} required />
                   </div>
+                  <div className="campo">
+                    <label>Subtotal (metraje × precio)</label>
+                    <input value={formatoMoneda(calcularSubtotal(linea.metraje, linea.precioUnitario))} readOnly tabIndex={-1} />
+                  </div>
                 </div>
               </div>
             </div>
@@ -203,12 +207,11 @@ export default function OrdenForm({ proveedores, telas, hoy }) {
         <button type="button" className="secundario" onClick={agregarLinea}>+ Agregar otra tela</button>
       </div>
 
-      <div className="tarjeta">
-        <div className="campo" style={{ maxWidth: 320 }}>
-          <label htmlFor="valorTotal">Valor total a pagar *</label>
-          <input id="valorTotal" type="number" min="0" step="0.01" inputMode="decimal" value={valorTotal}
-            onChange={(e) => setValorTotal(e.target.value)} required />
-        </div>
+      <div className="tarjeta totales">
+        <span>
+          Valor total a pagar:{' '}
+          <strong>{formatoMoneda(redondear(lineas.reduce((s, l) => s + calcularSubtotal(l.metraje, l.precioUnitario), 0)))}</strong>
+        </span>
       </div>
 
       <button type="submit" disabled={enviando}>{enviando ? 'Guardando…' : 'Guardar orden de compra'}</button>

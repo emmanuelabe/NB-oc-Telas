@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { listarProveedores } from '@/modules/proveedores/service';
 import { listarTelas } from '@/modules/telas/service';
 import { fechaHoy } from '@/lib/formato';
+import { crearOrdenAction } from '@/modules/ordenes-compra/actions';
 import OrdenForm from './OrdenForm';
 
 export const metadata = { title: 'Nueva orden de compra · Nauty Blue' };
@@ -24,6 +25,7 @@ export default async function NuevaOrdenPage() {
           proveedores={proveedores.map((p) => ({ id: p.id, nombre: p.nombre }))}
           telas={telas}
           hoy={fechaHoy()}
+          crearOrden={crearOrdenAction}
         />
       )}
     </>

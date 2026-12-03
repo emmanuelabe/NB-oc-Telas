@@ -1,0 +1,284 @@
+// Recepción de pedidos: lo que el verificador ve y registra.
+// Nota: el verificador no ve precios ni valores; por eso aquí no se consultan.
+import { prisma } from '@/lib/prisma';
+import { aFechaDB, deFechaDB, numeroOC } from '@/lib/formato';
+import { evaluarTolerancia, redondear } from '@/lib/reglas';
+
+const incluirPedido = {
+  proveedor: { select: { nombre: true } },
+  detalles: {
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      metraje: true,
+      tela: { select: { referencia: true, nombre: true, fotoUrl: true } },
+    },
+  },
+};
+
+function aPedido(orden) {
+  const detalles = orden.detalles.map((d) => ({
+    id: d.id,
+    referencia: d.tela.referencia,
+    nombre: d.tela.nombre,
+    fotoUrl: d.tela.fotoUrl,
+    metrajePedido: Number(d.metraje),
+  }));
+  return {
+    id: orden.id,
+    numero: numeroOC(orden.id),
+    fecha: deFechaDB(orden.fecha),
+    fechaProgramada: orden.fechaProgramada ? deFechaDB(orden.fechaProgramada) : null,
+    observaciones: orden.observaciones,
+    proveedor: orden.proveedor.nombre,
+    detalles,
+    totalPedido: redondear(detalles.reduce((s, d) => s + d.metrajePedido, 0)),
+  };
+}
+
+const porLlegar = { estado: 'PENDIENTE', recepcion: { is: null } };
+
+/** Órdenes pendientes que aún no se han verificado. */
+export async function listarPorLlegar() {
+  const ordenes = await prisma.ordenCompra.findMany({
+    where: porLlegar,
+    select: { id: true, fecha: true, fechaProgramada: true, observaciones: true, ...incluirPedido },
+    orderBy: [{ fechaProgramada: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+  });
+  return ordenes.map(aPedido);
+}
+
+/** Una orden lista para verificar, o null si ya se verificó / no está pendiente. */
+export async function obtenerPedidoPorVerificar(id) {
+  const orden = await prisma.ordenCompra.findFirst({
+    where: { id, ...porLlegar },
+    select: { id: true, fecha: true, fechaProgramada: true, observaciones: true, ...incluirPedido },
+  });
+  return orden ? aPedido(orden) : null;
+}
+
+/** Últimas verificaciones hechas. */
+export async function listarVerificadas({ limite = 15 } = {}) {
+  const recepciones = await prisma.recepcion.findMany({
+    orderBy: { id: 'desc' },
+    take: limite,
+    include: {
+      verificador: { select: { nombre: true } },
+      orden: { select: { id: true, estado: true, proveedor: { select: { nombre: true } } } },
+      detalles: { select: { resultado: true } },
+    },
+  });
+  return recepciones.map((r) => ({
+    id: r.id,
+    ordenId: r.orden.id,
+    numero: numeroOC(r.orden.id),
+    proveedor: r.orden.proveedor.nombre,
+    estado: r.orden.estado,
+    fechaLlegada: deFechaDB(r.fechaLlegada),
+    verificador: r.verificador.nombre,
+    aceptadas: r.detalles.filter((d) => d.resultado === 'ACEPTADA').length,
+    devueltas: r.detalles.filter((d) => d.resultado === 'DEVUELTA').length,
+  }));
+}
+
+/** Verificación de una orden con el detalle rollo por rollo (o null si no tiene). */
+export async function obtenerRecepcion(ordenCompraId) {
+  const r = await prisma.recepcion.findUnique({
+    where: { ordenCompraId },
+    include: {
+      verificador: { select: { nombre: true } },
+      detalles: {
+        orderBy: { ordenDetalleId: 'asc' },
+        include: {
+          rollos: { orderBy: { numero: 'asc' } },
+          ordenDetalle: { select: { metraje: true, tela: { select: { referencia: true, nombre: true } } } },
+        },
+      },
+    },
+  });
+  if (!r) return null;
+
+  const detalles = r.detalles.map((d) => {
+    const rollos = d.rollos.map((rollo) => Number(rollo.metraje));
+    const metrajePedido = Number(d.ordenDetalle.metraje);
+    const metrajeLlegado = redondear(rollos.reduce((s, m) => s + m, 0));
+    const { dentro } = evaluarTolerancia(metrajePedido, metrajeLlegado);
+    return {
+      id: d.id,
+      referencia: d.ordenDetalle.tela.referencia,
+      nombre: d.ordenDetalle.tela.nombre,
+      metrajePedido,
+      metrajeLlegado,
+      diferencia: redondear(metrajeLlegado - metrajePedido),
+      rollos,
+      dentroTolerancia: dentro,
+      resultado: d.resultado,
+      motivoDevolucion: d.motivoDevolucion,
+      detalleDevolucion: d.detalleDevolucion,
+    };
+  });
+
+  return {
+    id: r.id,
+    fechaLlegada: deFechaDB(r.fechaLlegada),
+    verificador: r.verificador.nombre,
+    observaciones: r.observaciones,
+    detalles,
+  };
+}
+
+/**
+ * Guarda la verificación completa de una orden y la marca como RECIBIDA.
+ * @param datos datos ya validados con recepcionSchema
+ */
+export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJustificacion = 10) {
+  return prisma.$transaction(async (tx) => {
+    const orden = await tx.ordenCompra.findUnique({
+      where: { id: ordenId },
+      select: {
+        estado: true,
+        fecha: true,
+        detalles: { select: { id: true, metraje: true, tela: { select: { referencia: true } } } },
+        recepcion: { select: { id: true } },
+      },
+    });
+    if (!orden || orden.estado !== 'PENDIENTE' || orden.recepcion) {
+      return { ok: false, errores: ['Esta orden ya fue verificada o no está pendiente.'] };
+    }
+
+    const idsOrden = new Set(orden.detalles.map((d) => d.id));
+    const idsEnviados = datos.lineas.map((l) => l.ordenDetalleId);
+    const coinciden =
+      idsEnviados.length === idsOrden.size &&
+      new Set(idsEnviados).size === idsEnviados.length &&
+      idsEnviados.every((id) => idsOrden.has(id));
+    if (!coinciden) {
+      return { ok: false, errores: ['Las telas no coinciden con la orden. Recarga la página.'] };
+    }
+
+    // Tolerancia: si lo llegado está fuera del rango, la tela no se puede aceptar.
+    const detallesPorId = new Map(orden.detalles.map((d) => [d.id, d]));
+    const errores = [];
+    datos.lineas.forEach((linea, i) => {
+      if (linea.resultado !== 'ACEPTADA') return;
+      const detalle = detallesPorId.get(linea.ordenDetalleId);
+      const llegado = redondear(linea.rollos.reduce((s, m) => s + m, 0));
+      const { minimo, maximo, dentro } = evaluarTolerancia(Number(detalle.metraje), llegado);
+      if (!dentro) {
+        errores.push(
+          `Tela ${i + 1} (${detalle.tela.referencia}): llegaron ${llegado} m y lo aceptable es entre ${minimo} y ${maximo} m. Debe devolverse.`,
+        );
+      }
+    });
+    if (errores.length) return { ok: false, errores };
+
+    if (datos.fechaLlegada < deFechaDB(orden.fecha)) {
+      return { ok: false, errores: ['La fecha de llegada no puede ser anterior a la fecha de la orden.'] };
+    }
+
+    const recepcion = await tx.recepcion.create({
+      data: {
+        ordenCompraId: ordenId,
+        verificadorId,
+        fechaLlegada: aFechaDB(datos.fechaLlegada),
+        observaciones: datos.observaciones || null,
+        detalles: {
+          create: datos.lineas.map((linea) => ({
+            ordenDetalleId: linea.ordenDetalleId,
+            resultado: linea.resultado,
+            motivoDevolucion: linea.resultado === 'DEVUELTA' ? linea.motivoDevolucion : null,
+            detalleDevolucion: linea.resultado === 'DEVUELTA' ? linea.detalleDevolucion || null : null,
+            rollos: { create: linea.rollos.map((metraje, i) => ({ numero: i + 1, metraje })) },
+          })),
+        },
+      },
+    });
+
+    // Todo cuadra (todas las telas aceptadas; las aceptadas ya se validaron dentro de la tolerancia)
+    // => RECIBIDA automáticamente. Si algo no cuadra, el verificador debe escoger el estado.
+    const todoBien = datos.lineas.every((l) => l.resultado === 'ACEPTADA');
+    let estadoFinal = 'RECIBIDA';
+    let justificacion = 'Verificación de llegada: todo cuadró';
+    if (!todoBien) {
+      if (!datos.estadoOrden) {
+        return {
+          ok: false,
+          errores: ['Hay telas que no cuadran: escoge si el pedido queda "Devuelta" o "Pendiente por verificación".'],
+        };
+      }
+      estadoFinal = datos.estadoOrden;
+      if (estadoFinal === 'DEVUELTA' && datos.justificacionEstado.length < minimoJustificacion) {
+        return { ok: false, errores: [`Escribe la justificación de la devolución (mínimo ${minimoJustificacion} caracteres).`] };
+      }
+      justificacion =
+        datos.justificacionEstado || 'Verificación de llegada: hay telas que no cuadran, pendiente por definir';
+    }
+    await tx.ordenCompra.update({ where: { id: ordenId }, data: { estado: estadoFinal } });
+    await tx.cambioEstadoOrden.create({
+      data: {
+        ordenCompraId: ordenId,
+        usuarioId: verificadorId,
+        estadoAnterior: 'PENDIENTE',
+        estadoNuevo: estadoFinal,
+        justificacion,
+      },
+    });
+    return { ok: true, id: recepcion.id };
+  });
+}
+
+/** Pedidos devueltos, con su justificación y el detalle de sus telas. */
+export async function listarDevoluciones() {
+  const ordenes = await prisma.ordenCompra.findMany({
+    where: { estado: 'DEVUELTA' },
+    orderBy: { id: 'desc' },
+    include: {
+      proveedor: { select: { nombre: true } },
+      recepcion: { select: { fechaLlegada: true, verificador: { select: { nombre: true } } } },
+      cambiosEstado: {
+        where: { estadoNuevo: 'DEVUELTA' },
+        orderBy: { id: 'desc' },
+        take: 1,
+        include: { usuario: { select: { nombre: true } } },
+      },
+      detalles: {
+        orderBy: { id: 'asc' },
+        include: {
+          tela: { select: { referencia: true, nombre: true, fotoUrl: true } },
+          recepcion: { include: { rollos: { select: { metraje: true } } } },
+        },
+      },
+    },
+  });
+
+  return ordenes.map((o) => {
+    const cambio = o.cambiosEstado[0];
+    return {
+      id: o.id,
+      numero: numeroOC(o.id),
+      proveedor: o.proveedor.nombre,
+      fechaLlegada: o.recepcion ? deFechaDB(o.recepcion.fechaLlegada) : null,
+      verificador: o.recepcion?.verificador.nombre ?? null,
+      fechaDevolucion: cambio ? cambio.fecha.toISOString() : null,
+      devolvio: cambio?.usuario.nombre ?? null,
+      justificacion: cambio?.justificacion ?? null,
+      telas: o.detalles.map((d) => {
+        const metrajePedido = Number(d.metraje);
+        const metrajeLlegado = d.recepcion ? redondear(d.recepcion.rollos.reduce((s, r) => s + Number(r.metraje), 0)) : 0;
+        return {
+          id: d.id,
+          referencia: d.tela.referencia,
+          nombre: d.tela.nombre,
+          fotoUrl: d.tela.fotoUrl,
+          metrajePedido,
+          metrajeLlegado,
+          rollos: d.recepcion?.rollos.length ?? 0,
+          dentroTolerancia: evaluarTolerancia(metrajePedido, metrajeLlegado).dentro,
+          resultado: d.recepcion?.resultado ?? null,
+          motivoDevolucion: d.recepcion?.motivoDevolucion ?? null,
+          detalleDevolucion: d.recepcion?.detalleDevolucion ?? null,
+        };
+      }),
+    };
+  });
+}

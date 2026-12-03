@@ -2,10 +2,12 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { requerirSesion } from '@/lib/auth';
+import { requerirRol } from '@/lib/auth';
 import { erroresPorCampo } from '@/lib/validacion';
 import { proveedorSchema } from './validation';
 import { crearProveedor, actualizarProveedor, cambiarActivoProveedor } from './service';
+
+const ROLES = ['ADMIN', 'USUARIO'];
 
 const leerFormulario = (formData) => ({
   nombre: formData.get('nombre') ?? '',
@@ -14,7 +16,7 @@ const leerFormulario = (formData) => ({
 });
 
 export async function crearProveedorAction(_estadoPrevio, formData) {
-  await requerirSesion();
+  await requerirRol(...ROLES);
   const valores = leerFormulario(formData);
   const resultado = proveedorSchema.safeParse(valores);
   if (!resultado.success) {
@@ -26,7 +28,7 @@ export async function crearProveedorAction(_estadoPrevio, formData) {
 }
 
 export async function actualizarProveedorAction(id, _estadoPrevio, formData) {
-  await requerirSesion();
+  await requerirRol(...ROLES);
   const valores = leerFormulario(formData);
   const resultado = proveedorSchema.safeParse(valores);
   if (!resultado.success) {
@@ -38,7 +40,7 @@ export async function actualizarProveedorAction(id, _estadoPrevio, formData) {
 }
 
 export async function cambiarActivoProveedorAction(formData) {
-  await requerirSesion();
+  await requerirRol(...ROLES);
   const id = Number(formData.get('id'));
   const activo = formData.get('activo') === 'true';
   if (Number.isInteger(id) && id > 0) {

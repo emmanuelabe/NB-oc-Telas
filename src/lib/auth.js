@@ -1,6 +1,8 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { SESSION_COOKIE, SESSION_HORAS, firmarToken, verificarToken } from './session-token';
+import { SESSION_COOKIE, SESSION_HORAS, firmarToken, verificarToken, inicioPara } from './session-token';
+
+export { inicioPara };
 
 export async function crearSesion(usuario) {
   const token = await firmarToken(usuario);
@@ -32,8 +34,11 @@ export async function requerirSesion() {
   return sesion;
 }
 
-export async function requerirAdmin() {
+/** Exige que el usuario tenga uno de los roles indicados. Úsalo en toda acción. */
+export async function requerirRol(...roles) {
   const sesion = await requerirSesion();
-  if (sesion.rol !== 'ADMIN') redirect('/ordenes');
+  if (!roles.includes(sesion.rol)) redirect(inicioPara(sesion.rol));
   return sesion;
 }
+
+export const requerirAdmin = () => requerirRol('ADMIN');

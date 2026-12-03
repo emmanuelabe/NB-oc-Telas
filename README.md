@@ -8,12 +8,17 @@ Aplicación web para registrar y buscar órdenes de compra (OC) de telas.
 
 - **Login** con usuarios y roles (Administrador / Usuario).
 - **Proveedores:** crear, editar, activar o desactivar. Cada proveedor necesita al menos un teléfono o un correo, y la base de datos también lo exige.
-- **Órdenes de compra:** proveedor, fecha de la orden, fecha programada, observaciones y **varias telas por orden**. Cada tela lleva referencia, nombre, metraje (m), precio por metro (solo informativo) y foto. El **valor total a pagar** se digita a mano en cada orden.
+- **Órdenes de compra:** proveedor, fecha de la orden, fecha programada, observaciones y **varias telas por orden**. Cada tela lleva referencia, nombre, metraje (m), precio por metro, subtotal (metraje × precio) y foto. El **valor total a pagar** se calcula automáticamente como la suma de los subtotales.
   - Si la referencia ya existe, se completan el nombre y la foto automáticamente.
   - Si es nueva, la tela se crea al guardar la orden.
 - **Búsqueda** de órdenes por **referencia de tela**, **rango de fecha de la orden** y/o **rango de fecha programada**, con paginación.
-- **Estados** de la orden: Pendiente, Recibida y Anulada.
+- **Estados** de la orden: Pendiente (por llegar), Pendiente por verificación, Recibida, Devuelta y Anulada.
+  - Al verificar: si **todo cuadra** (todas las telas aceptadas y dentro de la tolerancia) el pedido queda **Recibida automáticamente**. Si algo no cuadra, el verificador **debe** escoger *Devuelta* (con justificación) o *Pendiente por verificación* (llegó mal y aún no se decide).
+  - Cambio manual: *Anulada* y *Devuelta* exigen justificación; *Devuelta* y *Pendiente por verificación* solo después de verificar; *Recibida* solo si se verificó y todo cuadró, **o** desde *Pendiente por verificación* con justificación obligatoria (cuando la empresa decide quedarse con el pedido aunque no cuadró). *Devuelta* es **permanente**.
 - **Catálogo de telas** con fotos.
+- **Recepción de pedidos (rol Verificador):** el verificador solo ve los pedidos por llegar. Registra la fecha de llegada y, por cada tela, los metros **rollo por rollo**. El sistema compara lo pedido contra lo llegado con una **tolerancia de ±20 %** (si se piden 200 m, se acepta entre 160 y 240 m). Fuera de ese rango la tela **se debe devolver**. Cada devolución lleva un **motivo** y sus **razones**. Al guardar, la orden pasa a *Recibida*.
+- **Devoluciones:** página con los pedidos devueltos, su justificación, quién los devolvió y el detalle de cada tela.
+- **Roles:** Administrador (todo), Compras (órdenes, proveedores, telas) y Verificador (solo pedidos por llegar).
 
 ## Instalación (primera vez)
 
@@ -48,6 +53,7 @@ src/
     telas/
     ordenes-compra/
     usuarios/
+    recepcion/           ← verificación de pedidos por rollos
   app/                   ← páginas (frontend)
     login/
     (app)/               ← páginas que requieren sesión
@@ -74,7 +80,12 @@ En cada módulo:
 
 ## Supuestos actuales (fáciles de cambiar)
 
-- **Metraje** = metros · **Precio por metro** = solo informativo (no se hacen cálculos) · **Valor total a pagar** = digitado a mano.
+- **Metraje** = metros · **Valor total a pagar** = Σ (metraje × precio por metro), calculado en el servidor.
+- **Tolerancia de recepción:** ±20 %, definida en `src/lib/reglas.js` (se cambia en un solo lugar).
 - El número de OC se muestra como `OC-00001` a partir del id.
 - Las referencias de tela se guardan en MAYÚSCULAS para evitar duplicados.
 - Las fotos aceptan JPG, PNG o WEBP de hasta 5 MB.
+
+## Pendiente para más adelante
+
+- Código QR por tela (un solo código para todos los rollos de la misma tela) y escaneo en la recepción. La tabla `recepciones_rollos` ya guarda cada rollo por separado, así que el QR se puede agregar sin rehacer nada.

@@ -1,7 +1,16 @@
 // Lógica y acceso a datos de las órdenes de compra.
 import { prisma } from '@/lib/prisma';
 import { guardarImagen, eliminarImagen } from '@/lib/uploads';
-import { aFechaDB, deFechaDB, numeroOC } from '@/lib/formato';
+import {
+  aFechaDB,
+  deFechaDB,
+  numeroOC,
+  ESTADOS_ORDEN,
+  ESTADOS_FINALES,
+  ESTADOS_SOLO_VERIFICADOS,
+  ESTADOS_CON_JUSTIFICACION,
+} from '@/lib/formato';
+import { calcularSubtotal, redondear, evaluarTolerancia } from '@/lib/reglas';
 
 export const POR_PAGINA = 20;
 
@@ -32,6 +41,7 @@ function aOrdenPlana(orden) {
       fotoUrl: d.tela.fotoUrl,
       metraje: Number(d.metraje),
       precioUnitario: Number(d.precioUnitario),
+      subtotal: calcularSubtotal(d.metraje, d.precioUnitario),
     })),
   };
 }
@@ -143,7 +153,8 @@ export async function crearOrden(datos, fotos) {
           fecha: aFechaDB(datos.fecha),
           fechaProgramada: aFechaDB(datos.fechaProgramada),
           observaciones: datos.observaciones || null,
-          valorTotal: datos.valorTotal,
+          // Valor total = suma de (metraje × precio por metro). Se calcula aquí, no se confía en el navegador.
+          valorTotal: redondear(datos.lineas.reduce((s, l) => s + calcularSubtotal(l.metraje, l.precioUnitario), 0)),
           detalles: { create: detalles },
         },
       });
@@ -157,6 +168,90 @@ export async function crearOrden(datos, fotos) {
   }
 }
 
-export function cambiarEstadoOrden(id, estado) {
-  return prisma.ordenCompra.update({ where: { id }, data: { estado } });
+/** true si la verificación existe y todo cuadró: todas las telas aceptadas y dentro de la tolerancia. */
+export function verificacionTodoBien(recepcion) {
+  if (!recepcion) return false;
+  return recepcion.detalles.every((d) => {
+    if (d.resultado !== 'ACEPTADA') return false;
+    const llegado = redondear(d.rollos.reduce((s, r) => s + Number(r.metraje), 0));
+    return evaluarTolerancia(Number(d.ordenDetalle.metraje), llegado).dentro;
+  });
+}
+
+/**
+ * Cambia el estado de la orden a mano y lo registra en el historial. Reglas:
+ * - Devuelta es permanente: no se puede cambiar después.
+ * - Anulada y Devuelta exigen justificación.
+ * - Devuelta y Pendiente por verificación solo después de verificar.
+ * - Recibida solo si se verificó y todo cuadró, o desde "Pendiente por verificación"
+ *   con justificación (la empresa decide quedarse con el pedido aunque no cuadró).
+ */
+export async function cambiarEstadoOrden({ id, estado, justificacion, usuarioId, minimoJustificacion }) {
+  return prisma.$transaction(async (tx) => {
+    const orden = await tx.ordenCompra.findUnique({
+      where: { id },
+      select: {
+        estado: true,
+        recepcion: {
+          select: {
+            detalles: {
+              select: { resultado: true, rollos: { select: { metraje: true } }, ordenDetalle: { select: { metraje: true } } },
+            },
+          },
+        },
+      },
+    });
+    if (!orden) return { ok: false, error: 'La orden no existe' };
+    if (ESTADOS_FINALES.includes(orden.estado)) {
+      return { ok: false, error: 'Este pedido fue devuelto: su estado es permanente y no se puede cambiar.' };
+    }
+    if (orden.estado === estado) return { ok: false, error: 'La orden ya está en ese estado' };
+
+    const verificada = Boolean(orden.recepcion);
+    const nombre = ESTADOS_ORDEN[estado];
+    if (!verificada && ESTADOS_SOLO_VERIFICADOS.includes(estado)) {
+      return { ok: false, error: `Solo se puede marcar como "${nombre}" después de verificar el pedido.` };
+    }
+    if (estado === 'RECIBIDA' && !verificacionTodoBien(orden.recepcion)) {
+      if (orden.estado !== 'POR_VERIFICAR') {
+        return {
+          ok: false,
+          error:
+            'Solo se puede marcar como "Recibida" si el pedido fue verificado y todo cuadró, o si está "Pendiente por verificación" (con justificación).',
+        };
+      }
+      if (justificacion.length < minimoJustificacion) {
+        return {
+          ok: false,
+          error: `El pedido no cuadró en la verificación. Para recibirlo de todas formas escribe una justificación de al menos ${minimoJustificacion} caracteres.`,
+        };
+      }
+    }
+    if (ESTADOS_CON_JUSTIFICACION.includes(estado) && justificacion.length < minimoJustificacion) {
+      return { ok: false, error: `Para marcar como "${nombre}" escribe una justificación de al menos ${minimoJustificacion} caracteres.` };
+    }
+
+    await tx.ordenCompra.update({ where: { id }, data: { estado } });
+    await tx.cambioEstadoOrden.create({
+      data: { ordenCompraId: id, usuarioId, estadoAnterior: orden.estado, estadoNuevo: estado, justificacion: justificacion || null },
+    });
+    return { ok: true };
+  });
+}
+
+/** Historial de cambios de estado de una orden (más reciente primero). */
+export async function listarCambiosEstado(ordenCompraId) {
+  const cambios = await prisma.cambioEstadoOrden.findMany({
+    where: { ordenCompraId },
+    orderBy: { id: 'desc' },
+    include: { usuario: { select: { nombre: true } } },
+  });
+  return cambios.map((c) => ({
+    id: c.id,
+    fecha: c.fecha.toISOString(),
+    usuario: c.usuario.nombre,
+    estadoAnterior: c.estadoAnterior,
+    estadoNuevo: c.estadoNuevo,
+    justificacion: c.justificacion,
+  }));
 }

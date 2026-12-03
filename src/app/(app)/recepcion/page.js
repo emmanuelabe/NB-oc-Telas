@@ -1,0 +1,95 @@
+import Link from 'next/link';
+import { requerirRol } from '@/lib/auth';
+import { listarPorLlegar, listarVerificadas } from '@/modules/recepcion/service';
+import { fechaHoy, formatoNumero, ESTADOS_ORDEN } from '@/lib/formato';
+
+export const metadata = { title: 'Pedidos por llegar · Nauty Blue' };
+
+export default async function RecepcionPage() {
+  await requerirRol('ADMIN', 'VERIFICADOR');
+  const [pedidos, verificadas] = await Promise.all([listarPorLlegar(), listarVerificadas()]);
+  const hoy = fechaHoy();
+
+  return (
+    <>
+      <h1>Pedidos por llegar</h1>
+
+      <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
+        {pedidos.length === 0 ? (
+          <p className="vacio">No hay pedidos pendientes por verificar.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>N° OC</th>
+                <th>Proveedor</th>
+                <th>Programada</th>
+                <th>Telas pedidas</th>
+                <th className="num">Metros pedidos</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {pedidos.map((p) => {
+                const atrasada = p.fechaProgramada && p.fechaProgramada < hoy;
+                return (
+                  <tr key={p.id}>
+                    <td><strong>{p.numero}</strong></td>
+                    <td>{p.proveedor}</td>
+                    <td>
+                      {p.fechaProgramada ?? '—'}
+                      {atrasada && <span className="etiqueta atrasada" style={{ marginLeft: '.4rem' }}>Atrasada</span>}
+                      {p.fechaProgramada === hoy && <span className="etiqueta hoy" style={{ marginLeft: '.4rem' }}>Hoy</span>}
+                    </td>
+                    <td>
+                      {p.detalles.map((d) => (
+                        <div key={d.id}>{d.referencia} · {d.nombre} — {formatoNumero(d.metrajePedido)} m</div>
+                      ))}
+                    </td>
+                    <td className="num">{formatoNumero(p.totalPedido)}</td>
+                    <td><Link href={`/recepcion/${p.id}`} className="boton pequeno">Verificar</Link></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <h2>Últimas verificaciones</h2>
+      <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
+        {verificadas.length === 0 ? (
+          <p className="vacio">Aún no hay verificaciones.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>N° OC</th>
+                <th>Proveedor</th>
+                <th>Llegó</th>
+                <th>Verificó</th>
+                <th>Estado del pedido</th>
+                <th>Telas</th>
+              </tr>
+            </thead>
+            <tbody>
+              {verificadas.map((v) => (
+                <tr key={v.id}>
+                  <td><strong>{v.numero}</strong></td>
+                  <td>{v.proveedor}</td>
+                  <td>{v.fechaLlegada}</td>
+                  <td>{v.verificador}</td>
+                  <td><span className={`etiqueta ${v.estado}`}>{ESTADOS_ORDEN[v.estado]}</span></td>
+                  <td>
+                    {v.aceptadas > 0 && <span className="etiqueta ACEPTADA">{v.aceptadas} aceptada(s)</span>}{' '}
+                    {v.devueltas > 0 && <span className="etiqueta DEVUELTA">{v.devueltas} devuelta(s)</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </>
+  );
+}

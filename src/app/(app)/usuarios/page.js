@@ -1,6 +1,7 @@
 import { requerirAdmin } from '@/lib/auth';
 import { listarUsuarios } from '@/modules/usuarios/service';
 import { crearUsuarioAction, cambiarActivoUsuarioAction } from '@/modules/usuarios/actions';
+import { ROLES } from '@/lib/formato';
 import UsuarioForm from './UsuarioForm';
 
 export const metadata = { title: 'Usuarios · Nauty Blue' };
@@ -33,7 +34,7 @@ export default async function UsuariosPage() {
               <tr key={u.id}>
                 <td>{u.nombre}</td>
                 <td>{u.email}</td>
-                <td>{u.rol === 'ADMIN' ? 'Administrador' : 'Usuario'}</td>
+                <td>{ROLES[u.rol] ?? u.rol}</td>
                 <td>
                   <span className={`etiqueta ${u.activo ? 'activo' : 'inactivo'}`}>{u.activo ? 'Activo' : 'Inactivo'}</span>
                 </td>

@@ -1,0 +1,308 @@
+'use client';
+
+import { useEffect, useRef, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { formatoNumero, MOTIVOS_DEVOLUCION, ESTADOS_ORDEN, ESTADOS_RECEPCION_CON_PROBLEMA } from '@/lib/formato';
+import { TOLERANCIA, evaluarTolerancia, redondear } from '@/lib/reglas';
+
+let siguienteClave = 0;
+const nuevoRollo = (enfocar = false) => ({ clave: ++siguienteClave, metros: '', enfocar });
+const PORCENTAJE = `±${TOLERANCIA * 100}%`;
+
+/** Muestra cuánto falta o sobra frente a lo pedido. */
+function Comparacion({ pedido, llegado }) {
+  const diferencia = redondear(llegado - pedido);
+  if (diferencia === 0) return <span className="comparacion completo">Completo</span>;
+  if (diferencia < 0) return <span className="comparacion falta">Faltan {formatoNumero(-diferencia)} m</span>;
+  return <span className="comparacion sobra">Sobran {formatoNumero(diferencia)} m</span>;
+}
+
+/**
+ * Calcula el estado de una tela a partir de lo digitado:
+ * - Sin rollos: no se puede aceptar (motivo sugerido: no llegó).
+ * - Fuera de tolerancia: se devuelve obligatoriamente.
+ * - Dentro de tolerancia: se acepta por defecto (se puede devolver por otra razón).
+ */
+function estadoTela(tela, linea) {
+  const rollosValidos = linea.rollos.filter((r) => String(r.metros).trim() !== '');
+  const llegado = redondear(rollosValidos.reduce((s, r) => s + (Number(r.metros) || 0), 0));
+  const hayRollos = rollosValidos.length > 0;
+  const { minimo, maximo, dentro } = evaluarTolerancia(tela.metrajePedido, llegado);
+  const fuera = hayRollos && !dentro;
+  const puedeAceptar = hayRollos && dentro;
+
+  let resultado = linea.resultado;
+  if (fuera) resultado = 'DEVUELTA';
+  else if (!resultado) resultado = puedeAceptar ? 'ACEPTADA' : '';
+  else if (resultado === 'ACEPTADA' && !puedeAceptar) resultado = '';
+
+  const motivoSugerido = fuera ? 'FUERA_TOLERANCIA' : !hayRollos ? 'NO_LLEGO' : '';
+  const motivo = resultado === 'DEVUELTA' ? linea.motivoDevolucion || motivoSugerido : '';
+
+  return { rollosValidos, llegado, hayRollos, minimo, maximo, dentro, fuera, puedeAceptar, resultado, motivo };
+}
+
+export default function RecepcionForm({ pedido, hoy, guardar }) {
+  const router = useRouter();
+  const [enviando, iniciarTransicion] = useTransition();
+  const [fechaLlegada, setFechaLlegada] = useState(hoy);
+  const [observaciones, setObservaciones] = useState('');
+  const [estadoOrden, setEstadoOrden] = useState('');
+  const [justificacionEstado, setJustificacionEstado] = useState('');
+  const [errores, setErrores] = useState([]);
+  const alertaRef = useRef(null);
+  const [lineas, setLineas] = useState(() =>
+    pedido.detalles.map((d) => ({
+      ordenDetalleId: d.id,
+      rollos: [nuevoRollo()],
+      resultado: '',
+      motivoDevolucion: '',
+      detalleDevolucion: '',
+    })),
+  );
+
+  useEffect(() => {
+    if (errores.length) alertaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [errores]);
+
+  const actualizarLinea = (i, cambios) => setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, ...cambios } : l)));
+
+  const actualizarRollo = (i, clave, metros) =>
+    setLineas((ls) =>
+      ls.map((l, j) => (j === i ? { ...l, rollos: l.rollos.map((r) => (r.clave === clave ? { ...r, metros } : r)) } : l)),
+    );
+
+  const agregarRollo = (i, enfocar = true) =>
+    setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, rollos: [...l.rollos, nuevoRollo(enfocar)] } : l)));
+
+  const quitarRollo = (i, clave) =>
+    setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, rollos: l.rollos.filter((r) => r.clave !== clave) } : l)));
+
+  const estados = pedido.detalles.map((tela, i) => estadoTela(tela, lineas[i]));
+  const totalLlegado = redondear(estados.reduce((s, e) => s + e.llegado, 0));
+  // Todo cuadra = todas las telas aceptadas (solo se pueden aceptar si están dentro de la tolerancia).
+  const todoDecidido = estados.every((e) => e.resultado);
+  const todoBien = todoDecidido && estados.every((e) => e.resultado === 'ACEPTADA');
+
+  function enviar(evento) {
+    evento.preventDefault();
+    setErrores([]);
+    if (!window.confirm('¿Guardar la verificación? Después no se podrá modificar.')) return;
+
+    const datos = {
+      fechaLlegada,
+      estadoOrden: todoBien ? null : estadoOrden || null,
+      justificacionEstado: todoBien ? '' : justificacionEstado,
+      observaciones,
+      lineas: lineas.map((l, i) => ({
+        ordenDetalleId: l.ordenDetalleId,
+        resultado: estados[i].resultado,
+        motivoDevolucion: estados[i].resultado === 'DEVUELTA' ? estados[i].motivo || null : null,
+        detalleDevolucion: estados[i].resultado === 'DEVUELTA' ? l.detalleDevolucion : '',
+        rollos: estados[i].rollosValidos.map((r) => r.metros),
+      })),
+    };
+
+    iniciarTransicion(async () => {
+      const respuesta = await guardar(datos);
+      if (respuesta?.ok) {
+        router.push('/recepcion');
+        router.refresh();
+      } else {
+        setErrores(respuesta?.errores ?? ['Ocurrió un error inesperado']);
+      }
+    });
+  }
+
+  return (
+    <form onSubmit={enviar}>
+      {errores.length > 0 && (
+        <div className="alerta error" ref={alertaRef}>
+          <strong>Revisa lo siguiente:</strong>
+          <ul>{errores.map((e, i) => <li key={i}>{e}</li>)}</ul>
+        </div>
+      )}
+
+      <div className="tarjeta rejilla">
+        <div>
+          <label>Proveedor</label>
+          <div>{pedido.proveedor}</div>
+        </div>
+        <div>
+          <label>Fecha programada</label>
+          <div>{pedido.fechaProgramada ?? '—'}</div>
+        </div>
+        <div className="campo" style={{ margin: 0 }}>
+          <label htmlFor="fechaLlegada">Fecha de llegada *</label>
+          <input id="fechaLlegada" type="date" value={fechaLlegada} min={pedido.fecha}
+            onChange={(e) => setFechaLlegada(e.target.value)} required />
+        </div>
+        {pedido.observaciones && (
+          <div style={{ gridColumn: '1 / -1' }}>
+            <label>Observaciones de la orden</label>
+            <div style={{ whiteSpace: 'pre-wrap' }}>{pedido.observaciones}</div>
+          </div>
+        )}
+      </div>
+
+      {pedido.detalles.map((tela, i) => {
+        const linea = lineas[i];
+        const estado = estados[i];
+        return (
+          <div className={`tarjeta ${estado.fuera ? 'borde-error' : ''}`} key={tela.id}>
+            <div className="recepcion-tela">
+              {tela.fotoUrl ? <img src={tela.fotoUrl} alt={tela.nombre} /> : <div className="sin-foto">Sin foto</div>}
+              <div style={{ flex: 1 }}>
+                <h2 style={{ marginBottom: '.25rem' }}>Tela {i + 1}: {tela.referencia} · {tela.nombre}</h2>
+                <div className="resumen-metros">
+                  <span>Pedido: <strong>{formatoNumero(tela.metrajePedido)} m</strong></span>
+                  <span>Llegado: <strong>{formatoNumero(estado.llegado)} m</strong> en {estado.rollosValidos.length} rollo(s)</span>
+                  <Comparacion pedido={tela.metrajePedido} llegado={estado.llegado} />
+                </div>
+                <div className="nota" style={{ marginTop: '.3rem' }}>
+                  Aceptable ({PORCENTAJE}): entre {formatoNumero(estado.minimo)} y {formatoNumero(estado.maximo)} m
+                  {estado.hayRollos &&
+                    (estado.dentro ? (
+                      <span className="comparacion completo" style={{ marginLeft: '.5rem' }}>Dentro de tolerancia</span>
+                    ) : (
+                      <span className="comparacion falta" style={{ marginLeft: '.5rem' }}>Fuera de tolerancia: se debe devolver</span>
+                    ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="rollos">
+              {linea.rollos.map((rollo, k) => (
+                <div className="rollo" key={rollo.clave}>
+                  <label htmlFor={`rollo-${tela.id}-${rollo.clave}`}>Rollo {k + 1}</label>
+                  <div style={{ display: 'flex', gap: '.35rem' }}>
+                    <input
+                      id={`rollo-${tela.id}-${rollo.clave}`}
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      inputMode="decimal"
+                      placeholder="metros"
+                      value={rollo.metros}
+                      autoFocus={rollo.enfocar}
+                      onChange={(e) => actualizarRollo(i, rollo.clave, e.target.value)}
+                      onKeyDown={(e) => {
+                        // Enter en el último rollo agrega uno nuevo (agiliza la digitación).
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          if (k === linea.rollos.length - 1) agregarRollo(i);
+                        }
+                      }}
+                    />
+                    <button type="button" className="peligro pequeno" title="Quitar rollo" onClick={() => quitarRollo(i, rollo.clave)}>
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="secundario pequeno" onClick={() => agregarRollo(i)}>+ Agregar rollo</button>
+            <span className="nota" style={{ marginLeft: '.75rem' }}>Tip: presiona Enter en el último rollo para agregar otro.</span>
+
+            <div className="campo" style={{ marginTop: '1rem' }}>
+              <label>Resultado *</label>
+              <div className="opciones">
+                <label className={`opcion ${estado.resultado === 'ACEPTADA' ? 'activa ACEPTADA' : ''} ${!estado.puedeAceptar ? 'deshabilitada' : ''}`}>
+                  <input type="radio" name={`resultado-${tela.id}`} value="ACEPTADA" checked={estado.resultado === 'ACEPTADA'}
+                    disabled={!estado.puedeAceptar} onChange={() => actualizarLinea(i, { resultado: 'ACEPTADA' })} />
+                  Se acepta
+                </label>
+                <label className={`opcion ${estado.resultado === 'DEVUELTA' ? 'activa DEVUELTA' : ''}`}>
+                  <input type="radio" name={`resultado-${tela.id}`} value="DEVUELTA" checked={estado.resultado === 'DEVUELTA'}
+                    onChange={() => actualizarLinea(i, { resultado: 'DEVUELTA' })} />
+                  Se devuelve
+                </label>
+              </div>
+            </div>
+
+            {estado.resultado === 'DEVUELTA' && (
+              <div className="devolucion">
+                <h3>Devolución</h3>
+                <div className="rejilla">
+                  <div className="campo">
+                    <label htmlFor={`motivo-${tela.id}`}>Motivo *</label>
+                    <select id={`motivo-${tela.id}`} value={estado.motivo}
+                      onChange={(e) => actualizarLinea(i, { motivoDevolucion: e.target.value })} required>
+                      <option value="">Selecciona…</option>
+                      {Object.entries(MOTIVOS_DEVOLUCION).map(([valor, texto]) => (
+                        <option key={valor} value={valor}>{texto}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="campo">
+                    <label htmlFor={`razones-${tela.id}`}>Razones {estado.motivo === 'OTRO' ? '*' : ''}</label>
+                    <textarea id={`razones-${tela.id}`} rows={2} maxLength={500} value={linea.detalleDevolucion}
+                      placeholder="Ej.: manchas en 2 rollos, tono más claro que la muestra…"
+                      onChange={(e) => actualizarLinea(i, { detalleDevolucion: e.target.value })}
+                      required={estado.motivo === 'OTRO'} />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      <div className="tarjeta">
+        <div className="resumen-metros" style={{ fontSize: '1.05rem', marginBottom: '1rem' }}>
+          <span>Total pedido: <strong>{formatoNumero(pedido.totalPedido)} m</strong></span>
+          <span>Total llegado: <strong>{formatoNumero(totalLlegado)} m</strong></span>
+          <Comparacion pedido={pedido.totalPedido} llegado={totalLlegado} />
+        </div>
+        {!todoDecidido ? (
+          <div className="alerta aviso">Completa los rollos y el resultado de todas las telas para definir el estado del pedido.</div>
+        ) : todoBien ? (
+          <div className="alerta ok">
+            <strong>Todo cuadra.</strong> Todas las telas están dentro de la tolerancia y aceptadas: el pedido quedará como{' '}
+            <strong>Recibida</strong> automáticamente.
+          </div>
+        ) : (
+          <div className="devolucion" style={{ marginBottom: '1rem' }}>
+            <h3>Hay telas que no cuadran</h3>
+            <p className="nota" style={{ marginTop: 0 }}>
+              Para guardar debes escoger qué pasa con el pedido. Usa <strong>Pendiente por verificación</strong> si llegó mal pero
+              aún no se ha decidido si se recibe o se devuelve.
+            </p>
+            <div className="rejilla">
+              <div className="campo">
+                <label htmlFor="estadoOrden">Estado del pedido *</label>
+                <select id="estadoOrden" value={estadoOrden} onChange={(e) => setEstadoOrden(e.target.value)} required>
+                  <option value="">Selecciona…</option>
+                  {ESTADOS_RECEPCION_CON_PROBLEMA.map((valor) => (
+                    <option key={valor} value={valor}>{ESTADOS_ORDEN[valor]}</option>
+                  ))}
+                </select>
+                {estadoOrden === 'DEVUELTA' && <div className="nota">El estado Devuelta es permanente: no se podrá cambiar después.</div>}
+              </div>
+              <div className="campo" style={{ gridColumn: 'span 2' }}>
+                <label htmlFor="justificacionEstado">
+                  {estadoOrden === 'DEVUELTA' ? 'Justificación de la devolución *' : 'Justificación (opcional)'}
+                </label>
+                <textarea
+                  id="justificacionEstado"
+                  rows={2}
+                  maxLength={1000}
+                  minLength={estadoOrden === 'DEVUELTA' ? 10 : undefined}
+                  required={estadoOrden === 'DEVUELTA'}
+                  value={justificacionEstado}
+                  onChange={(e) => setJustificacionEstado(e.target.value)}
+                  placeholder="Ej.: llegaron 500 m de 200 pedidos y la alpaca roja venía manchada."
+                />
+              </div>
+            </div>
+          </div>
+        )}
+        <div className="campo">
+          <label htmlFor="observaciones">Observaciones generales</label>
+          <textarea id="observaciones" rows={2} maxLength={1000} value={observaciones} onChange={(e) => setObservaciones(e.target.value)} />
+        </div>
+        <button type="submit" disabled={enviando}>{enviando ? 'Guardando…' : 'Guardar verificación'}</button>
+      </div>
+    </form>
+  );
+}

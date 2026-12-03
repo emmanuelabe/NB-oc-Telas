@@ -1,10 +1,10 @@
 'use client';
 
 import { useActionState } from 'react';
-import { loginAction } from '@/modules/usuarios/actions';
 
-export default function LoginForm() {
-  const [estado, accion, enviando] = useActionState(loginAction, null);
+// La acción de login llega desde la página (servidor) como prop.
+export default function LoginForm({ accionLogin }) {
+  const [estado, accion, enviando] = useActionState(accionLogin, null);
 
   return (
     <form action={accion}>

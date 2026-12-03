@@ -12,12 +12,20 @@ export default async function AppLayout({ children }) {
   return (
     <>
       <header className="barra">
-        <div className="marca">Nauty <span>Blue</span></div>
+        <Link href="/" className="marca" aria-label="Inicio">
+          <img src="/marca/logo.png" alt="Nauty Blue" />
+        </Link>
         <nav>
-          <Link href="/ordenes">Órdenes de compra</Link>
-          <Link href="/ordenes/nueva">Nueva OC</Link>
-          <Link href="/proveedores">Proveedores</Link>
-          <Link href="/telas">Telas</Link>
+          {sesion.rol !== 'VERIFICADOR' && (
+            <>
+              <Link href="/ordenes">Órdenes de compra</Link>
+              <Link href="/ordenes/nueva">Nueva OC</Link>
+              <Link href="/proveedores">Proveedores</Link>
+              <Link href="/telas">Telas</Link>
+            </>
+          )}
+          {(sesion.rol === 'VERIFICADOR' || sesion.rol === 'ADMIN') && <Link href="/recepcion">Pedidos por llegar</Link>}
+          <Link href="/devoluciones">Devoluciones</Link>
           {sesion.rol === 'ADMIN' && <Link href="/usuarios">Usuarios</Link>}
         </nav>
         <div className="usuario">

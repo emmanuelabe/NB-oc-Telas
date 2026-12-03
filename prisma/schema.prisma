@@ -14,12 +14,29 @@ datasource db {
 enum Rol {
   ADMIN
   USUARIO
+  VERIFICADOR
+}
+
+enum ResultadoRecepcion {
+  ACEPTADA
+  DEVUELTA
+}
+
+enum MotivoDevolucion {
+  FUERA_TOLERANCIA
+  DEFECTOS
+  COLOR
+  REFERENCIA
+  NO_LLEGO
+  OTRO
 }
 
 enum EstadoOrden {
   PENDIENTE
   RECIBIDA
   ANULADA
+  DEVUELTA // final: el pedido se devolvió (solo después de verificar; no se puede cambiar)
+  POR_VERIFICAR // llegó, pero queda pendiente por verificación
 }
 
 model Usuario {
@@ -29,6 +46,8 @@ model Usuario {
   passwordHash String  @map("password_hash")
   rol          Rol     @default(USUARIO)
   activo       Boolean @default(true)
+  recepciones  Recepcion[]
+  cambiosEstado CambioEstadoOrden[]
 
   @@map("usuarios")
 }
@@ -65,6 +84,8 @@ model OrdenCompra {
   valorTotal    Decimal              @map("valor_total") @db.Decimal(14, 2) // digitado a mano
   proveedor     Proveedor            @relation(fields: [proveedorId], references: [id])
   detalles      OrdenCompraDetalle[]
+  recepcion     Recepcion?
+  cambiosEstado CambioEstadoOrden[]
 
   @@index([fecha])
   @@index([fechaProgramada])
@@ -80,8 +101,72 @@ model OrdenCompraDetalle {
   precioUnitario Decimal     @map("precio_unitario") @db.Decimal(14, 2) // precio por metro (solo informativo)
   orden          OrdenCompra @relation(fields: [ordenCompraId], references: [id], onDelete: Cascade)
   tela           Tela        @relation(fields: [telaId], references: [id])
+  recepcion      RecepcionDetalle?
 
   @@index([ordenCompraId])
   @@index([telaId])
   @@map("ordenes_compra_detalle")
+}
+
+// ===== Recepción / verificación de pedidos =====
+
+// Una verificación por orden: quién la recibió y cuándo llegó.
+model Recepcion {
+  id            Int                @id @default(autoincrement())
+  ordenCompraId Int                @unique @map("orden_compra_id")
+  verificadorId Int                @map("verificador_id")
+  fechaLlegada  DateTime           @map("fecha_llegada") @db.Date
+  observaciones String?
+  orden         OrdenCompra        @relation(fields: [ordenCompraId], references: [id], onDelete: Cascade)
+  verificador   Usuario            @relation(fields: [verificadorId], references: [id])
+  detalles      RecepcionDetalle[]
+
+  @@index([verificadorId])
+  @@map("recepciones")
+}
+
+// Resultado por cada tela de la orden.
+model RecepcionDetalle {
+  id             Int                @id @default(autoincrement())
+  recepcionId    Int                @map("recepcion_id")
+  ordenDetalleId Int                @unique @map("orden_detalle_id")
+  resultado         ResultadoRecepcion
+  motivoDevolucion  MotivoDevolucion? @map("motivo_devolucion") // obligatorio si se devuelve
+  detalleDevolucion String?           @map("detalle_devolucion") // razones de la devolución
+  recepcion      Recepcion          @relation(fields: [recepcionId], references: [id], onDelete: Cascade)
+  ordenDetalle   OrdenCompraDetalle @relation(fields: [ordenDetalleId], references: [id], onDelete: Cascade)
+  rollos         RecepcionRollo[]
+
+  @@index([recepcionId])
+  @@index([resultado])
+  @@map("recepciones_detalle")
+}
+
+// Cada rollo que llegó, con sus metros. (Más adelante: código QR por tela/rollo).
+model RecepcionRollo {
+  id                 Int              @id @default(autoincrement())
+  recepcionDetalleId Int              @map("recepcion_detalle_id")
+  numero             Int
+  metraje            Decimal          @db.Decimal(12, 2)
+  detalle            RecepcionDetalle @relation(fields: [recepcionDetalleId], references: [id], onDelete: Cascade)
+
+  @@unique([recepcionDetalleId, numero])
+  @@map("recepciones_rollos")
+}
+
+// ===== Historial de cambios de estado de la orden =====
+// Si el pedido no se ha verificado, el cambio exige justificación.
+model CambioEstadoOrden {
+  id             Int         @id @default(autoincrement())
+  ordenCompraId  Int         @map("orden_compra_id")
+  usuarioId      Int         @map("usuario_id")
+  estadoAnterior EstadoOrden @map("estado_anterior")
+  estadoNuevo    EstadoOrden @map("estado_nuevo")
+  justificacion  String?
+  fecha          DateTime    @default(now())
+  orden          OrdenCompra @relation(fields: [ordenCompraId], references: [id], onDelete: Cascade)
+  usuario        Usuario     @relation(fields: [usuarioId], references: [id])
+
+  @@index([ordenCompraId])
+  @@map("cambios_estado_orden")
 }
