@@ -13,6 +13,7 @@ const leerFormulario = (formData) => ({
   nombre: formData.get('nombre') ?? '',
   telefono: formData.get('telefono') ?? '',
   correo: formData.get('correo') ?? '',
+  prefijo: formData.get('prefijo') ?? '',
 });
 
 export async function crearProveedorAction(_estadoPrevio, formData) {
@@ -22,9 +23,14 @@ export async function crearProveedorAction(_estadoPrevio, formData) {
   if (!resultado.success) {
     return { ok: false, errores: erroresPorCampo(resultado.error), valores };
   }
-  await crearProveedor(resultado.data);
+  const respuesta = await crearProveedor(resultado.data);
+  if (!respuesta.ok) return { ...respuesta, valores };
   revalidatePath('/proveedores');
-  return { ok: true, mensaje: `Proveedor "${resultado.data.nombre}" creado`, valores: {} };
+  return {
+    ok: true,
+    mensaje: `Proveedor "${respuesta.proveedor.nombre}" creado. Sus órdenes se numerarán ${respuesta.proveedor.prefijo}-0001, ${respuesta.proveedor.prefijo}-0002…`,
+    valores: {},
+  };
 }
 
 export async function actualizarProveedorAction(id, _estadoPrevio, formData) {
@@ -34,7 +40,8 @@ export async function actualizarProveedorAction(id, _estadoPrevio, formData) {
   if (!resultado.success) {
     return { ok: false, errores: erroresPorCampo(resultado.error), valores };
   }
-  await actualizarProveedor(Number(id), resultado.data);
+  const respuesta = await actualizarProveedor(Number(id), resultado.data);
+  if (!respuesta.ok) return { ...respuesta, valores };
   revalidatePath('/proveedores');
   redirect('/proveedores');
 }

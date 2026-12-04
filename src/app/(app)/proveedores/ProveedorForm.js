@@ -29,6 +29,16 @@ export default function ProveedorForm({ accion, inicial = {}, textoBoton = 'Guar
           <input id="correo" name="correo" type="email" defaultValue={valores.correo ?? ''} />
           {errores.correo && <div className="error-campo">{errores.correo}</div>}
         </div>
+        <div className="campo">
+          <label htmlFor="prefijo">Prefijo del N° de OC</label>
+          <input id="prefijo" name="prefijo" maxLength={6} style={{ textTransform: 'uppercase' }}
+            placeholder={inicial.prefijo ?? 'Se genera solo (ej.: FAT)'} defaultValue={valores.prefijo ?? ''} />
+          {errores.prefijo ? (
+            <div className="error-campo">{errores.prefijo}</div>
+          ) : (
+            <div className="nota">Opcional. Ej.: FAT → órdenes FAT-0001, FAT-0002…</div>
+          )}
+        </div>
       </div>
       <p style={{ fontSize: '.8rem', color: 'var(--gris)', marginTop: 0 }}>
         Debe tener al menos un medio de contacto: teléfono o correo.

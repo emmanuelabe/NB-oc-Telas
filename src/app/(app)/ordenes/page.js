@@ -8,7 +8,7 @@ import EtiquetaEstado from '@/components/EtiquetaEstado';
 export const metadata = { title: 'Órdenes de compra · Nauty Blue' };
 
 const texto = (v) => (typeof v === 'string' ? v : '');
-const TIPOS = ['compra', 'llegada', 'referencia', 'proveedor'];
+const TIPOS = ['numero', 'compra', 'llegada', 'referencia', 'proveedor'];
 
 /** Lee la búsqueda de la URL. Solo se aplican los campos del tipo de búsqueda escogido. */
 function leerBusqueda(sp) {
@@ -16,11 +16,17 @@ function leerBusqueda(sp) {
   // Enlaces sin "tipo" (ej.: "Ver órdenes" desde Telas) buscan por referencia.
   if (!TIPOS.includes(tipo)) tipo = texto(sp.referencia).trim() ? 'referencia' : '';
   const fecha = (v) => (esFechaValida(texto(v)) ? v : '');
-  const busqueda = { tipo, desde: '', hasta: '', referencia: '', proveedorId: null };
+  const busqueda = { tipo, desde: '', hasta: '', numero: '', referencia: '', proveedorId: null };
 
   if (tipo === 'compra' || tipo === 'llegada') {
-    busqueda.desde = fecha(sp.desde);
-    busqueda.hasta = fecha(sp.hasta);
+    // Se busca un solo día exacto.
+    const dia = fecha(sp.fecha) || fecha(sp.desde);
+    busqueda.desde = dia;
+    busqueda.hasta = dia;
+    if (!dia) busqueda.tipo = '';
+  } else if (tipo === 'numero') {
+    busqueda.numero = texto(sp.numero).trim().toUpperCase();
+    if (!busqueda.numero) busqueda.tipo = '';
   } else if (tipo === 'referencia') {
     busqueda.referencia = texto(sp.referencia).trim();
   } else if (tipo === 'proveedor') {
@@ -37,6 +43,7 @@ export default async function OrdenesPage({ searchParams }) {
 
   const [{ ordenes, total, paginas }, proveedores] = await Promise.all([
     listarOrdenes({
+      numero: busqueda.numero,
       referencia: busqueda.referencia,
       // Fecha de compra = fecha de la orden; fecha de llegada = fecha programada.
       desde: busqueda.tipo === 'compra' ? busqueda.desde : '',
@@ -49,12 +56,24 @@ export default async function OrdenesPage({ searchParams }) {
     listarProveedores(),
   ]);
   const hayFiltros = Boolean(busqueda.tipo);
+  const nombreProveedor = proveedores.find((p) => p.id === busqueda.proveedorId)?.nombre;
+  const NOMBRE_FECHA = { compra: 'fecha de compra', llegada: 'fecha de llegada programada' };
+  let descripcionBusqueda = '';
+  if (busqueda.tipo === 'compra' || busqueda.tipo === 'llegada') {
+    descripcionBusqueda = `con ${NOMBRE_FECHA[busqueda.tipo]} el ${busqueda.desde}`;
+  } else if (busqueda.tipo === 'numero') {
+    descripcionBusqueda = `con el número "${busqueda.numero}"`;
+  } else if (busqueda.tipo === 'referencia') {
+    descripcionBusqueda = `con la referencia "${busqueda.referencia}"`;
+  } else if (busqueda.tipo === 'proveedor') {
+    descripcionBusqueda = `del proveedor ${nombreProveedor ?? ''}`;
+  }
 
   const enlacePagina = (p) => {
     const params = new URLSearchParams();
     if (busqueda.tipo) params.set('tipo', busqueda.tipo);
-    if (busqueda.desde) params.set('desde', busqueda.desde);
-    if (busqueda.hasta) params.set('hasta', busqueda.hasta);
+    if (busqueda.desde) params.set('fecha', busqueda.desde);
+    if (busqueda.numero) params.set('numero', busqueda.numero);
     if (busqueda.referencia) params.set('referencia', busqueda.referencia);
     if (busqueda.proveedorId) params.set('proveedor', String(busqueda.proveedorId));
     params.set('pagina', String(p));
@@ -73,6 +92,15 @@ export default async function OrdenesPage({ searchParams }) {
         proveedores={proveedores.map((p) => ({ id: p.id, nombre: p.nombre, activo: p.activo }))}
         inicial={busqueda}
       />
+
+      {hayFiltros && (
+        <div className="alerta aviso" style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+          <span>
+            Se encontraron <strong>{total}</strong> orden{total === 1 ? '' : 'es'} {descripcionBusqueda}.
+          </span>
+          <Link href="/ordenes">Quitar búsqueda</Link>
+        </div>
+      )}
 
       <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
         {ordenes.length === 0 ? (

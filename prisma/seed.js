@@ -1,4 +1,4 @@
-// Crea el usuario administrador inicial. Uso: npm run db:seed
+// Crea el usuario administrador inicial
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 

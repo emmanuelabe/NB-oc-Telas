@@ -26,6 +26,7 @@ export default async function ProveedoresPage() {
             <thead>
               <tr>
                 <th>Nombre</th>
+                <th>Prefijo OC</th>
                 <th>Teléfono</th>
                 <th>Correo</th>
                 <th>Estado</th>
@@ -36,6 +37,7 @@ export default async function ProveedoresPage() {
               {proveedores.map((p) => (
                 <tr key={p.id}>
                   <td><strong>{p.nombre}</strong></td>
+                  <td><span className="etiqueta hoy">{p.prefijo}</span></td>
                   <td>{p.telefono ?? '—'}</td>
                   <td>{p.correo ?? '—'}</td>
                   <td>

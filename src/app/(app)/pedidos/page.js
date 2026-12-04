@@ -110,10 +110,7 @@ export default async function PedidosPage({ searchParams }) {
 
   return (
     <>
-      <div className="encabezado">
-        <h1>Pedidos</h1>
-        <Link href="/ordenes/nueva" className="boton">+ Nueva orden</Link>
-      </div>
+      <h1>Pedidos</h1>
 
       <nav className="pestanas" aria-label="Apartados de pedidos">
         {SECCIONES_PEDIDOS.map((e) => (

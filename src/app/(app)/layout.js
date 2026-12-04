@@ -10,34 +10,54 @@ export const dynamic = 'force-dynamic';
 export default async function AppLayout({ children }) {
   const sesion = await requerirSesion();
 
-  // Enlaces del menú según el rol.
-  const enlaces = [];
-  if (sesion.rol !== 'VERIFICADOR') {
-    enlaces.push(
-      { href: '/pedidos', texto: 'Pedidos' },
-      { href: '/ordenes', texto: 'Órdenes de compra' },
-      { href: '/ordenes/nueva', texto: '+ Nueva OC' },
-      { href: '/proveedores', texto: 'Proveedores' },
-      { href: '/telas', texto: 'Telas' },
-    );
+  // Menú organizado por grupos según el rol.
+  const { rol } = sesion;
+  const grupos = [];
+  if (rol !== 'VERIFICADOR') {
+    grupos.push({
+      titulo: 'Compras',
+      enlaces: [
+        { href: '/pedidos', texto: 'Pedidos' },
+        { href: '/ordenes', texto: 'Órdenes de compra' },
+        { href: '/ordenes/nueva', texto: 'Nueva OC' },
+      ],
+    });
   }
-  if (sesion.rol === 'VERIFICADOR' || sesion.rol === 'ADMIN') enlaces.push({ href: '/recepcion', texto: 'Pedidos por llegar' });
-  enlaces.push({ href: '/devoluciones', texto: 'Devoluciones' });
-  if (sesion.rol === 'ADMIN') enlaces.push({ href: '/usuarios', texto: 'Usuarios' });
+  grupos.push({
+    titulo: 'Recepción',
+    enlaces: [
+      ...(rol === 'VERIFICADOR' || rol === 'ADMIN' ? [{ href: '/recepcion', texto: 'Pedidos por llegar' }] : []),
+      { href: '/devoluciones', texto: 'Devoluciones' },
+    ],
+  });
+  if (rol !== 'VERIFICADOR') {
+    grupos.push({
+      titulo: 'Catálogos',
+      enlaces: [
+        { href: '/proveedores', texto: 'Proveedores' },
+        { href: '/telas', texto: 'Telas' },
+      ],
+    });
+  }
+  if (rol === 'ADMIN') grupos.push({ titulo: 'Administración', enlaces: [{ href: '/usuarios', texto: 'Usuarios' }] });
 
   return (
     <>
       <header className="barra">
-        <Link href="/" className="marca" aria-label="Inicio">
-          <img src="/marca/logo.png" alt="Nauty Blue" />
-        </Link>
-        <MenuPrincipal enlaces={enlaces} />
-        <div className="usuario">
-          <span>Hola, <strong>{sesion.nombre}</strong></span>
-          <form action={logoutAction}>
-            <button type="submit" className="pequeno">Salir</button>
-          </form>
+        {/* Fila 1: logo y usuario */}
+        <div className="barra-fila">
+          <Link href="/" className="marca" aria-label="Inicio">
+            <img src="/marca/logo.png" alt="Nauty Blue" />
+          </Link>
+          <div className="usuario">
+            <span>Hola, <strong>{sesion.nombre}</strong></span>
+            <form action={logoutAction}>
+              <button type="submit" className="pequeno">Salir</button>
+            </form>
+          </div>
         </div>
+        {/* Fila 2: menú por grupos */}
+        <MenuPrincipal grupos={grupos} />
       </header>
       <main>{children}</main>
     </>

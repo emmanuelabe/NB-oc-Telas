@@ -11,7 +11,7 @@ Aplicación web para registrar y buscar órdenes de compra (OC) de telas.
 - **Órdenes de compra:** proveedor, fecha de la orden, fecha programada, observaciones y **varias telas por orden**. Cada tela lleva referencia, nombre, metraje (m), precio por metro, subtotal (metraje × precio) y foto. El **valor total a pagar** se calcula automáticamente como la suma de los subtotales.
   - Si la referencia ya existe, se completan el nombre y la foto automáticamente.
   - Si es nueva, la tela se crea al guardar la orden.
-- **Buscador** de órdenes: primero se escoge *cómo* buscar — **fecha de compra** (cuando se hizo la orden), **fecha de llegada** (programada), **referencia** de tela o **proveedor** — y aparecen solo esos campos. Con paginación.
+- **Buscador** de órdenes: primero se escoge *cómo* buscar — **número de OC**, **fecha de compra** (cuando se hizo la orden), **fecha de llegada** (programada), **referencia** de tela o **proveedor** — y aparecen solo esos campos. Con paginación.
 - **Estados** de la orden: Pendiente (por llegar), Pendiente por verificación, Recibida, **Recibida parcialmente**, Devuelta y Anulada.
   - Al verificar: si **todo cuadra** (todas las telas aceptadas y dentro de la tolerancia) el pedido queda **Recibida automáticamente**. Si algo no cuadra, el verificador **debe** escoger *Devuelta* (con justificación) o *Pendiente por verificación* (llegó mal y aún no se decide).
   - **Recibida parcialmente:** unas telas se aceptan y otras se devuelven. Exige justificación (por qué solo se reciben algunas). Solo se paga lo recibido.
@@ -93,7 +93,7 @@ En cada módulo:
 
 - **Metraje** = metros · **Valor total a pagar** = Σ (metraje × precio por metro), calculado en el servidor.
 - **Tolerancia de recepción:** ±20 %, definida en `src/lib/reglas.js` (se cambia en un solo lugar).
-- El número de OC se muestra como `OC-00001` a partir del id.
+- El **número de OC** es el prefijo del proveedor + un consecutivo propio de ese proveedor: *Fatelares (FAT)* → FAT-0001, FAT-0002… El prefijo se genera solo con las primeras letras del nombre (se puede cambiar) y el número queda guardado al crear la orden.
 - Las referencias de tela se guardan en MAYÚSCULAS para evitar duplicados.
 - Las fotos aceptan JPG, PNG o WEBP de hasta 5 MB.
 

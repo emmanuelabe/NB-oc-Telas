@@ -10,7 +10,6 @@ const numero = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });
 
 export const formatoMoneda = (valor) => moneda.format(Number(valor) || 0);
 export const formatoNumero = (valor) => numero.format(Number(valor) || 0);
-export const numeroOC = (id) => `OC-${String(id).padStart(5, '0')}`;
 
 /** Fecha de hoy en Colombia como "AAAA-MM-DD". */
 export function fechaHoy() {

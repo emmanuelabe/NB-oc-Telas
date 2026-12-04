@@ -20,3 +20,11 @@ export function listarTelas({ busqueda = '' } = {}) {
 
 /** Normaliza la referencia para evitar duplicados como "ab-10" y "AB-10". */
 export const normalizarReferencia = (ref) => String(ref).trim().toUpperCase();
+
+/** Cambia la foto de la tela y devuelve la ruta de la foto anterior (para borrarla). */
+export async function cambiarFotoTela(id, fotoUrl) {
+  const tela = await prisma.tela.findUnique({ where: { id }, select: { fotoUrl: true } });
+  if (!tela) return { ok: false, error: 'La tela no existe' };
+  await prisma.tela.update({ where: { id }, data: { fotoUrl } });
+  return { ok: true, fotoAnterior: tela.fotoUrl };
+}

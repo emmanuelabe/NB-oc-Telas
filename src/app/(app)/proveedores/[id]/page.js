@@ -21,7 +21,7 @@ export default async function EditarProveedorPage({ params }) {
       <div className="tarjeta">
         <ProveedorForm
           accion={actualizarProveedorAction.bind(null, proveedor.id)}
-          inicial={{ nombre: proveedor.nombre, telefono: proveedor.telefono, correo: proveedor.correo }}
+          inicial={{ nombre: proveedor.nombre, telefono: proveedor.telefono, correo: proveedor.correo, prefijo: proveedor.prefijo }}
           textoBoton="Guardar cambios"
         />
       </div>

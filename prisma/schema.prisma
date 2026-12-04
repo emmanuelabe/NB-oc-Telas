@@ -57,6 +57,7 @@ model Usuario {
 model Proveedor {
   id       Int           @id @default(autoincrement())
   nombre   String
+  prefijo  String        @unique // para el N° de OC, ej.: FAT -> FAT-0001
   telefono String?
   correo   String?
   activo   Boolean       @default(true)
@@ -77,6 +78,8 @@ model Tela {
 
 model OrdenCompra {
   id            Int                  @id @default(autoincrement())
+  numero        String               @unique // ej.: FAT-0001 (prefijo del proveedor + consecutivo)
+  consecutivo   Int                  // consecutivo propio del proveedor
   proveedorId   Int                  @map("proveedor_id")
   fecha           DateTime             @db.Date // fecha en que se hace la orden
   fechaProgramada DateTime?            @map("fecha_programada") @db.Date // para cuándo está programada
@@ -88,6 +91,7 @@ model OrdenCompra {
   recepcion     Recepcion?
   cambiosEstado CambioEstadoOrden[]
 
+  @@unique([proveedorId, consecutivo])
   @@index([fecha])
   @@index([fechaProgramada])
   @@index([proveedorId])

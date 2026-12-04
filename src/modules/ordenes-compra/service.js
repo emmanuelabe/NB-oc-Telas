@@ -1,8 +1,8 @@
 // Lógica y acceso a datos de las órdenes de compra.
 import { prisma } from '@/lib/prisma';
 import { guardarImagen, eliminarImagen } from '@/lib/uploads';
-import { aFechaDB, deFechaDB, numeroOC, ESTADOS_ORDEN, ESTADOS_FINALES, TRANSICIONES_MANUALES } from '@/lib/formato';
-import { calcularSubtotal, calcularPago, redondear } from '@/lib/reglas';
+import { aFechaDB, deFechaDB, ESTADOS_ORDEN, ESTADOS_FINALES, TRANSICIONES_MANUALES } from '@/lib/formato';
+import { calcularSubtotal, calcularPago, redondear, formatearNumeroOC } from '@/lib/reglas';
 
 export const POR_PAGINA = 20;
 
@@ -46,7 +46,7 @@ function aOrdenPlana(orden) {
   return {
     valorAPagar: pago.valorAPagar,
     id: orden.id,
-    numero: numeroOC(orden.id),
+    numero: orden.numero,
     fecha: deFechaDB(orden.fecha),
     fechaProgramada: orden.fechaProgramada ? deFechaDB(orden.fechaProgramada) : null,
     estado: orden.estado,
@@ -82,6 +82,7 @@ function rangoFechas(desde, hasta) {
 
 /** Búsqueda por referencia de tela, proveedor, fecha de la orden y/o fecha programada, paginada. */
 export async function listarOrdenes({
+  numero = '',
   referencia = '',
   desde = '',
   hasta = '',
@@ -91,6 +92,7 @@ export async function listarOrdenes({
   pagina = 1,
 } = {}) {
   const where = {};
+  if (numero.trim()) where.numero = { contains: numero.trim(), mode: 'insensitive' };
   const ref = referencia.trim();
   if (ref) {
     where.detalles = { some: { tela: { referencia: { contains: ref, mode: 'insensitive' } } } };
@@ -175,11 +177,22 @@ export async function crearOrden(datos, fotos) {
         });
       }
 
+      // N° de OC: prefijo del proveedor + su siguiente consecutivo (ej.: FAT-0003).
+      // Se bloquea el proveedor durante la transacción para que dos órdenes no tomen el mismo número.
+      await tx.$queryRaw`SELECT id FROM proveedores WHERE id = ${datos.proveedorId} FOR UPDATE`;
+      const ultima = await tx.ordenCompra.aggregate({
+        where: { proveedorId: datos.proveedorId },
+        _max: { consecutivo: true },
+      });
+      const consecutivo = (ultima._max.consecutivo ?? 0) + 1;
+
       return tx.ordenCompra.create({
         data: {
+          numero: formatearNumeroOC(proveedor.prefijo, consecutivo),
+          consecutivo,
           proveedorId: datos.proveedorId,
           fecha: aFechaDB(datos.fecha),
-          fechaProgramada: aFechaDB(datos.fechaProgramada),
+          fechaProgramada: datos.fechaProgramada ? aFechaDB(datos.fechaProgramada) : null,
           observaciones: datos.observaciones || null,
           // Valor total = suma de (metraje × precio por metro). Se calcula aquí, no se confía en el navegador.
           valorTotal: redondear(datos.lineas.reduce((s, l) => s + calcularSubtotal(l.metraje, l.precioUnitario), 0)),
@@ -188,7 +201,7 @@ export async function crearOrden(datos, fotos) {
       });
     });
 
-    return { ok: true, id: orden.id };
+    return { ok: true, id: orden.id, numero: orden.numero };
   } catch (error) {
     // Si algo falla, no dejamos fotos huérfanas en disco.
     await Promise.all(Object.values(fotosGuardadas).map(eliminarImagen));
@@ -297,7 +310,7 @@ export async function listarPedidosDeEstado(estado, { pagina = 1 } = {}) {
       o.detalles.map((d) => ({ subtotal: calcularSubtotal(d.metraje, d.precioUnitario), resultado: d.recepcion?.resultado ?? null })),
     ).valorAPagar,
     id: o.id,
-    numero: numeroOC(o.id),
+    numero: o.numero,
     proveedor: o.proveedor.nombre,
     fecha: deFechaDB(o.fecha),
     fechaProgramada: o.fechaProgramada ? deFechaDB(o.fechaProgramada) : null,

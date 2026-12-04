@@ -1,8 +1,8 @@
 // Recepción de pedidos: lo que el verificador ve y registra.
 // Nota: el verificador no ve precios ni valores; por eso aquí no se consultan.
 import { prisma } from '@/lib/prisma';
-import { aFechaDB, deFechaDB, numeroOC } from '@/lib/formato';
-import { evaluarTolerancia, redondear } from '@/lib/reglas';
+import { aFechaDB, deFechaDB, fechaHoy } from '@/lib/formato';
+import { evaluarTolerancia, redondear, armarJustificacionDevolucion } from '@/lib/reglas';
 
 const incluirPedido = {
   proveedor: { select: { nombre: true } },
@@ -26,7 +26,7 @@ function aPedido(orden) {
   }));
   return {
     id: orden.id,
-    numero: numeroOC(orden.id),
+    numero: orden.numero,
     fecha: deFechaDB(orden.fecha),
     fechaProgramada: orden.fechaProgramada ? deFechaDB(orden.fechaProgramada) : null,
     observaciones: orden.observaciones,
@@ -42,7 +42,7 @@ const porLlegar = { estado: 'PENDIENTE', recepcion: { is: null } };
 export async function listarPorLlegar() {
   const ordenes = await prisma.ordenCompra.findMany({
     where: porLlegar,
-    select: { id: true, fecha: true, fechaProgramada: true, observaciones: true, ...incluirPedido },
+    select: { id: true, numero: true, fecha: true, fechaProgramada: true, observaciones: true, ...incluirPedido },
     orderBy: [{ fechaProgramada: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
   });
   return ordenes.map(aPedido);
@@ -52,7 +52,7 @@ export async function listarPorLlegar() {
 export async function obtenerPedidoPorVerificar(id) {
   const orden = await prisma.ordenCompra.findFirst({
     where: { id, ...porLlegar },
-    select: { id: true, fecha: true, fechaProgramada: true, observaciones: true, ...incluirPedido },
+    select: { id: true, numero: true, fecha: true, fechaProgramada: true, observaciones: true, ...incluirPedido },
   });
   return orden ? aPedido(orden) : null;
 }
@@ -64,14 +64,14 @@ export async function listarVerificadas({ limite = 15 } = {}) {
     take: limite,
     include: {
       verificador: { select: { nombre: true } },
-      orden: { select: { id: true, estado: true, proveedor: { select: { nombre: true } } } },
+      orden: { select: { id: true, numero: true, estado: true, proveedor: { select: { nombre: true } } } },
       detalles: { select: { resultado: true } },
     },
   });
   return recepciones.map((r) => ({
     id: r.id,
     ordenId: r.orden.id,
-    numero: numeroOC(r.orden.id),
+    numero: r.orden.numero,
     proveedor: r.orden.proveedor.nombre,
     estado: r.orden.estado,
     fechaLlegada: deFechaDB(r.fechaLlegada),
@@ -174,15 +174,17 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
     });
     if (errores.length) return { ok: false, errores };
 
-    if (datos.fechaLlegada < deFechaDB(orden.fecha)) {
-      return { ok: false, errores: ['La fecha de llegada no puede ser anterior a la fecha de la orden.'] };
+    // La fecha de llegada es automática: el día en que se registra la verificación (hora de Colombia).
+    const fechaLlegada = fechaHoy();
+    if (fechaLlegada < deFechaDB(orden.fecha)) {
+      return { ok: false, errores: ['La fecha de compra de esta orden es posterior a hoy; revisa la orden antes de verificarla.'] };
     }
 
     const recepcion = await tx.recepcion.create({
       data: {
         ordenCompraId: ordenId,
         verificadorId,
-        fechaLlegada: aFechaDB(datos.fechaLlegada),
+        fechaLlegada: aFechaDB(fechaLlegada),
         observaciones: datos.observaciones || null,
         detalles: {
           create: datos.lineas.map((linea) => ({
@@ -217,17 +219,20 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
           errores: ['"Recibida parcialmente" necesita al menos una tela aceptada y una devuelta.'],
         };
       }
-      if (estadoFinal === 'RECIBIDA_PARCIAL' && datos.justificacionEstado.length < minimoJustificacion) {
-        return {
-          ok: false,
-          errores: [`Explica por qué solo se reciben algunas telas (mínimo ${minimoJustificacion} caracteres).`],
-        };
+      if (estadoFinal === 'DEVUELTA' || estadoFinal === 'RECIBIDA_PARCIAL') {
+        // La justificación se arma con las razones de cada tela devuelta (no se escribe dos veces).
+        const devueltas = datos.lineas
+          .filter((l) => l.resultado === 'DEVUELTA')
+          .map((l) => ({
+            referencia: detallesPorId.get(l.ordenDetalleId).tela.referencia,
+            motivo: l.motivoDevolucion,
+            razones: l.detalleDevolucion,
+          }));
+        justificacion = armarJustificacionDevolucion(devueltas, datos.justificacionEstado);
+      } else {
+        justificacion =
+          datos.justificacionEstado || 'Verificación de llegada: hay telas que no cuadran, pendiente por definir';
       }
-      if (estadoFinal === 'DEVUELTA' && datos.justificacionEstado.length < minimoJustificacion) {
-        return { ok: false, errores: [`Escribe la justificación de la devolución (mínimo ${minimoJustificacion} caracteres).`] };
-      }
-      justificacion =
-        datos.justificacionEstado || 'Verificación de llegada: hay telas que no cuadran, pendiente por definir';
     }
     await tx.ordenCompra.update({ where: { id: ordenId }, data: { estado: estadoFinal } });
     await tx.cambioEstadoOrden.create({
@@ -278,7 +283,7 @@ export async function listarDevoluciones() {
     return {
       id: o.id,
       estado: o.estado,
-      numero: numeroOC(o.id),
+      numero: o.numero,
       proveedor: o.proveedor.nombre,
       fechaLlegada: o.recepcion ? deFechaDB(o.recepcion.fechaLlegada) : null,
       verificador: o.recepcion?.verificador.nombre ?? null,

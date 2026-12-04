@@ -31,14 +31,16 @@ export const ordenSchema = z
       z.number().int().positive('Selecciona un proveedor'),
     ),
     fecha: z.string().refine(esFechaValida, 'La fecha de la orden no es válida'),
-    fechaProgramada: z
-      .string({ required_error: 'Escribe la fecha programada' })
-      .refine(esFechaValida, 'Escribe la fecha programada'),
+    // Opcional: vacío = sin fecha programada.
+    fechaProgramada: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() ? v.trim() : null),
+      z.string().refine(esFechaValida, 'La fecha programada no es válida').nullable(),
+    ),
     observaciones: z.string().trim().max(1000).optional().default(''),
     lineas: z.array(lineaSchema).min(1, 'Agrega al menos una tela'),
   })
   .superRefine((datos, ctx) => {
-    if (datos.fechaProgramada < datos.fecha) {
+    if (datos.fechaProgramada && datos.fechaProgramada < datos.fecha) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['fechaProgramada'],

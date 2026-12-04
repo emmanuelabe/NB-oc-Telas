@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { numeroRequerido } from '@/lib/validacion';
-import { esFechaValida, ESTADOS_RECEPCION_CON_PROBLEMA } from '@/lib/formato';
+import { ESTADOS_RECEPCION_CON_PROBLEMA } from '@/lib/formato';
 
 export const RESULTADOS = ['ACEPTADA', 'DEVUELTA'];
 export const MOTIVOS = ['FUERA_TOLERANCIA', 'DEFECTOS', 'COLOR', 'REFERENCIA', 'NO_LLEGO', 'OTRO'];
@@ -19,7 +19,7 @@ const lineaSchema = z.object({
 
 export const recepcionSchema = z
   .object({
-    fechaLlegada: z.string().refine(esFechaValida, 'Escribe la fecha de llegada'),
+    // La fecha de llegada no se recibe del navegador: la pone el servidor (hoy).
     // Solo se usa si algo no cuadra; si todo cuadra el pedido queda RECIBIDA automáticamente.
     estadoOrden: z.enum(ESTADOS_RECEPCION_CON_PROBLEMA).nullable().optional(),
     justificacionEstado: z.string().trim().max(1000, 'La justificación es muy larga').optional().default(''),

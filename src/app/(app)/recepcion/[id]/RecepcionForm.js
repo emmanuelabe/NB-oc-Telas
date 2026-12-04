@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatoNumero, MOTIVOS_DEVOLUCION, ESTADOS_ORDEN, ESTADOS_RECEPCION_CON_PROBLEMA } from '@/lib/formato';
-import { TOLERANCIA, evaluarTolerancia, redondear } from '@/lib/reglas';
+import { TOLERANCIA, evaluarTolerancia, redondear, armarJustificacionDevolucion } from '@/lib/reglas';
 
 let siguienteClave = 0;
 const nuevoRollo = (enfocar = false) => ({ clave: ++siguienteClave, metros: '', enfocar });
@@ -45,8 +45,6 @@ function estadoTela(tela, linea) {
 export default function RecepcionForm({ pedido, hoy, guardar }) {
   const router = useRouter();
   const [enviando, iniciarTransicion] = useTransition();
-  const [fechaLlegada, setFechaLlegada] = useState(hoy);
-  const [observaciones, setObservaciones] = useState('');
   const [estadoOrden, setEstadoOrden] = useState('');
   const [justificacionEstado, setJustificacionEstado] = useState('');
   const [errores, setErrores] = useState([]);
@@ -87,7 +85,15 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
   const esParcial = todoDecidido && estados.some((e) => e.resultado === 'ACEPTADA') && estados.some((e) => e.resultado === 'DEVUELTA');
   const opcionesEstado = ESTADOS_RECEPCION_CON_PROBLEMA.filter((e) => e !== 'RECIBIDA_PARCIAL' || esParcial);
   const estadoElegido = opcionesEstado.includes(estadoOrden) ? estadoOrden : esParcial ? 'RECIBIDA_PARCIAL' : '';
-  const justificacionObligatoria = estadoElegido === 'DEVUELTA' || estadoElegido === 'RECIBIDA_PARCIAL';
+  // Al devolver (todo o parte), la justificación se arma con las razones escritas en cada tela.
+  const justificacionAutomatica = estadoElegido === 'DEVUELTA' || estadoElegido === 'RECIBIDA_PARCIAL';
+  const vistaJustificacion = armarJustificacionDevolucion(
+    pedido.detalles
+      .map((tela, i) => ({ tela, i }))
+      .filter(({ i }) => estados[i].resultado === 'DEVUELTA')
+      .map(({ tela, i }) => ({ referencia: tela.referencia, motivo: estados[i].motivo, razones: lineas[i].detalleDevolucion })),
+    justificacionEstado,
+  );
 
   function enviar(evento) {
     evento.preventDefault();
@@ -95,10 +101,8 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
     if (!window.confirm('¿Guardar la verificación? Después no se podrá modificar.')) return;
 
     const datos = {
-      fechaLlegada,
       estadoOrden: todoBien ? null : estadoElegido || null,
       justificacionEstado: todoBien ? '' : justificacionEstado,
-      observaciones,
       lineas: lineas.map((l, i) => ({
         ordenDetalleId: l.ordenDetalleId,
         resultado: estados[i].resultado,
@@ -129,7 +133,7 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
       )}
 
       <div className="tarjeta">
-        <h2 className="paso"><span>1</span> ¿Cuándo llegó?</h2>
+        <h2 className="paso"><span>1</span> Datos de la llegada</h2>
         <div className="rejilla">
         <div>
           <label>Proveedor</label>
@@ -139,10 +143,10 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
           <label>Fecha programada</label>
           <div>{pedido.fechaProgramada ?? '—'}</div>
         </div>
-        <div className="campo" style={{ margin: 0 }}>
-          <label htmlFor="fechaLlegada">Fecha de llegada *</label>
-          <input id="fechaLlegada" type="date" value={fechaLlegada} min={pedido.fecha}
-            onChange={(e) => setFechaLlegada(e.target.value)} required />
+        <div>
+          <label>Fecha de llegada</label>
+          <div><strong>Hoy, {hoy}</strong></div>
+          <div className="nota">Se registra sola con la fecha y hora en que guardes.</div>
         </div>
         {pedido.observaciones && (
           <div style={{ gridColumn: '1 / -1' }}>
@@ -301,35 +305,31 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
                 )}
               </div>
               <div className="campo" style={{ gridColumn: 'span 2' }}>
+                {justificacionAutomatica && (
+                  <div className="justificacion-destacada compacta" style={{ marginTop: 0, marginBottom: '.6rem' }}>
+                    <strong>Justificación (se arma con las razones de cada tela):</strong>
+                    <div>{vistaJustificacion || 'Escribe las razones en el recuadro "Devolución" de cada tela.'}</div>
+                  </div>
+                )}
                 <label htmlFor="justificacionEstado">
-                  {estadoElegido === 'DEVUELTA'
-                    ? 'Justificación de la devolución *'
-                    : estadoElegido === 'RECIBIDA_PARCIAL'
-                      ? '¿Por qué solo se reciben algunas telas? *'
-                      : 'Justificación (opcional)'}
+                  {justificacionAutomatica ? 'Comentario adicional (opcional)' : 'Justificación (opcional)'}
                 </label>
                 <textarea
                   id="justificacionEstado"
                   rows={2}
                   maxLength={1000}
-                  minLength={justificacionObligatoria ? 10 : undefined}
-                  required={justificacionObligatoria}
                   value={justificacionEstado}
                   onChange={(e) => setJustificacionEstado(e.target.value)}
                   placeholder={
-                    estadoElegido === 'RECIBIDA_PARCIAL'
-                      ? 'Ej.: se recibe la alpaca roja; el dril azul llegó manchado y se devuelve.'
-                      : 'Ej.: llegaron 500 m de 200 pedidos y la alpaca roja venía manchada.'
+                    justificacionAutomatica
+                      ? 'Solo si quieres agregar algo más, ej.: el proveedor repone la tela la próxima semana.'
+                      : 'Ej.: llegó mal y se está consultando con el proveedor.'
                   }
                 />
               </div>
             </div>
           </div>
         )}
-        <div className="campo">
-          <label htmlFor="observaciones">Observaciones generales</label>
-          <textarea id="observaciones" rows={2} maxLength={1000} value={observaciones} onChange={(e) => setObservaciones(e.target.value)} />
-        </div>
         <button type="submit" className="grande" disabled={enviando}>{enviando ? 'Guardando…' : 'Guardar verificación'}</button>
       </div>
     </form>
