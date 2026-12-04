@@ -45,6 +45,7 @@ model Usuario {
   nombre       String
   email        String  @unique
   passwordHash String  @map("password_hash")
+  debeCambiarPassword Boolean @default(false) @map("debe_cambiar_password") // contraseña temporal
   rol          Rol     @default(USUARIO)
   activo       Boolean @default(true)
   recepciones  Recepcion[]
@@ -71,6 +72,7 @@ model Tela {
   referencia String               @unique
   nombre     String
   fotoUrl    String?              @map("foto_url")
+  activa     Boolean              @default(true) // deshabilitada = no se puede usar en nuevas órdenes
   detalles   OrdenCompraDetalle[]
 
   @@map("telas")
@@ -139,6 +141,7 @@ model RecepcionDetalle {
   resultado         ResultadoRecepcion
   motivoDevolucion  MotivoDevolucion? @map("motivo_devolucion") // obligatorio si se devuelve
   detalleDevolucion String?           @map("detalle_devolucion") // razones de la devolución
+  fotoLlegadaUrl    String?           @map("foto_llegada_url") // foto de cómo llegó la tela (opcional)
   recepcion      Recepcion          @relation(fields: [recepcionId], references: [id], onDelete: Cascade)
   ordenDetalle   OrdenCompraDetalle @relation(fields: [ordenDetalleId], references: [id], onDelete: Cascade)
   rollos         RecepcionRollo[]

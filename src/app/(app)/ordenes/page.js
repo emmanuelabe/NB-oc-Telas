@@ -82,10 +82,7 @@ export default async function OrdenesPage({ searchParams }) {
 
   return (
     <>
-      <div className="encabezado">
-        <h1>Órdenes de compra</h1>
-        <Link href="/ordenes/nueva" className="boton">+ Nueva orden</Link>
-      </div>
+      <h1>Órdenes de compra</h1>
       <p className="ayuda">Busca una orden y presiona <strong>Ver</strong> para abrir su detalle.</p>
 
       <BuscadorOrdenes

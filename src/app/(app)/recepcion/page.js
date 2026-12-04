@@ -23,7 +23,7 @@ export default async function RecepcionPage({ searchParams }) {
         {pedidos.length === 0 ? (
           <p className="vacio">No hay pedidos pendientes por verificar.</p>
         ) : (
-          <table>
+          <table className="tabla-apilable">
             <thead>
               <tr>
                 <th>N° OC</th>
@@ -39,20 +39,22 @@ export default async function RecepcionPage({ searchParams }) {
                 const atrasada = p.fechaProgramada && p.fechaProgramada < hoy;
                 return (
                   <tr key={p.id}>
-                    <td><strong>{p.numero}</strong></td>
-                    <td>{p.proveedor}</td>
-                    <td>
+                    <td data-label="N° OC" className="celda-titulo"><strong>{p.numero}</strong></td>
+                    <td data-label="Proveedor">{p.proveedor}</td>
+                    <td data-label="Programada">
                       {p.fechaProgramada ?? '—'}
                       {atrasada && <span className="etiqueta atrasada" style={{ marginLeft: '.4rem' }}>Atrasada</span>}
                       {p.fechaProgramada === hoy && <span className="etiqueta hoy" style={{ marginLeft: '.4rem' }}>Hoy</span>}
                     </td>
-                    <td>
+                    <td data-label="Telas pedidas">
                       {p.detalles.map((d) => (
-                        <div key={d.id}>{d.referencia} · {d.nombre} — {formatoNumero(d.metrajePedido)} m</div>
+                        <div key={d.id} className="tela-pedida">
+                          {d.referencia} · {d.nombre} — {formatoNumero(d.metrajePedido)} m
+                        </div>
                       ))}
                     </td>
-                    <td className="num">{formatoNumero(p.totalPedido)}</td>
-                    <td><Link href={`/recepcion/${p.id}`} className="boton pequeno">Verificar</Link></td>
+                    <td data-label="Metros pedidos" className="num">{formatoNumero(p.totalPedido)}</td>
+                    <td className="celda-accion"><Link href={`/recepcion/${p.id}`} className="boton pequeno">Verificar</Link></td>
                   </tr>
                 );
               })}
@@ -66,7 +68,7 @@ export default async function RecepcionPage({ searchParams }) {
         {verificadas.length === 0 ? (
           <p className="vacio">Aún no hay verificaciones.</p>
         ) : (
-          <table>
+          <table className="tabla-apilable">
             <thead>
               <tr>
                 <th>N° OC</th>
@@ -80,15 +82,15 @@ export default async function RecepcionPage({ searchParams }) {
             <tbody>
               {verificadas.map((v) => (
                 <tr key={v.id}>
-                  <td><strong>{v.numero}</strong></td>
-                  <td>{v.proveedor}</td>
-                  <td>
+                  <td data-label="N° OC" className="celda-titulo"><strong>{v.numero}</strong></td>
+                  <td data-label="Proveedor">{v.proveedor}</td>
+                  <td data-label="Llegó">
                     {v.fechaLlegada}
                     <div className="nota">Registrada: {formatoFechaHora(v.registradaEn)}</div>
                   </td>
-                  <td>{v.verificador}</td>
-                  <td><span className={`etiqueta ${v.estado}`}>{ESTADOS_ORDEN[v.estado]}</span></td>
-                  <td>
+                  <td data-label="Verificó">{v.verificador}</td>
+                  <td data-label="Estado"><span className={`etiqueta ${v.estado}`}>{ESTADOS_ORDEN[v.estado]}</span></td>
+                  <td data-label="Telas">
                     {v.aceptadas > 0 && <span className="etiqueta ACEPTADA">{v.aceptadas} aceptada(s)</span>}{' '}
                     {v.devueltas > 0 && <span className="etiqueta DEVUELTA">{v.devueltas} devuelta(s)</span>}
                   </td>

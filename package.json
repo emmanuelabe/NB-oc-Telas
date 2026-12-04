@@ -4,7 +4,8 @@
   "private": true,
   "description": "Sistema de órdenes de compra de telas - Nauty Blue",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --turbopack",
+    "dev:lento": "next dev",
     "build": "next build",
     "start": "next start",
     "db:migrate": "prisma migrate dev",

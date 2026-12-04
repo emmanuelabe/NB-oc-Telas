@@ -3,9 +3,10 @@
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { requerirAdmin, crearSesion, cerrarSesion, inicioPara } from '@/lib/auth';
+import { requerirAdmin, requerirSesion, crearSesion, cerrarSesion, inicioPara } from '@/lib/auth';
+import { RUTA_CAMBIAR_CONTRASENA } from '@/lib/session-token';
 import { erroresPorCampo } from '@/lib/validacion';
-import { autenticar, crearUsuario, cambiarActivoUsuario } from './service';
+import { autenticar, crearUsuario, cambiarActivoUsuario, restablecerPassword, cambiarPassword } from './service';
 
 const usuarioSchema = z.object({
   nombre: z.string().trim().min(2, 'El nombre es obligatorio').max(100),
@@ -25,7 +26,8 @@ export async function loginAction(_estadoPrevio, formData) {
     return { error: 'Correo o contraseña incorrectos', email };
   }
   await crearSesion(usuario);
-  redirect(inicioPara(usuario.rol));
+  // Con contraseña temporal, primero debe cambiarla.
+  redirect(usuario.debeCambiarPassword ? RUTA_CAMBIAR_CONTRASENA : inicioPara(usuario.rol));
 }
 
 export async function logoutAction() {
@@ -58,4 +60,47 @@ export async function cambiarActivoUsuarioAction(formData) {
   if (!Number.isInteger(id) || id <= 0 || id === sesion.id) return; // no puedes desactivarte a ti mismo
   await cambiarActivoUsuario(id, activo);
   revalidatePath('/usuarios');
+}
+
+const passwordSchema = z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').max(100);
+
+/** El administrador asigna una contraseña temporal a otro usuario. */
+export async function restablecerPasswordAction(id, _estadoPrevio, formData) {
+  const sesion = await requerirAdmin();
+  if (Number(id) === sesion.id) {
+    return { ok: false, error: 'Para tu propia cuenta usa "Cambiar contraseña".' };
+  }
+  const temporal = String(formData.get('temporal') ?? '');
+  const resultado = passwordSchema.safeParse(temporal);
+  if (!resultado.success) return { ok: false, error: resultado.error.issues[0].message };
+
+  const respuesta = await restablecerPassword(Number(id), resultado.data);
+  if (!respuesta.ok) return respuesta;
+  revalidatePath('/usuarios');
+  return {
+    ok: true,
+    mensaje: `Listo. Entrégale a ${respuesta.usuario.nombre} esta contraseña temporal: ${resultado.data} — al entrar tendrá que cambiarla.`,
+  };
+}
+
+/** Cada usuario cambia su propia contraseña. */
+export async function cambiarPasswordAction(_estadoPrevio, formData) {
+  const sesion = await requerirSesion();
+  const actual = String(formData.get('actual') ?? '');
+  const nueva = String(formData.get('nueva') ?? '');
+  const confirmar = String(formData.get('confirmar') ?? '');
+
+  const errores = {};
+  if (!actual) errores.actual = 'Escribe tu contraseña actual';
+  const validaNueva = passwordSchema.safeParse(nueva);
+  if (!validaNueva.success) errores.nueva = validaNueva.error.issues[0].message;
+  else if (nueva !== confirmar) errores.confirmar = 'Las contraseñas no coinciden';
+  if (Object.keys(errores).length) return { ok: false, errores };
+
+  const respuesta = await cambiarPassword(sesion.id, actual, nueva);
+  if (!respuesta.ok) return respuesta;
+
+  // Se renueva la sesión sin la marca de "contraseña temporal".
+  await crearSesion(respuesta.usuario);
+  redirect(`${inicioPara(respuesta.usuario.rol)}?clave=cambiada`);
 }

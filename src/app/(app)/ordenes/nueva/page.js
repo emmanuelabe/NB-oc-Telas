@@ -8,7 +8,7 @@ import OrdenForm from './OrdenForm';
 export const metadata = { title: 'Nueva orden de compra · Nauty Blue' };
 
 export default async function NuevaOrdenPage() {
-  const [proveedores, telas] = await Promise.all([listarProveedores({ soloActivos: true }), listarTelas()]);
+  const [proveedores, telas] = await Promise.all([listarProveedores({ soloActivos: true }), listarTelas({ soloActivas: true })]);
 
   return (
     <>

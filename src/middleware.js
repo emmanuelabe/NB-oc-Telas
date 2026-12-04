@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { SESSION_COOKIE, verificarToken, inicioPara, RUTAS_VERIFICADOR } from '@/lib/session-token';
+import { SESSION_COOKIE, verificarToken, inicioPara, RUTAS_VERIFICADOR, RUTA_CAMBIAR_CONTRASENA } from '@/lib/session-token';
 
 // Protege todas las rutas: sin sesión válida se va al login.
 export async function middleware(request) {
@@ -16,6 +16,12 @@ export async function middleware(request) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
     return NextResponse.redirect(new URL('/login', request.url));
+  }
+
+  // Con contraseña temporal solo puede entrar a cambiarla.
+  if (sesion.cambiar && !pathname.startsWith(RUTA_CAMBIAR_CONTRASENA)) {
+    if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Debe cambiar su contraseña' }, { status: 403 });
+    return NextResponse.redirect(new URL(RUTA_CAMBIAR_CONTRASENA, request.url));
   }
 
   // El verificador solo puede ver los pedidos por llegar y verificarlos.

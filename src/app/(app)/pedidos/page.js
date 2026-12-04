@@ -38,11 +38,11 @@ function Puntualidad({ llegada, programada }) {
   return <div className="texto-error" style={{ fontSize: '.8rem' }}>{dias} día{dias === 1 ? '' : 's'} de retraso</div>;
 }
 
-function TarjetaPedido({ pedido, estado }) {
+function TarjetaPedido({ pedido, estado, pagina }) {
   const mov = pedido.ultimoMovimiento;
   const metros = pedido.telas.reduce((s, t) => s + t.metraje, 0);
   return (
-    <Link href={`/ordenes/${pedido.id}`} className="tarjeta tarjeta-pedido">
+    <Link href={`/pedidos/${pedido.id}?estado=${estado}${pagina > 1 ? `&pagina=${pagina}` : ''}`} className="tarjeta tarjeta-pedido">
       <div className="cabecera">
         <div>
           <div className="numero">{pedido.numero}</div>
@@ -136,7 +136,7 @@ export default async function PedidosPage({ searchParams }) {
         </div>
       ) : (
         <div className="tarjetas-pedidos">
-          {pedidos.map((p) => <TarjetaPedido key={p.id} pedido={p} estado={estado} />)}
+          {pedidos.map((p) => <TarjetaPedido key={p.id} pedido={p} estado={estado} pagina={pagina} />)}
         </div>
       )}
 

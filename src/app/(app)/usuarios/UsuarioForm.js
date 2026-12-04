@@ -22,9 +22,13 @@ export default function UsuarioForm({ accion }) {
           {errores.email && <div className="error-campo">{errores.email}</div>}
         </div>
         <div className="campo">
-          <label htmlFor="u-password">Contraseña *</label>
+          <label htmlFor="u-password">Contraseña inicial *</label>
           <input id="u-password" name="password" type="password" minLength={8} autoComplete="new-password" required />
-          {errores.password && <div className="error-campo">{errores.password}</div>}
+          {errores.password ? (
+            <div className="error-campo">{errores.password}</div>
+          ) : (
+            <div className="nota">La persona la cambiará al entrar por primera vez.</div>
+          )}
         </div>
         <div className="campo">
           <label htmlFor="u-rol">Rol</label>

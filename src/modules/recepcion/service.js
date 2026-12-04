@@ -116,6 +116,7 @@ export async function obtenerRecepcion(ordenCompraId) {
       resultado: d.resultado,
       motivoDevolucion: d.motivoDevolucion,
       detalleDevolucion: d.detalleDevolucion,
+      fotoLlegadaUrl: d.fotoLlegadaUrl,
     };
   });
 
@@ -133,7 +134,7 @@ export async function obtenerRecepcion(ordenCompraId) {
  * Guarda la verificación completa de una orden y la marca como RECIBIDA.
  * @param datos datos ya validados con recepcionSchema
  */
-export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJustificacion = 10) {
+export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJustificacion = 10, fotos = {}) {
   return prisma.$transaction(async (tx) => {
     const orden = await tx.ordenCompra.findUnique({
       where: { id: ordenId },
@@ -192,6 +193,7 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
             resultado: linea.resultado,
             motivoDevolucion: linea.resultado === 'DEVUELTA' ? linea.motivoDevolucion : null,
             detalleDevolucion: linea.resultado === 'DEVUELTA' ? linea.detalleDevolucion || null : null,
+            fotoLlegadaUrl: fotos[linea.ordenDetalleId] ?? null,
             rollos: { create: linea.rollos.map((metraje, i) => ({ numero: i + 1, metraje })) },
           })),
         },
@@ -305,6 +307,7 @@ export async function listarDevoluciones() {
           resultado: d.recepcion?.resultado ?? null,
           motivoDevolucion: d.recepcion?.motivoDevolucion ?? null,
           detalleDevolucion: d.recepcion?.detalleDevolucion ?? null,
+          fotoLlegadaUrl: d.recepcion?.fotoLlegadaUrl ?? null,
         };
       }),
     };

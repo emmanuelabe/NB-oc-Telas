@@ -10,7 +10,10 @@ const INICIO_POR_ROL = { ADMIN: '/ordenes', USUARIO: '/ordenes', VERIFICADOR: '/
 export const inicioPara = (rol) => INICIO_POR_ROL[rol] ?? '/ordenes';
 
 /** Rutas a las que puede entrar el verificador. */
-export const RUTAS_VERIFICADOR = ['/recepcion', '/devoluciones', '/api/uploads'];
+export const RUTAS_VERIFICADOR = ['/recepcion', '/devoluciones', '/cambiar-contrasena', '/api/uploads'];
+
+/** Página para cambiar la contraseña (obligatoria si la contraseña es temporal). */
+export const RUTA_CAMBIAR_CONTRASENA = '/cambiar-contrasena';
 
 function clave() {
   const secreto = process.env.AUTH_SECRET;
@@ -21,7 +24,8 @@ function clave() {
 }
 
 export async function firmarToken(usuario) {
-  return new SignJWT({ nombre: usuario.nombre, rol: usuario.rol })
+  // "cambiar": el usuario tiene una contraseña temporal y debe cambiarla antes de usar el sistema.
+  return new SignJWT({ nombre: usuario.nombre, rol: usuario.rol, cambiar: Boolean(usuario.debeCambiarPassword) })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(String(usuario.id))
     .setIssuedAt()
@@ -32,7 +36,7 @@ export async function firmarToken(usuario) {
 export async function verificarToken(token) {
   try {
     const { payload } = await jwtVerify(token, clave());
-    return { id: Number(payload.sub), nombre: payload.nombre, rol: payload.rol };
+    return { id: Number(payload.sub), nombre: payload.nombre, rol: payload.rol, cambiar: Boolean(payload.cambiar) };
   } catch {
     return null;
   }

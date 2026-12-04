@@ -120,7 +120,7 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
             <input id="fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} required />
           </div>
           <div className="campo">
-            <label htmlFor="fechaProgramada">Fecha programada de llegada (opcional)</label>
+            <label htmlFor="fechaProgramada">Llegada programada <span className="opcional">(opcional)</span></label>
             <input id="fechaProgramada" type="date" value={fechaProgramada} min={fecha}
               onChange={(e) => setFechaProgramada(e.target.value)} />
           </div>

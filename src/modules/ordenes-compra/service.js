@@ -144,6 +144,11 @@ export async function crearOrden(datos, fotos) {
   });
   const telasPorRef = new Map(existentes.map((t) => [t.referencia, t]));
 
+  const deshabilitadas = existentes.filter((t) => !t.activa).map((t) => t.referencia);
+  if (deshabilitadas.length) {
+    return { ok: false, errores: [`Estas telas están deshabilitadas y no se pueden pedir: ${deshabilitadas.join(', ')}`] };
+  }
+
   const errores = [];
   datos.lineas.forEach((linea, i) => {
     if (!telasPorRef.has(linea.referencia) && !linea.nombre) {

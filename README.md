@@ -19,9 +19,11 @@ Aplicación web para registrar y buscar órdenes de compra (OC) de telas.
 - **Pedidos:** un apartado (pestaña) por estado — Pendientes, Por verificar, Recibidos, Devueltos y Anulados — con su contador. Cada pedido se muestra como tarjeta con sus telas, fechas, metros, valor y última acción. Cada estado muestra la **fecha y hora** del movimiento, quién lo hizo y su justificación.
 - **Hora de llegada automática:** al registrar la verificación se guarda la fecha y hora exactas (no se digitan).
 - **Recepción y pago** (en el detalle de cada pedido verificado): telas recibidas, telas no recibidas con su motivo, valor total del pedido completo y **valor a pagar** (solo lo recibido = Σ metros pedidos × precio por metro de las telas recibidas). La regla está en `calcularPago` (`src/lib/reglas.js`).
-- **Catálogo de telas** con fotos.
+- **Catálogo de telas** con fotos: se pueden **agregar** y **deshabilitar** telas (Administrador y Compras; una tela deshabilitada conserva su historial pero no se puede usar en nuevas órdenes), buscar mientras se escribe y, si eres administrador, cambiar la foto.
+- **Foto de llegada:** al verificar, el verificador puede subir una foto de cómo llegó cada tela (evidencia). Se ve en el detalle de la orden y en Devoluciones.
 - **Recepción de pedidos (rol Verificador):** el verificador solo ve los pedidos por llegar. Registra la fecha de llegada y, por cada tela, los metros **rollo por rollo**. El sistema compara lo pedido contra lo llegado con una **tolerancia de ±20 %** (si se piden 200 m, se acepta entre 160 y 240 m). Fuera de ese rango la tela **se debe devolver**. Cada devolución lleva un **motivo** y sus **razones**. Al guardar, la orden pasa a *Recibida*.
 - **Devoluciones:** página con los pedidos devueltos, su justificación, quién los devolvió y el detalle de cada tela.
+- **Contraseñas:** nadie puede ver las contraseñas (se guardan cifradas con bcrypt). Si alguien olvida la suya, un administrador usa **Restablecer contraseña** en Usuarios y le da una temporal; al entrar, el sistema obliga a cambiarla. Los usuarios nuevos también cambian su contraseña inicial la primera vez. El administrador puede cambiar la suya desde Usuarios (enlace en su propia fila).
 - **Roles:** Administrador (todo), Compras (órdenes, proveedores, telas) y Verificador (solo pedidos por llegar).
 
 ## Instalación (primera vez)
@@ -41,7 +43,9 @@ npm run dev          # inicia en http://localhost:3000
 
 4. Entra con el correo y la contraseña de administrador que pusiste en `.env`.
 
-Para producción: `npm run build` y luego `npm start`.
+`npm run dev` usa **Turbopack** (compila más rápido). Si algo fallara con él, usa `npm run dev:lento`.
+
+Para producción (mucho más rápido al navegar): `npm run build` y luego `npm start`.
 
 ## Pensado para que sea fácil de usar
 

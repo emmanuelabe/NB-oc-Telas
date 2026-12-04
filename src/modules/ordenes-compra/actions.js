@@ -79,6 +79,7 @@ export async function cambiarEstadoAction(id, _estadoPrevio, formData) {
 
   revalidatePath('/ordenes');
   revalidatePath(`/ordenes/${id}`);
+  revalidatePath('/pedidos', 'layout');
   revalidatePath('/recepcion');
   revalidatePath('/devoluciones');
   return { ok: true, mensaje: 'Estado actualizado', valores: {} };

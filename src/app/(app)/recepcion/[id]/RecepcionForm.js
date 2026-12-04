@@ -48,6 +48,16 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
   const [estadoOrden, setEstadoOrden] = useState('');
   const [justificacionEstado, setJustificacionEstado] = useState('');
   const [errores, setErrores] = useState([]);
+  // Fotos de cómo llegó cada tela: { [ordenDetalleId]: { archivo, vista } }
+  const [fotosLlegada, setFotosLlegada] = useState({});
+  const cambiarFotoLlegada = (id, archivo) =>
+    setFotosLlegada((f) => {
+      if (f[id]?.vista) URL.revokeObjectURL(f[id].vista);
+      const copia = { ...f };
+      if (archivo) copia[id] = { archivo, vista: URL.createObjectURL(archivo) };
+      else delete copia[id];
+      return copia;
+    });
   const alertaRef = useRef(null);
   const [lineas, setLineas] = useState(() =>
     pedido.detalles.map((d) => ({
@@ -112,8 +122,12 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
       })),
     };
 
+    const formData = new FormData();
+    formData.append('datos', JSON.stringify(datos));
+    for (const [id, foto] of Object.entries(fotosLlegada)) formData.append(`foto_${id}`, foto.archivo);
+
     iniciarTransicion(async () => {
-      const respuesta = await guardar(datos);
+      const respuesta = await guardar(formData);
       if (respuesta?.ok) {
         router.push(`/recepcion?verificada=${encodeURIComponent(pedido.numero)}`);
         router.refresh();
@@ -235,6 +249,28 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
                     onChange={() => actualizarLinea(i, { resultado: 'DEVUELTA' })} />
                   Se devuelve
                 </label>
+              </div>
+            </div>
+
+            <div className="campo foto-llegada">
+              <label htmlFor={`foto-llegada-${tela.id}`}>Foto de la tela que llegó (opcional)</label>
+              <div className="foto-llegada-fila">
+                {fotosLlegada[tela.id] && <img src={fotosLlegada[tela.id].vista} alt="Foto de llegada" />}
+                <div>
+                  <input
+                    id={`foto-llegada-${tela.id}`}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => cambiarFotoLlegada(tela.id, e.target.files?.[0])}
+                  />
+                  <div className="nota">Sirve como evidencia de cómo llegó, sobre todo si se devuelve.</div>
+                  {fotosLlegada[tela.id] && (
+                    <button type="button" className="secundario pequeno" style={{ marginTop: '.35rem' }}
+                      onClick={() => { cambiarFotoLlegada(tela.id, null); document.getElementById(`foto-llegada-${tela.id}`).value = ''; }}>
+                      Quitar foto
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 

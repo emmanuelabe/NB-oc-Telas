@@ -61,9 +61,6 @@ main { max-width: 1150px; margin: 0 auto; padding: 1.5rem; }
 .menu a:hover { background: rgba(255, 255, 255, .18); text-decoration: none; }
 .menu a.activo { background: #fff; color: var(--primario); }
 
-@media (max-width: 700px) {
-  .menu .grupo { padding: .2rem .6rem; border-left: none; }
-}
 
 /* ---------- Cajas ---------- */
 .tarjeta {
@@ -324,11 +321,181 @@ tfoot td { font-weight: bold; }
 .login .tarjeta { width: 100%; max-width: 370px; border-top: 4px solid var(--marca); }
 .login .logo-login { display: block; width: 140px; height: 140px; margin: 0 auto 1rem; border-radius: 18px; }
 
-@media (max-width: 640px) {
-  .linea { grid-template-columns: 1fr; }
-  main { padding: 1rem; }
-}
 .cambiar-foto { display: flex; flex-direction: column; gap: .4rem; }
 .cambiar-foto img { width: 100%; height: 110px; object-fit: cover; border-radius: 8px; border: 2px dashed var(--rosa-medio); }
 .cambiar-foto input { font-size: .8rem; padding: .3rem; }
 .buscador-telas input[type='search'] { max-width: 420px; font-size: 1rem; }
+.acciones-usuario { display: flex; gap: .4rem; justify-content: flex-end; align-items: flex-start; flex-wrap: wrap; }
+.restablecer { text-align: left; max-width: 280px; }
+.restablecer input { font-family: monospace; }
+.barra-fila:last-child { padding-bottom: .55rem; }
+
+/* =========================================================
+   Pantallas pequeñas (tablet y celular)
+   Solo se aplica en pantallas angostas: en el computador no cambia nada.
+   ========================================================= */
+
+/* Tablet */
+@media (max-width: 900px) {
+  main { padding: 1.1rem; }
+  .barra { padding-left: 1rem; padding-right: 1rem; }
+
+  /* El menú se desliza de lado en vez de amontonarse */
+  .menu { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+  .menu .grupo { flex-shrink: 0; }
+  .menu .grupo-enlaces { flex-wrap: nowrap; }
+
+  .tarjetas-pedidos { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
+  .pestanas { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+}
+
+/* Celular */
+@media (max-width: 640px) {
+  body { font-size: 15px; }
+  main { padding: .85rem; }
+  h1 { font-size: 1.3rem; }
+  h2 { font-size: 1.05rem; }
+
+  /* Barra superior más compacta */
+  .barra .marca img { height: 28px; }
+  .barra .usuario { gap: .5rem; font-size: .82rem; }
+  .menu .grupo { padding: 0 .7rem; border-left: 1px solid rgba(255, 255, 255, .35); }
+  .menu .grupo:first-child { border-left: none; padding-left: 0; }
+
+  .tarjeta { padding: .85rem; }
+  .encabezado { flex-direction: column; align-items: stretch; }
+  .encabezado .boton { text-align: center; }
+
+  /* Campos a todo el ancho y de 16px para que el celular no haga zoom al escribir */
+  input, select, textarea { font-size: 16px; }
+  .filtros { flex-direction: column; align-items: stretch; }
+  .filtros .campo { min-width: 0 !important; width: 100%; }
+  .filtros button, .filtros .boton { width: 100%; text-align: center; }
+  .rejilla { grid-template-columns: 1fr; }
+  .rejilla > [style*='span 2'] { grid-column: auto !important; }
+
+  /* Botones más fáciles de tocar */
+  button, .boton { padding: .6rem 1rem; }
+  .pequeno { padding: .4rem .7rem; }
+  .grande { width: 100%; }
+
+  /* Tablas: se deslizan de lado y ocupan menos */
+  th, td { padding: .45rem .5rem; font-size: .85rem; }
+  .tabla-contenedor { -webkit-overflow-scrolling: touch; }
+
+  /* Nueva orden */
+  .linea { grid-template-columns: 1fr; }
+  .linea .foto { display: flex; gap: .75rem; align-items: center; }
+  .linea .foto img, .linea .foto .sin-foto { width: 80px; height: 80px; }
+  .resumen-final { flex-direction: column; align-items: stretch; }
+
+  /* Verificación */
+  .recepcion-tela { flex-direction: column; align-items: flex-start; }
+  .rollos { grid-template-columns: repeat(2, 1fr); }
+  .resumen-metros { gap: .5rem 1rem; }
+  .opciones .opcion { flex: 1; justify-content: center; }
+
+  /* Pedidos */
+  .pestanas { grid-template-columns: repeat(2, 1fr); gap: .5rem; }
+  .pestana { padding: .6rem .75rem; }
+  .pestana .cantidad { font-size: 1.4rem; }
+  .tarjeta-pedido .datos { grid-template-columns: 1fr 1fr; }
+
+  /* Detalle y otras secciones */
+  .pago-resumen { grid-template-columns: 1fr; }
+  .historial .cabecera { flex-direction: column; align-items: flex-start; gap: .3rem; }
+  .devolucion-pedido .cabecera { flex-direction: column; }
+  .justificacion-destacada { padding: .7rem .8rem; }
+  .galeria { grid-template-columns: repeat(2, 1fr); gap: .6rem; }
+  .galeria img, .galeria .sin-foto { height: 110px; }
+  .acciones-usuario { justify-content: flex-start; }
+  .login .logo-login { width: 110px; height: 110px; }
+}
+
+/* Celulares muy angostos */
+@media (max-width: 380px) {
+  .galeria, .pestanas, .rollos { grid-template-columns: 1fr; }
+  .tarjeta-pedido .datos { grid-template-columns: 1fr; }
+}
+
+/* ---------- Carga entre secciones ---------- */
+.barra-carga {
+  position: fixed; top: 0; left: 0; height: 3px; width: 100%; z-index: 100;
+  background: linear-gradient(90deg, transparent, var(--primario), transparent);
+  background-size: 50% 100%; background-repeat: no-repeat;
+  animation: barra-carga 1s ease-in-out infinite;
+}
+@keyframes barra-carga { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+.esqueleto { height: 14px; border-radius: 6px; margin-bottom: .7rem; background: #f3e4ec; animation: parpadeo 1.2s ease-in-out infinite; }
+.esqueleto.titulo { height: 26px; width: 40%; margin-bottom: 1rem; }
+.esqueleto.linea-corta { width: 60%; }
+@keyframes parpadeo { 50% { opacity: .5; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (prefers-reduced-motion: reduce) { .barra-carga, .esqueleto { animation: none; } }
+label .opcional { font-weight: normal; color: var(--gris); font-size: .8rem; }
+
+/* ---------- Foto de llegada (verificación) ---------- */
+.foto-llegada-fila { display: flex; gap: .75rem; align-items: flex-start; }
+.foto-llegada-fila img { width: 90px; height: 90px; object-fit: cover; border-radius: 8px; border: 2px solid var(--rosa-medio); flex-shrink: 0; }
+.foto-llegada-fila input[type='file'] { padding: .35rem; font-size: .85rem; }
+.vista-nueva-tela { margin-top: .5rem; width: 110px; height: 110px; object-fit: cover; border-radius: 8px; border: 2px dashed var(--rosa-medio); }
+
+/* ---------- Visor de fotos (se abre en la misma página) ---------- */
+main img { cursor: zoom-in; }
+.tarjeta-pedido img, [data-sin-visor] img, img[data-sin-visor] { cursor: inherit; }
+.visor {
+  position: fixed; inset: 0; z-index: 200;
+  background: rgba(20, 10, 15, .88);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 3rem 1rem 2rem; cursor: zoom-out;
+}
+.visor-contenido { max-width: 100%; max-height: 100%; overflow: auto; cursor: default; touch-action: pinch-zoom pan-x pan-y; }
+.visor-contenido img {
+  display: block; max-width: 92vw; max-height: 78vh; object-fit: contain;
+  border-radius: 10px; background: #fff; cursor: zoom-in;
+}
+.visor-contenido.ampliada img { max-width: none; max-height: none; width: 180vw; cursor: zoom-out; }
+@media (min-width: 900px) { .visor-contenido.ampliada img { width: auto; height: 170vh; } }
+.visor-cerrar {
+  position: absolute; top: .8rem; right: .8rem;
+  width: 2.6rem; height: 2.6rem; padding: 0; border-radius: 50%;
+  background: #fff; color: var(--primario); border: none; font-size: 1.2rem; line-height: 1;
+}
+.visor-cerrar:hover { background: var(--primario-claro); }
+.visor-texto { color: #fff; margin-top: .7rem; font-weight: 600; text-align: center; }
+.visor-ayuda { color: rgba(255, 255, 255, .7); font-size: .8rem; margin-top: .3rem; text-align: center; }
+
+/* ---------- Tablas que en el celular se ven como tarjetas ---------- */
+.tela-pedida + .tela-pedida { margin-top: .2rem; }
+@media (max-width: 640px) {
+  .tabla-apilable thead { display: none; }
+  .tabla-apilable, .tabla-apilable tbody, .tabla-apilable tr, .tabla-apilable td { display: block; width: 100%; }
+  .tabla-apilable tr {
+    padding: .8rem .9rem; border-bottom: 6px solid var(--fondo);
+  }
+  .tabla-apilable td {
+    display: flex; gap: .75rem; justify-content: space-between; align-items: flex-start;
+    padding: .35rem 0; border: none; font-size: .92rem; line-height: 1.4; text-align: right;
+  }
+  .tabla-apilable td::before {
+    content: attr(data-label);
+    flex-shrink: 0; text-align: left;
+    font-size: .75rem; font-weight: normal; text-transform: uppercase; letter-spacing: .03em; color: var(--gris);
+    padding-top: .15rem;
+  }
+  .tabla-apilable td:not([data-label])::before { content: none; }
+  .tabla-apilable td.num { text-align: right; }
+  /* Número de OC como título de la tarjeta */
+  .tabla-apilable td.celda-titulo { font-size: 1.05rem; color: var(--primario); border-bottom: 1px solid var(--borde); padding-bottom: .5rem; margin-bottom: .25rem; }
+  .tabla-apilable td.celda-titulo::before { content: none; }
+  /* Lista de telas: una debajo de otra, alineadas a la izquierda */
+  .tabla-apilable td[data-label='Telas pedidas'] { flex-direction: column; text-align: left; }
+  .tabla-apilable td[data-label='Telas pedidas'] .tela-pedida { background: var(--fondo); border-radius: 8px; padding: .4rem .6rem; }
+  /* Botón Verificar grande, a todo el ancho */
+  .tabla-apilable td.celda-accion { padding-top: .6rem; }
+  .tabla-apilable td.celda-accion .boton { width: 100%; text-align: center; padding: .65rem; font-size: 1rem; }
+}
+.acciones-tela { display: flex; gap: .4rem; flex-wrap: wrap; align-items: flex-start; margin-top: .5rem; }
+.tela-inactiva { background: #fafafa; }
+.tela-inactiva img { filter: grayscale(1); opacity: .6; }
+.tela-inactiva strong, .tela-inactiva div { color: var(--gris); }

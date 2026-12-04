@@ -1,7 +1,10 @@
 import Link from 'next/link';
 import { requerirSesion } from '@/lib/auth';
 import { logoutAction } from '@/modules/usuarios/actions';
+import { Suspense } from 'react';
 import MenuPrincipal from '@/components/MenuPrincipal';
+import AvisoClaveCambiada from '@/components/AvisoClaveCambiada';
+import VisorFotos from '@/components/VisorFotos';
 
 // Los datos siempre se leen en vivo desde la base de datos.
 export const dynamic = 'force-dynamic';
@@ -13,6 +16,8 @@ export default async function AppLayout({ children }) {
   // Menú organizado por grupos según el rol.
   const { rol } = sesion;
   const grupos = [];
+  // Con contraseña temporal no se muestra el menú: primero debe cambiarla.
+  const conMenu = !sesion.cambiar;
   if (rol !== 'VERIFICADOR') {
     grupos.push({
       titulo: 'Compras',
@@ -57,9 +62,15 @@ export default async function AppLayout({ children }) {
           </div>
         </div>
         {/* Fila 2: menú por grupos */}
-        <MenuPrincipal grupos={grupos} />
+        {conMenu && <MenuPrincipal grupos={grupos} />}
       </header>
-      <main>{children}</main>
+      <main>
+        <Suspense fallback={null}>
+          <AvisoClaveCambiada />
+        </Suspense>
+        {children}
+        <VisorFotos />
+      </main>
     </>
   );
 }

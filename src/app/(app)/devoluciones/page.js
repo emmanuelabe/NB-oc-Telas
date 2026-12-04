@@ -50,6 +50,7 @@ export default async function DevolucionesPage() {
                   <th className="num">Pedido (m)</th>
                   <th className="num">Llegado (m)</th>
                   <th className="num">Diferencia</th>
+                  <th>Foto de llegada</th>
                   <th>Resultado y razones</th>
                 </tr>
               </thead>
@@ -77,6 +78,15 @@ export default async function DevolucionesPage() {
                         <div className={`nota ${t.dentroTolerancia ? 'texto-ok' : 'texto-error'}`}>
                           {t.dentroTolerancia ? 'Dentro' : 'Fuera'} de ±{TOLERANCIA * 100}%
                         </div>
+                      </td>
+                      <td>
+                        {t.fotoLlegadaUrl ? (
+                          <a href={t.fotoLlegadaUrl} target="_blank" rel="noreferrer" title="Ver foto en grande">
+                            <img src={t.fotoLlegadaUrl} alt={`Llegada de ${t.referencia}`} className="miniatura" />
+                          </a>
+                        ) : (
+                          <span className="nota">—</span>
+                        )}
                       </td>
                       <td>
                         {t.resultado ? (

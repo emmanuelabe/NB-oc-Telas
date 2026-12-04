@@ -1,9 +1,11 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { requerirAdmin } from '@/lib/auth';
+import { z } from 'zod';
+import { requerirAdmin, requerirRol } from '@/lib/auth';
+import { erroresPorCampo } from '@/lib/validacion';
 import { esArchivo, validarImagen, guardarImagen, eliminarImagen } from '@/lib/uploads';
-import { cambiarFotoTela } from './service';
+import { cambiarFotoTela, crearTela, cambiarActivaTela } from './service';
 
 /** Cambia la foto de una tela. Solo administradores. */
 export async function cambiarFotoTelaAction(id, _estadoPrevio, formData) {
@@ -32,4 +34,52 @@ export async function cambiarFotoTelaAction(id, _estadoPrevio, formData) {
   revalidatePath('/ordenes', 'layout');
   revalidatePath('/pedidos');
   return { ok: true, mensaje: 'Foto actualizada' };
+}
+
+const telaSchema = z.object({
+  referencia: z
+    .string()
+    .trim()
+    .min(1, 'La referencia es obligatoria')
+    .max(60, 'La referencia es muy larga')
+    .transform((s) => s.toUpperCase()),
+  nombre: z.string().trim().min(2, 'El nombre es obligatorio').max(150, 'El nombre es muy largo'),
+});
+
+/** Agrega una tela al catálogo. Administrador y Compras. */
+export async function crearTelaAction(_estadoPrevio, formData) {
+  await requerirRol('ADMIN', 'USUARIO');
+  const valores = { referencia: String(formData.get('referencia') ?? ''), nombre: String(formData.get('nombre') ?? '') };
+  const resultado = telaSchema.safeParse(valores);
+  if (!resultado.success) return { ok: false, errores: erroresPorCampo(resultado.error), valores };
+
+  const archivo = formData.get('foto');
+  let fotoUrl = null;
+  if (esArchivo(archivo)) {
+    const error = validarImagen(archivo);
+    if (error) return { ok: false, errores: { foto: error }, valores };
+    fotoUrl = await guardarImagen(archivo);
+  }
+
+  try {
+    const respuesta = await crearTela(resultado.data, fotoUrl);
+    if (!respuesta.ok) {
+      if (fotoUrl) await eliminarImagen(fotoUrl);
+      return { ...respuesta, valores };
+    }
+    revalidatePath('/telas');
+    return { ok: true, mensaje: `Tela ${respuesta.tela.referencia} · ${respuesta.tela.nombre} agregada`, valores: {} };
+  } catch (e) {
+    if (fotoUrl) await eliminarImagen(fotoUrl);
+    console.error('Error al crear la tela:', e);
+    return { ok: false, errores: { general: 'No se pudo guardar la tela. Intenta de nuevo.' }, valores };
+  }
+}
+
+/** Habilita o deshabilita una tela. Administrador y Compras. */
+export async function cambiarActivaTelaAction(id, activa) {
+  await requerirRol('ADMIN', 'USUARIO');
+  await cambiarActivaTela(Number(id), Boolean(activa));
+  revalidatePath('/telas');
+  revalidatePath('/ordenes/nueva');
 }

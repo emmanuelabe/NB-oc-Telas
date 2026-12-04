@@ -1,8 +1,9 @@
 import { requerirAdmin } from '@/lib/auth';
 import { listarUsuarios } from '@/modules/usuarios/service';
-import { crearUsuarioAction, cambiarActivoUsuarioAction } from '@/modules/usuarios/actions';
+import { crearUsuarioAction, cambiarActivoUsuarioAction, restablecerPasswordAction } from '@/modules/usuarios/actions';
 import { ROLES } from '@/lib/formato';
 import UsuarioForm from './UsuarioForm';
+import RestablecerPassword from './RestablecerPassword';
 
 export const metadata = { title: 'Usuarios · Nauty Blue' };
 
@@ -13,7 +14,7 @@ export default async function UsuariosPage() {
   return (
     <>
       <h1>Usuarios</h1>
-      <p className="ayuda">Crea las cuentas de quienes usan el sistema. <strong>Compras</strong> crea órdenes, <strong>Verificador</strong> recibe los pedidos y <strong>Administrador</strong> puede hacer todo.</p>
+      <p className="ayuda">Crea las cuentas de quienes usan el sistema. <strong>Compras</strong> crea órdenes, <strong>Verificador</strong> recibe los pedidos y <strong>Administrador</strong> puede hacer todo. Si alguien olvida su contraseña, usa <strong>Restablecer contraseña</strong>: le das una temporal y al entrar tendrá que crear la suya.</p>
       <div className="tarjeta">
         <h2>Nuevo usuario</h2>
         <UsuarioForm accion={crearUsuarioAction} />
@@ -38,9 +39,12 @@ export default async function UsuariosPage() {
                 <td>{ROLES[u.rol] ?? u.rol}</td>
                 <td>
                   <span className={`etiqueta ${u.activo ? 'activo' : 'inactivo'}`}>{u.activo ? 'Activo' : 'Inactivo'}</span>
+                  {u.debeCambiarPassword && <div className="nota">Con contraseña temporal</div>}
                 </td>
                 <td style={{ textAlign: 'right' }}>
                   {u.id !== sesion.id && (
+                    <div className="acciones-usuario">
+                    <RestablecerPassword accion={restablecerPasswordAction.bind(null, u.id)} nombre={u.nombre} />
                     <form action={cambiarActivoUsuarioAction}>
                       <input type="hidden" name="id" value={u.id} />
                       <input type="hidden" name="activo" value={String(!u.activo)} />
@@ -48,7 +52,9 @@ export default async function UsuariosPage() {
                         {u.activo ? 'Desactivar' : 'Activar'}
                       </button>
                     </form>
+                    </div>
                   )}
+                  {u.id === sesion.id && <a href="/cambiar-contrasena" className="nota">Es tu cuenta · Cambiar contraseña</a>}
                 </td>
               </tr>
             ))}

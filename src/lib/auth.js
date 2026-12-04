@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { SESSION_COOKIE, SESSION_HORAS, firmarToken, verificarToken, inicioPara } from './session-token';
+import { SESSION_COOKIE, SESSION_HORAS, firmarToken, verificarToken, inicioPara, RUTA_CAMBIAR_CONTRASENA } from './session-token';
 
 export { inicioPara };
 
@@ -34,9 +34,16 @@ export async function requerirSesion() {
   return sesion;
 }
 
+/** Como requerirSesion, pero además exige que no tenga una contraseña temporal pendiente de cambio. */
+export async function requerirSesionCompleta() {
+  const sesion = await requerirSesion();
+  if (sesion.cambiar) redirect(RUTA_CAMBIAR_CONTRASENA);
+  return sesion;
+}
+
 /** Exige que el usuario tenga uno de los roles indicados. Úsalo en toda acción. */
 export async function requerirRol(...roles) {
-  const sesion = await requerirSesion();
+  const sesion = await requerirSesionCompleta();
   if (!roles.includes(sesion.rol)) redirect(inicioPara(sesion.rol));
   return sesion;
 }
