@@ -9,12 +9,24 @@ const metrosRollo = numeroRequerido('Escribe los metros del rollo').pipe(
   z.number().positive('Los metros de cada rollo deben ser mayores que 0').max(100_000),
 );
 
+// Cada rollo: sus metros y si se devuelve (con su justificación). También acepta solo el número.
+const rolloSchema = z.preprocess(
+  (v) => (typeof v === 'object' && v !== null ? v : { metraje: v }),
+  z.object({
+    metraje: metrosRollo,
+    devuelto: z.boolean().optional().default(false),
+  }),
+);
+
 const lineaSchema = z.object({
   ordenDetalleId: z.number().int().positive(),
   resultado: z.enum(RESULTADOS, { errorMap: () => ({ message: 'Indica si la tela se acepta o se devuelve' }) }),
   motivoDevolucion: z.enum(MOTIVOS).nullable().optional(),
   detalleDevolucion: z.string().trim().max(500, 'Las razones de la devolución son muy largas').optional().default(''),
-  rollos: z.array(metrosRollo).max(500, 'Máximo 500 rollos por tela'),
+  rollos: z.array(rolloSchema).max(500, 'Máximo 500 rollos por tela'),
+  // "Se recibe parcialmente": se queda una parte (rollos devueltos y/o menos metros). Se justifica.
+  parcial: z.boolean().optional().default(false),
+  justificacionParcial: z.string().trim().max(500, 'La justificación de la parcialidad es muy larga').optional().default(''),
 });
 
 export const recepcionSchema = z
@@ -28,11 +40,18 @@ export const recepcionSchema = z
   })
   .superRefine((datos, ctx) => {
     datos.lineas.forEach((linea, i) => {
-      if (linea.resultado === 'ACEPTADA' && linea.rollos.length === 0) {
+      if (linea.resultado === 'ACEPTADA' && !linea.rollos.some((r) => !r.devuelto)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['lineas', i, 'rollos'],
-          message: 'Para aceptar la tela registra al menos un rollo',
+          message: 'Para aceptar la tela debe quedar al menos un rollo sin devolver',
+        });
+      }
+      if (linea.resultado === 'ACEPTADA' && linea.rollos.some((r) => r.devuelto) && !linea.parcial) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['lineas', i, 'rollos'],
+          message: 'Para devolver rollos la tela debe recibirse parcialmente',
         });
       }
       if (linea.resultado === 'DEVUELTA' && !linea.motivoDevolucion) {

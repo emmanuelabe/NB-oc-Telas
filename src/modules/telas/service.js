@@ -54,6 +54,20 @@ export async function crearTela({ referencia, nombre, color }, fotoUrl = null) {
   return { ok: true, tela };
 }
 
+/** Proveedores a los que se les ha comprado cada tela: { [telaId]: ['Fatelares', …] } */
+export async function proveedoresPorTela() {
+  const filas = await prisma.ordenCompraDetalle.findMany({
+    distinct: ['telaId', 'ordenCompraId'],
+    select: { telaId: true, orden: { select: { proveedor: { select: { nombre: true } } } } },
+  });
+  const mapa = {};
+  for (const f of filas) {
+    const lista = (mapa[f.telaId] ??= []);
+    if (!lista.includes(f.orden.proveedor.nombre)) lista.push(f.orden.proveedor.nombre);
+  }
+  return mapa;
+}
+
 export function obtenerTela(id) {
   return prisma.tela.findUnique({
     where: { id },
@@ -81,7 +95,7 @@ export async function resumenPorTipo(slug) {
     select: {
       telaId: true,
       orden: { select: { estado: true } },
-      recepcion: { select: { resultado: true, rollos: { select: { metraje: true } } } },
+      recepcion: { select: { resultado: true, rollos: { where: { devuelto: false }, select: { metraje: true } } } },
     },
   });
 
@@ -139,10 +153,14 @@ export async function listarCategoriasTelas() {
 }
 
 /** Pedidos (órdenes de compra) que incluyen alguna de las telas, con lo pedido de cada una. */
-export async function pedidosDeTelas(telaIds, limite = 100) {
+export async function pedidosDeTelas(telaIds, limite = 100, proveedor = '') {
   if (!telaIds.length) return [];
   const ordenes = await prisma.ordenCompra.findMany({
-    where: { detalles: { some: { telaId: { in: telaIds } } } },
+    where: {
+      detalles: { some: { telaId: { in: telaIds } } },
+      // Si se filtra por proveedor, solo sus pedidos.
+      ...(proveedor ? { proveedor: { nombre: proveedor } } : {}),
+    },
     orderBy: { id: 'desc' },
     take: limite,
     select: {
@@ -158,7 +176,7 @@ export async function pedidosDeTelas(telaIds, limite = 100) {
           id: true,
           metraje: true,
           tela: { select: { referencia: true, color: true } },
-          recepcion: { select: { resultado: true, _count: { select: { rollos: true } } } },
+          recepcion: { select: { resultado: true, justificacionParcial: true, rollos: { select: { devuelto: true } } } },
         },
       },
     },
@@ -174,7 +192,10 @@ export async function pedidosDeTelas(telaIds, limite = 100) {
       referencia: refConColor(d.tela.referencia, d.tela.color),
       metraje: Number(d.metraje),
       resultado: d.recepcion?.resultado ?? null,
-      rollos: d.recepcion?._count.rollos ?? null,
+      parcial:
+        d.recepcion?.resultado === 'ACEPTADA' &&
+        (d.recepcion.rollos.some((r) => r.devuelto) || Boolean(d.recepcion.justificacionParcial)),
+      rollos: d.recepcion ? d.recepcion.rollos.filter((r) => !r.devuelto).length : null,
     })),
   }));
 }

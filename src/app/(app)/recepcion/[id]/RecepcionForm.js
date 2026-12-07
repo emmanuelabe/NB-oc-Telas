@@ -6,7 +6,7 @@ import { formatoNumero, MOTIVOS_DEVOLUCION, ESTADOS_ORDEN, ESTADOS_RECEPCION_CON
 import { TOLERANCIA, evaluarTolerancia, redondear, armarJustificacionDevolucion } from '@/lib/reglas';
 
 let siguienteClave = 0;
-const nuevoRollo = (enfocar = false) => ({ clave: ++siguienteClave, metros: '', enfocar });
+const nuevoRollo = (enfocar = false) => ({ clave: ++siguienteClave, metros: '', devuelto: false, motivo: '', enfocar });
 const PORCENTAJE = `±${TOLERANCIA * 100}%`;
 
 /** Muestra cuánto falta o sobra frente a lo pedido. */
@@ -18,28 +18,42 @@ function Comparacion({ pedido, llegado }) {
 }
 
 /**
- * Calcula el estado de una tela a partir de lo digitado:
- * - Sin rollos: no se puede aceptar (motivo sugerido: no llegó).
- * - Fuera de tolerancia: se devuelve obligatoriamente.
- * - Dentro de tolerancia: se acepta por defecto (se puede devolver por otra razón).
+ * Calcula el estado de una tela a partir de lo digitado. Resultado:
+ * - ACEPTADA: llegó completa (dentro de la tolerancia). Se sugiere sola.
+ * - PARCIAL: se recibe parcialmente (se marcan los rollos que se devuelven, si hay, y se justifica).
+ *   La tolerancia se mide con lo que se queda; solo se paga lo que se queda.
+ * - DEVUELTA: se devuelve toda la tela.
  */
 function estadoTela(tela, linea) {
   const rollosValidos = linea.rollos.filter((r) => String(r.metros).trim() !== '');
-  const llegado = redondear(rollosValidos.reduce((s, r) => s + (Number(r.metros) || 0), 0));
+  const suma = (rs) => redondear(rs.reduce((s, r) => s + (Number(r.metros) || 0), 0));
+  const llegado = suma(rollosValidos);
   const hayRollos = rollosValidos.length > 0;
-  const { minimo, maximo, dentro } = evaluarTolerancia(tela.metrajePedido, llegado);
-  const fuera = hayRollos && !dentro;
-  const puedeAceptar = hayRollos && dentro;
+  const completa = hayRollos && evaluarTolerancia(tela.metrajePedido, llegado).dentro;
 
   let resultado = linea.resultado;
-  if (fuera) resultado = 'DEVUELTA';
-  else if (!resultado) resultado = puedeAceptar ? 'ACEPTADA' : '';
-  else if (resultado === 'ACEPTADA' && !puedeAceptar) resultado = '';
+  if (!resultado) resultado = completa ? 'ACEPTADA' : '';
+  else if (resultado === 'ACEPTADA' && !completa) resultado = '';
+  else if (resultado === 'PARCIAL' && !hayRollos) resultado = '';
+  const recibidaParcial = resultado === 'PARCIAL';
+
+  // Solo en "Se recibe parcialmente" cuentan los rollos marcados para devolver.
+  const rollosDevueltos = recibidaParcial ? rollosValidos.filter((r) => r.devuelto) : [];
+  const devuelto = suma(rollosDevueltos);
+  const recibido = redondear(llegado - devuelto);
+  const quedanRollos = rollosValidos.length > rollosDevueltos.length;
+  const { minimo, maximo, dentro } = evaluarTolerancia(tela.metrajePedido, recibido);
+  const sobra = hayRollos && recibido > maximo;
+  const falta = hayRollos && recibido < minimo;
+  const fuera = sobra || falta;
 
   const motivoSugerido = fuera ? 'FUERA_TOLERANCIA' : !hayRollos ? 'NO_LLEGO' : '';
   const motivo = resultado === 'DEVUELTA' ? linea.motivoDevolucion || motivoSugerido : '';
 
-  return { rollosValidos, llegado, hayRollos, minimo, maximo, dentro, fuera, puedeAceptar, resultado, motivo };
+  return {
+    rollosValidos, rollosDevueltos, llegado, devuelto, recibido, hayRollos, quedanRollos, minimo, maximo, dentro,
+    sobra, falta, fuera, completa, resultado, motivo, recibidaParcial,
+  };
 }
 
 export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
@@ -66,6 +80,7 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
       resultado: '',
       motivoDevolucion: '',
       detalleDevolucion: '',
+      justificacionParcial: '',
     })),
   );
 
@@ -75,9 +90,9 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
 
   const actualizarLinea = (i, cambios) => setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, ...cambios } : l)));
 
-  const actualizarRollo = (i, clave, metros) =>
+  const actualizarRollo = (i, clave, cambios) =>
     setLineas((ls) =>
-      ls.map((l, j) => (j === i ? { ...l, rollos: l.rollos.map((r) => (r.clave === clave ? { ...r, metros } : r)) } : l)),
+      ls.map((l, j) => (j === i ? { ...l, rollos: l.rollos.map((r) => (r.clave === clave ? { ...r, ...cambios } : r)) } : l)),
     );
 
   const agregarRollo = (i, enfocar = true) =>
@@ -88,11 +103,14 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
 
   const estados = pedido.detalles.map((tela, i) => estadoTela(tela, lineas[i]));
   const totalLlegado = redondear(estados.reduce((s, e) => s + e.llegado, 0));
+  const totalRecibido = redondear(estados.reduce((s, e) => s + (e.resultado && e.resultado !== 'DEVUELTA' ? e.recibido : 0), 0));
   // Todo cuadra = todas las telas aceptadas (solo se pueden aceptar si están dentro de la tolerancia).
   const todoDecidido = estados.every((e) => e.resultado);
+  // Algo incompleto: tela devuelta o recibida parcialmente.
+  const incompleta = (e) => e.resultado === 'DEVUELTA' || e.resultado === 'PARCIAL';
   const todoBien = todoDecidido && estados.every((e) => e.resultado === 'ACEPTADA');
-  // Unas telas aceptadas y otras devueltas: se puede recibir parcialmente (se sugiere por defecto).
-  const esParcial = todoDecidido && estados.some((e) => e.resultado === 'ACEPTADA') && estados.some((e) => e.resultado === 'DEVUELTA');
+  // Algo se queda y algo no: el pedido se recibe parcialmente (se sugiere por defecto).
+  const esParcial = todoDecidido && estados.some((e) => e.resultado !== 'DEVUELTA') && estados.some(incompleta);
   const opcionesEstado = ESTADOS_RECEPCION_CON_PROBLEMA.filter((e) => e !== 'RECIBIDA_PARCIAL' || esParcial);
   const estadoElegido = opcionesEstado.includes(estadoOrden) ? estadoOrden : esParcial ? 'RECIBIDA_PARCIAL' : '';
   // Al devolver (todo o parte), la justificación se arma con las razones escritas en cada tela.
@@ -103,6 +121,17 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
       .filter(({ i }) => estados[i].resultado === 'DEVUELTA')
       .map(({ tela, i }) => ({ referencia: tela.referencia, motivo: estados[i].motivo, razones: lineas[i].detalleDevolucion })),
     justificacionEstado,
+    pedido.detalles
+      .map((tela, i) => {
+        const e = estados[i];
+        if (!e.recibidaParcial) return null;
+        const rollos = e.rollosDevueltos.map((r) => `${e.rollosValidos.indexOf(r) + 1} (${r.metros} m)`);
+        return `${tela.referencia}: se quedan ${e.recibido} m${rollos.length ? `, se devuelven los rollos ${rollos.join(', ')}` : ''}: ${
+          lineas[i].justificacionParcial || '(falta justificar)'
+        }`;
+      })
+      .filter(Boolean)
+      .join('\n'),
   );
 
   function enviar(evento) {
@@ -115,10 +144,15 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
       justificacionEstado: todoBien ? '' : justificacionEstado,
       lineas: lineas.map((l, i) => ({
         ordenDetalleId: l.ordenDetalleId,
-        resultado: estados[i].resultado,
+        resultado: estados[i].resultado === 'PARCIAL' ? 'ACEPTADA' : estados[i].resultado,
+        parcial: estados[i].recibidaParcial,
         motivoDevolucion: estados[i].resultado === 'DEVUELTA' ? estados[i].motivo || null : null,
         detalleDevolucion: estados[i].resultado === 'DEVUELTA' ? l.detalleDevolucion : '',
-        rollos: estados[i].rollosValidos.map((r) => r.metros),
+        rollos: estados[i].rollosValidos.map((r) => ({
+          metraje: r.metros,
+          devuelto: estados[i].recibidaParcial && r.devuelto,
+        })),
+        justificacionParcial: estados[i].recibidaParcial ? l.justificacionParcial : '',
       })),
     };
 
@@ -132,7 +166,7 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
         // Si quedaron rollos recibidos, se pregunta si se quieren imprimir sus QR.
         const final = todoBien ? 'RECIBIDA' : estadoElegido;
         const hayRollos =
-          final !== 'DEVUELTA' && estados.some((e) => e.resultado === 'ACEPTADA' && e.rollosValidos.length > 0);
+          final !== 'DEVUELTA' && estados.some((e) => e.resultado !== 'DEVUELTA' && e.quedanRollos);
         router.push(
           hayRollos
             ? `/recepcion/etiquetas/${pedido.id}?verificada=1`
@@ -185,7 +219,7 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
         const linea = lineas[i];
         const estado = estados[i];
         return (
-          <div className={`tarjeta ${estado.fuera ? 'borde-error' : ''}`} key={tela.id}>
+          <div className={`tarjeta ${estado.fuera && !estado.resultado ? 'borde-error' : ''}`} key={tela.id}>
             <div className="recepcion-tela">
               {tela.fotoUrl ? <img src={tela.fotoUrl} alt={tela.nombre} /> : <div className="sin-foto">Sin foto</div>}
               <div style={{ flex: 1 }}>
@@ -200,7 +234,13 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
                 <div className="resumen-metros">
                   <span>Pedido: <strong>{formatoNumero(tela.metrajePedido)} m</strong></span>
                   <span>Llegado: <strong>{formatoNumero(estado.llegado)} m</strong> en {estado.rollosValidos.length} rollo(s)</span>
-                  <Comparacion pedido={tela.metrajePedido} llegado={estado.llegado} />
+                  {estado.devuelto > 0 && (
+                    <>
+                      <span>Devuelto: <strong>{formatoNumero(estado.devuelto)} m</strong></span>
+                      <span>Se queda: <strong>{formatoNumero(estado.recibido)} m</strong></span>
+                    </>
+                  )}
+                  <Comparacion pedido={tela.metrajePedido} llegado={estado.recibido} />
                 </div>
                 <div className="nota" style={{ marginTop: '.3rem' }}>
                   Aceptable ({PORCENTAJE}): entre {formatoNumero(estado.minimo)} y {formatoNumero(estado.maximo)} m
@@ -208,7 +248,9 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
                     (estado.dentro ? (
                       <span className="comparacion completo" style={{ marginLeft: '.5rem' }}>Dentro de tolerancia</span>
                     ) : (
-                      <span className="comparacion falta" style={{ marginLeft: '.5rem' }}>Fuera de tolerancia: se debe devolver</span>
+                      <span className="comparacion falta" style={{ marginLeft: '.5rem' }}>
+                        {estado.sobra ? 'Sobran' : 'Faltan'} metros: recíbela parcialmente o devuélvela
+                      </span>
                     ))}
                 </div>
               </div>
@@ -227,8 +269,10 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
 
             <div className="rollos">
               {linea.rollos.map((rollo, k) => (
-                <div className="rollo" key={rollo.clave}>
-                  <label htmlFor={`rollo-${tela.id}-${rollo.clave}`}>Rollo {k + 1}</label>
+                <div className={`rollo ${rollo.devuelto && estado.recibidaParcial ? 'rollo-devuelto' : ''}`} key={rollo.clave}>
+                  <label htmlFor={`rollo-${tela.id}-${rollo.clave}`}>
+                    Rollo {k + 1}{rollo.devuelto && estado.recibidaParcial ? ' · se devuelve' : ''}
+                  </label>
                   <div style={{ display: 'flex', gap: '.35rem' }}>
                     <input
                       id={`rollo-${tela.id}-${rollo.clave}`}
@@ -239,7 +283,7 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
                       placeholder="metros"
                       value={rollo.metros}
                       autoFocus={rollo.enfocar}
-                      onChange={(e) => actualizarRollo(i, rollo.clave, e.target.value)}
+                      onChange={(e) => actualizarRollo(i, rollo.clave, { metros: e.target.value })}
                       onKeyDown={(e) => {
                         // Enter en el último rollo agrega uno nuevo (agiliza la digitación).
                         if (e.key === 'Enter') {
@@ -248,10 +292,20 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
                         }
                       }}
                     />
-                    <button type="button" className="peligro pequeno" title="Quitar rollo" onClick={() => quitarRollo(i, rollo.clave)}>
+                    <button type="button" className="peligro pequeno" title="Quitar rollo (se digitó por error)" onClick={() => quitarRollo(i, rollo.clave)}>
                       ✕
                     </button>
                   </div>
+                  {estado.recibidaParcial && String(rollo.metros).trim() !== '' && (
+                    <label className="rollo-devolver">
+                      <input
+                        type="checkbox"
+                        checked={rollo.devuelto}
+                        onChange={(e) => actualizarRollo(i, rollo.clave, { devuelto: e.target.checked })}
+                      />
+                      Devolver este rollo
+                    </label>
+                  )}
                 </div>
               ))}
             </div>
@@ -261,10 +315,16 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
             <div className="campo" style={{ marginTop: '1rem' }}>
               <label>Resultado *</label>
               <div className="opciones">
-                <label className={`opcion ${estado.resultado === 'ACEPTADA' ? 'activa ACEPTADA' : ''} ${!estado.puedeAceptar ? 'deshabilitada' : ''}`}>
+                <label className={`opcion ${estado.resultado === 'ACEPTADA' ? 'activa ACEPTADA' : ''} ${!estado.completa ? 'deshabilitada' : ''}`}
+                  title={estado.completa ? '' : 'Solo si llegó completa (dentro de la tolerancia)'}>
                   <input type="radio" name={`resultado-${tela.id}`} value="ACEPTADA" checked={estado.resultado === 'ACEPTADA'}
-                    disabled={!estado.puedeAceptar} onChange={() => actualizarLinea(i, { resultado: 'ACEPTADA' })} />
+                    disabled={!estado.completa} onChange={() => actualizarLinea(i, { resultado: 'ACEPTADA' })} />
                   Se acepta
+                </label>
+                <label className={`opcion ${estado.resultado === 'PARCIAL' ? 'activa PARCIAL' : ''} ${!estado.hayRollos ? 'deshabilitada' : ''}`}>
+                  <input type="radio" name={`resultado-${tela.id}`} value="PARCIAL" checked={estado.resultado === 'PARCIAL'}
+                    disabled={!estado.hayRollos} onChange={() => actualizarLinea(i, { resultado: 'PARCIAL' })} />
+                  Se recibe parcialmente
                 </label>
                 <label className={`opcion ${estado.resultado === 'DEVUELTA' ? 'activa DEVUELTA' : ''}`}>
                   <input type="radio" name={`resultado-${tela.id}`} value="DEVUELTA" checked={estado.resultado === 'DEVUELTA'}
@@ -273,6 +333,33 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
                 </label>
               </div>
             </div>
+
+            {estado.recibidaParcial && (
+              <div className="devolucion">
+                <h3>Recepción parcial</h3>
+                <p className="nota" style={{ marginTop: 0 }}>
+                  Si algún rollo se devuelve, márcalo arriba con <strong>Devolver este rollo</strong> (no lleva QR ni entra al
+                  inventario). Se pidieron {formatoNumero(tela.metrajePedido)} m y se quedan{' '}
+                  <strong>{formatoNumero(estado.recibido)} m</strong>
+                  {estado.devuelto > 0 && <> (se devuelven {formatoNumero(estado.devuelto)} m)</>}. Solo se pagará lo que se queda.
+                </p>
+                {!estado.quedanRollos && (
+                  <div className="alerta error">Si se devuelven todos los rollos, escoge &quot;Se devuelve&quot;.</div>
+                )}
+                {estado.quedanRollos && estado.sobra && (
+                  <div className="alerta error">
+                    Aún sobran metros (máximo {formatoNumero(estado.maximo)} m): marca más rollos para devolver.
+                  </div>
+                )}
+                <div className="campo">
+                  <label htmlFor={`parcial-${tela.id}`}>¿Por qué se recibe parcialmente? *</label>
+                  <textarea id={`parcial-${tela.id}`} rows={2} maxLength={500} required minLength={10}
+                    value={linea.justificacionParcial}
+                    placeholder="Ej.: el rollo 2 llegó con solo 50 m; el proveedor envía lo que falta la próxima semana."
+                    onChange={(e) => actualizarLinea(i, { justificacionParcial: e.target.value })} />
+                </div>
+              </div>
+            )}
 
             <div className="campo foto-llegada">
               <label htmlFor={`foto-llegada-${tela.id}`}>Foto de la tela que llegó (opcional)</label>
@@ -329,13 +416,16 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
         <div className="resumen-metros" style={{ fontSize: '1.05rem', marginBottom: '1rem' }}>
           <span>Total pedido: <strong>{formatoNumero(pedido.totalPedido)} m</strong></span>
           <span>Total llegado: <strong>{formatoNumero(totalLlegado)} m</strong></span>
+          {totalRecibido !== totalLlegado && todoDecidido && (
+            <span>Se queda: <strong>{formatoNumero(totalRecibido)} m</strong></span>
+          )}
           <Comparacion pedido={pedido.totalPedido} llegado={totalLlegado} />
         </div>
         {!todoDecidido ? (
           <div className="alerta aviso">Completa los rollos y el resultado de todas las telas para definir el estado del pedido.</div>
         ) : todoBien ? (
           <div className="alerta ok">
-            <strong>Todo cuadra.</strong> Todas las telas están dentro de la tolerancia y aceptadas: el pedido quedará como{' '}
+            <strong>Todo cuadra.</strong> Todas las telas llegaron completas y se aceptan: el pedido quedará como{' '}
             <strong>Recibida</strong> automáticamente.
           </div>
         ) : (
@@ -343,7 +433,7 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
             <h3>Hay telas que no cuadran</h3>
             <p className="nota" style={{ marginTop: 0 }}>
               Para guardar debes escoger qué pasa con el pedido.
-              {esParcial && <> Si se quedan las telas aceptadas y se devuelven las demás, usa <strong>Recibida parcialmente</strong>.</>}{' '}
+              {esParcial && <> Si se queda lo aceptado y se devuelve lo demás (telas o rollos), usa <strong>Recibida parcialmente</strong>.</>}{' '}
               Usa <strong>Pendiente por verificación</strong> si llegó mal pero aún no se ha decidido qué hacer.
             </p>
             <div className="rejilla">
@@ -359,14 +449,14 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
                   <div className="nota">{ESTADOS_ORDEN[estadoElegido]} es permanente: no se podrá cambiar después.</div>
                 )}
                 {estadoElegido === 'RECIBIDA_PARCIAL' && (
-                  <div className="nota">Solo se pagará lo de las telas aceptadas.</div>
+                  <div className="nota">Solo se pagará lo que se queda (sin telas ni rollos devueltos).</div>
                 )}
               </div>
               <div className="campo" style={{ gridColumn: 'span 2' }}>
                 {justificacionAutomatica && (
                   <div className="justificacion-destacada compacta" style={{ marginTop: 0, marginBottom: '.6rem' }}>
-                    <strong>Justificación (se arma con las razones de cada tela):</strong>
-                    <div>{vistaJustificacion || 'Escribe las razones en el recuadro "Devolución" de cada tela.'}</div>
+                    <strong>Justificación (se arma con las razones de cada tela y rollo):</strong>
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{vistaJustificacion || 'Escribe las razones en cada tela.'}</div>
                   </div>
                 )}
                 <label htmlFor="justificacionEstado">

@@ -2,7 +2,7 @@
 // Nota: el verificador no ve precios ni valores; por eso aquí no se consultan.
 import { prisma } from '@/lib/prisma';
 import { aFechaDB, deFechaDB, fechaHoy, refConColor } from '@/lib/formato';
-import { evaluarTolerancia, redondear, armarJustificacionDevolucion, calcularPago } from '@/lib/reglas';
+import { evaluarTolerancia, redondear, armarJustificacionDevolucion, calcularPago, metrosRollos } from '@/lib/reglas';
 
 const incluirPedido = {
   proveedor: { select: { nombre: true } },
@@ -108,8 +108,8 @@ export async function obtenerRecepcion(ordenCompraId) {
   const detalles = r.detalles.map((d) => {
     const rollos = d.rollos.map((rollo) => Number(rollo.metraje));
     const metrajePedido = Number(d.ordenDetalle.metraje);
-    const metrajeLlegado = redondear(rollos.reduce((s, m) => s + m, 0));
-    const { dentro } = evaluarTolerancia(metrajePedido, metrajeLlegado);
+    const { llegados: metrajeLlegado, recibidos: metrajeRecibido, rollosDevueltos } = metrosRollos(d.rollos);
+    const { dentro } = evaluarTolerancia(metrajePedido, metrajeRecibido);
     return {
       id: d.id,
       ordenDetalleId: d.ordenDetalleId,
@@ -119,6 +119,11 @@ export async function obtenerRecepcion(ordenCompraId) {
       metrajeLlegado,
       diferencia: redondear(metrajeLlegado - metrajePedido),
       rollos,
+      metrajeRecibido,
+      rollosDetalle: d.rollos.map((r) => ({ numero: r.numero, metraje: Number(r.metraje), devuelto: r.devuelto, motivo: r.motivoDevolucion })),
+      justificacionParcial: d.justificacionParcial,
+      // Tela que se queda pero no completa (rollos devueltos o parcialidad): "Recibida parcialmente".
+      parcial: d.resultado === 'ACEPTADA' && (rollosDevueltos > 0 || Boolean(d.justificacionParcial)),
       dentroTolerancia: dentro,
       resultado: d.resultado,
       motivoDevolucion: d.motivoDevolucion,
@@ -166,26 +171,50 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
       return { ok: false, errores: ['Las telas no coinciden con la orden. Recarga la página.'] };
     }
 
-    // Tolerancia: si lo llegado está fuera del rango, la tela no se puede aceptar.
+    // Tolerancia: se mide con los metros que se quedan (sin los rollos devueltos).
+    // - Por encima del máximo: no se puede recibir (devolver rollos o la tela).
+    // - Por debajo del mínimo, o con rollos devueltos: solo "recibida parcialmente", justificándolo.
     const detallesPorId = new Map(orden.detalles.map((d) => [d.id, d]));
     const errores = [];
+    const parciales = new Set();
     datos.lineas.forEach((linea, i) => {
       if (linea.resultado !== 'ACEPTADA') return;
       const detalle = detallesPorId.get(linea.ordenDetalleId);
-      const llegado = redondear(linea.rollos.reduce((s, m) => s + m, 0));
-      const { minimo, maximo, dentro } = evaluarTolerancia(Number(detalle.metraje), llegado);
-      if (!dentro) {
-        errores.push(
-          `Tela ${i + 1} (${refConColor(detalle.tela.referencia, detalle.tela.color)}): llegaron ${llegado} m y lo aceptable es entre ${minimo} y ${maximo} m. Debe devolverse.`,
-        );
+      const nombre = refConColor(detalle.tela.referencia, detalle.tela.color);
+      const { recibidos } = metrosRollos(linea.rollos);
+      const { minimo, maximo } = evaluarTolerancia(Number(detalle.metraje), recibidos);
+      if (recibidos > maximo) {
+        errores.push(`Tela ${i + 1} (${nombre}): quedan ${recibidos} m y lo máximo aceptable es ${maximo} m. Devuelve rollos o la tela.`);
+        return;
       }
+      const esParcial = linea.parcial || recibidos < minimo || linea.rollos.some((r) => r.devuelto);
+      if (!esParcial) return;
+      if (!linea.parcial) {
+        errores.push(`Tela ${i + 1} (${nombre}): quedan ${recibidos} m de ${Number(detalle.metraje)} m pedidos. Escoge "Se recibe parcialmente".`);
+      } else if ((linea.justificacionParcial ?? '').length < minimoJustificacion) {
+        errores.push(`Tela ${i + 1} (${nombre}): escribe por qué se recibe parcialmente (mínimo ${minimoJustificacion} caracteres).`);
+      } else parciales.add(linea.ordenDetalleId);
     });
     if (errores.length) return { ok: false, errores };
 
     // Estado final: todo cuadra (todas las telas aceptadas, ya validadas dentro de la tolerancia)
     // => RECIBIDA automáticamente. Si algo no cuadra, el verificador debe escoger el estado.
     // (Se decide antes de guardar nada, para no dejar una verificación a medias.)
-    const todoBien = datos.lineas.every((l) => l.resultado === 'ACEPTADA');
+    const hayRollosDevueltos = datos.lineas.some((l) => l.resultado === 'ACEPTADA' && l.rollos.some((r) => r.devuelto));
+    // Rollos devueltos y parcialidades de las telas aceptadas, para la justificación del estado.
+    const detalleParcial = () =>
+      datos.lineas
+        .filter((l) => l.resultado === 'ACEPTADA' && (l.rollos.some((r) => r.devuelto) || parciales.has(l.ordenDetalleId)))
+        .map((l) => {
+          const d = detallesPorId.get(l.ordenDetalleId);
+          const { recibidos } = metrosRollos(l.rollos);
+          const rollos = l.rollos.map((r, k) => (r.devuelto ? `${k + 1} (${r.metraje} m)` : null)).filter(Boolean);
+          return `${refConColor(d.tela.referencia, d.tela.color)}: se quedan ${recibidos} m${
+            rollos.length ? `, se devuelven los rollos ${rollos.join(', ')}` : ''
+          }: ${l.justificacionParcial}`;
+        })
+        .join('\n');
+    const todoBien = datos.lineas.every((l) => l.resultado === 'ACEPTADA') && !hayRollosDevueltos && parciales.size === 0;
     let estadoFinal = 'RECIBIDA';
     let justificacion = 'Verificación de llegada: todo cuadró';
     if (!todoBien) {
@@ -194,9 +223,9 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
       }
       estadoFinal = datos.estadoOrden;
       const hayAceptadas = datos.lineas.some((l) => l.resultado === 'ACEPTADA');
-      const hayDevueltas = datos.lineas.some((l) => l.resultado === 'DEVUELTA');
+      const hayDevueltas = datos.lineas.some((l) => l.resultado === 'DEVUELTA') || hayRollosDevueltos || parciales.size > 0;
       if (estadoFinal === 'RECIBIDA_PARCIAL' && !(hayAceptadas && hayDevueltas)) {
-        return { ok: false, errores: ['"Recibida parcialmente" necesita al menos una tela aceptada y una devuelta.'] };
+        return { ok: false, errores: ['"Recibida parcialmente" necesita al menos una tela aceptada y algo devuelto o incompleto.'] };
       }
       if (estadoFinal === 'DEVUELTA' || estadoFinal === 'RECIBIDA_PARCIAL') {
         // La justificación se arma con las razones de cada tela devuelta (no se escribe dos veces).
@@ -207,10 +236,11 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
             motivo: l.motivoDevolucion,
             razones: l.detalleDevolucion,
           }));
-        justificacion = armarJustificacionDevolucion(devueltas, datos.justificacionEstado);
+        justificacion = armarJustificacionDevolucion(devueltas, datos.justificacionEstado, detalleParcial());
       } else {
-        justificacion =
-          datos.justificacionEstado || 'Verificación de llegada: hay telas que no cuadran, pendiente por definir';
+        justificacion = [datos.justificacionEstado || 'Verificación de llegada: hay telas que no cuadran, pendiente por definir', detalleParcial()]
+          .filter(Boolean)
+          .join('\n');
       }
     }
 
@@ -233,7 +263,14 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
             motivoDevolucion: linea.resultado === 'DEVUELTA' ? linea.motivoDevolucion : null,
             detalleDevolucion: linea.resultado === 'DEVUELTA' ? linea.detalleDevolucion || null : null,
             fotoLlegadaUrl: fotos[linea.ordenDetalleId] ?? null,
-            rollos: { create: linea.rollos.map((metraje, i) => ({ numero: i + 1, metraje })) },
+            justificacionParcial: parciales.has(linea.ordenDetalleId) ? linea.justificacionParcial : null,
+            rollos: {
+              create: linea.rollos.map((r, i) => {
+                // Si la tela completa se devuelve, todos sus rollos quedan devueltos.
+                const devuelto = linea.resultado === 'DEVUELTA' || r.devuelto;
+                return { numero: i + 1, metraje: r.metraje, devuelto };
+              }),
+            },
           })),
         },
       },
@@ -279,7 +316,7 @@ export async function listarDevoluciones() {
         orderBy: { id: 'asc' },
         include: {
           tela: { select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true } },
-          recepcion: { include: { rollos: { select: { metraje: true } } } },
+          recepcion: { include: { rollos: { orderBy: { numero: 'asc' }, select: { numero: true, metraje: true, devuelto: true, motivoDevolucion: true } } } },
         },
       },
     },
@@ -288,8 +325,16 @@ export async function listarDevoluciones() {
   return ordenes.map((o) => {
     const cambio = o.cambiosEstado[0];
     // De un pedido recibido parcialmente solo se listan las telas devueltas.
+    // (y las aceptadas a las que se les devolvieron rollos o llegaron incompletas).
     const detalles =
-      o.estado === 'RECIBIDA_PARCIAL' ? o.detalles.filter((d) => d.recepcion?.resultado === 'DEVUELTA') : o.detalles;
+      o.estado === 'RECIBIDA_PARCIAL'
+        ? o.detalles.filter(
+            (d) =>
+              d.recepcion?.resultado === 'DEVUELTA' ||
+              d.recepcion?.rollos.some((r) => r.devuelto) ||
+              d.recepcion?.justificacionParcial,
+          )
+        : o.detalles;
     return {
       id: o.id,
       estado: o.estado,
@@ -312,6 +357,11 @@ export async function listarDevoluciones() {
           metrajePedido,
           metrajeLlegado,
           rollos: d.recepcion?.rollos.length ?? 0,
+          metrajeRecibido: d.recepcion ? metrosRollos(d.recepcion.rollos).recibidos : 0,
+          rollosDevueltos: (d.recepcion?.rollos ?? [])
+            .filter((r) => r.devuelto && d.recepcion.resultado === 'ACEPTADA')
+            .map((r) => ({ numero: r.numero, metraje: Number(r.metraje), motivo: r.motivoDevolucion })),
+          justificacionParcial: d.recepcion?.justificacionParcial ?? null,
           dentroTolerancia: evaluarTolerancia(metrajePedido, metrajeLlegado).dentro,
           resultado: d.recepcion?.resultado ?? null,
           motivoDevolucion: d.recepcion?.motivoDevolucion ?? null,
@@ -345,7 +395,11 @@ export async function obtenerEtiquetasOrden(ordenCompraId) {
           metraje: true,
           tela: { select: { referencia: true, nombre: true, color: true } },
           recepcion: {
-            select: { resultado: true, rollos: { orderBy: { numero: 'asc' }, select: { id: true, numero: true, metraje: true } } },
+            select: {
+              resultado: true,
+              _count: { select: { rollos: true } },
+              rollos: { where: { devuelto: false }, orderBy: { numero: 'asc' }, select: { id: true, numero: true, metraje: true } },
+            },
           },
         },
       },
@@ -367,6 +421,7 @@ export async function obtenerEtiquetasOrden(ordenCompraId) {
       color: d.tela.color,
       nombre: d.tela.nombre,
       metrajePedido: Number(d.metraje),
+      totalRollos: d.recepcion?._count.rollos ?? 0, // incluye los devueltos (la numeración es la de llegada)
       rollos: (d.recepcion?.rollos ?? []).map((r) => ({ id: r.id, numero: r.numero, metraje: Number(r.metraje) })),
     }));
 

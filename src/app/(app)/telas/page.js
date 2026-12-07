@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
-import { listarCategoriasTelas, pedidosDeTelas } from '@/modules/telas/service';
+import { listarCategoriasTelas, pedidosDeTelas, proveedoresPorTela } from '@/modules/telas/service';
 import { cambiarFotoTelaAction, crearTelaAction, cambiarActivaTelaAction } from '@/modules/telas/actions';
-import { formatoNumero, formatoFechaHora, ESTADOS_ORDEN, RESULTADOS_RECEPCION } from '@/lib/formato';
+import { formatoNumero, formatoFechaHora, ESTADOS_ORDEN, RESULTADOS_RECEPCION, resultadoTela, normalizarBusqueda } from '@/lib/formato';
 import { redondear } from '@/lib/reglas';
 import NuevaTelaForm from './NuevaTelaForm';
 import ListaTelas from './ListaTelas';
@@ -26,17 +26,31 @@ export default async function TelasPage({ searchParams }) {
   const puedeEditar = sesion.rol !== 'VERIFICADOR';
   const sp = await searchParams;
 
-  const categorias = await listarCategoriasTelas();
+  const [categorias, provPorTela] = await Promise.all([listarCategoriasTelas(), proveedoresPorTela()]);
   const elegida = categorias.find((c) => c.slug === texto(sp.tipo)) ?? null;
-  const colorElegido = elegida?.colores.find((c) => String(c.id) === texto(sp.tela)) ?? null;
-  const idsFiltro = elegida ? (colorElegido ? [colorElegido.id] : elegida.colores.map((c) => c.id)) : [];
-  const [pedidos, rollos] = elegida ? await Promise.all([pedidosDeTelas(idsFiltro), rollosRegistrados(idsFiltro)]) : [[], []];
+  const proveedor = texto(sp.prov);
+  const busqueda = texto(sp.q).trim();
+  // Colores que se muestran: solo los que coinciden con la búsqueda y el proveedor. Si la búsqueda
+  // es el nombre de la tela (ej. "satin") se muestran todos sus colores.
+  const q = normalizarBusqueda(busqueda);
+  const colores = (elegida?.colores ?? []).filter((c) => {
+    const provs = provPorTela[c.id] ?? [];
+    if (proveedor && !provs.includes(proveedor)) return false;
+    if (!q || normalizarBusqueda(elegida.nombre).includes(q)) return true;
+    return [c.referencia, c.color, ...provs].some((t) => normalizarBusqueda(t).includes(q));
+  });
+  const colorElegido = colores.find((c) => String(c.id) === texto(sp.tela)) ?? null;
+  const idsFiltro = colorElegido ? [colorElegido.id] : colores.map((c) => c.id);
+  const [pedidos, rollos] = idsFiltro.length
+    ? await Promise.all([pedidosDeTelas(idsFiltro, 100, proveedor), rollosRegistrados(idsFiltro)])
+    : [[], []];
   const metrosRollos = rollos.reduce((s, r) => s + (r.metraje ?? 0), 0);
   // Cada color de la tela tiene su propio QR.
   const qrs = elegida
-    ? Object.fromEntries(await Promise.all(elegida.colores.map(async (c) => [c.id, await qrColorSvg(c.id)])))
+    ? Object.fromEntries(await Promise.all(colores.map(async (c) => [c.id, await qrColorSvg(c.id)])))
     : {};
-  const enlace = (telaId) => `/telas?tipo=${elegida.slug}${telaId ? `&tela=${telaId}` : ''}`;
+  const extra = `${busqueda ? `&q=${encodeURIComponent(busqueda)}` : ''}${proveedor ? `&prov=${encodeURIComponent(proveedor)}` : ''}`;
+  const enlace = (telaId) => `/telas?tipo=${elegida.slug}${telaId ? `&tela=${telaId}` : ''}${extra}`;
 
   return (
     <>
@@ -61,9 +75,12 @@ export default async function TelasPage({ searchParams }) {
               nombre: c.nombre,
               colores: c.colores.length,
               busqueda: c.colores.flatMap((x) => [x.referencia, x.color ?? '']),
+              proveedores: [...new Set(c.colores.flatMap((x) => provPorTela[x.id] ?? []))],
               inactiva: c.colores.every((x) => !x.activa),
             }))}
             elegida={elegida?.slug ?? null}
+            proveedor={proveedor}
+            busquedaInicial={busqueda}
           />
 
           <div className="inventario-detalle">
@@ -77,6 +94,14 @@ export default async function TelasPage({ searchParams }) {
                   </div>
 
                   <h3>Colores</h3>
+                  {colores.length < elegida.colores.length && (
+                    <p className="nota" style={{ marginTop: 0 }}>
+                      Mostrando {colores.length} de {elegida.colores.length} colores
+                      {busqueda ? ` que coinciden con "${busqueda}"` : ''}
+                      {proveedor ? ` comprados a ${proveedor}` : ''}.{' '}
+                      <Link href={`/telas?tipo=${elegida.slug}`} scroll={false}>Ver todos</Link>
+                    </p>
+                  )}
                   <div className="tabla-contenedor">
                     <table className="tabla-apilable">
                       <thead>
@@ -88,7 +113,7 @@ export default async function TelasPage({ searchParams }) {
                         </tr>
                       </thead>
                       <tbody>
-                        {elegida.colores.map((c) => (
+                        {colores.map((c) => (
                           <tr key={c.id} className={c.activa ? '' : 'tela-inactiva'}>
                             <td data-label="QR">
                               <div
@@ -132,11 +157,11 @@ export default async function TelasPage({ searchParams }) {
                   </div>
                 </div>
 
-                {elegida.colores.length > 1 && (
+                {colores.length > 1 && (
                   <div className="chips-color">
                     <span className="nota">Ver rollos y pedidos de:</span>
                     <Link href={enlace(null)} scroll={false} className={`chip ${colorElegido ? '' : 'activo'}`}>Todos los colores</Link>
-                    {elegida.colores.map((c) => (
+                    {colores.map((c) => (
                       <Link key={c.id} href={enlace(c.id)} scroll={false} className={`chip ${colorElegido?.id === c.id ? 'activo' : ''}`}>
                         {c.etiqueta}
                       </Link>
@@ -201,7 +226,10 @@ export default async function TelasPage({ searchParams }) {
                   )}
                 </div>
 
-                <h2>Pedidos de {elegida.nombre}{colorElegido ? ` · ${colorElegido.etiqueta}` : ''}</h2>
+                <h2>
+                  Pedidos de {elegida.nombre}{colorElegido ? ` · ${colorElegido.etiqueta}` : ''}
+                  {proveedor ? ` · proveedor ${proveedor}` : ''}
+                </h2>
                 <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
                   {pedidos.length === 0 ? (
                     <p className="vacio">Esta tela aún no tiene pedidos.</p>
@@ -231,7 +259,7 @@ export default async function TelasPage({ searchParams }) {
                                   <strong>{t.referencia}</strong> · {formatoNumero(t.metraje)} m pedidos
                                   {t.rollos !== null && (
                                     <span className="nota">
-                                      {' '}· {RESULTADOS_RECEPCION[t.resultado] ?? t.resultado}: {rollosTxt(t.rollos)}
+                                      {' '}· {RESULTADOS_RECEPCION[resultadoTela(t.resultado, t.parcial)] ?? t.resultado}: {rollosTxt(t.rollos)}
                                     </span>
                                   )}
                                 </div>

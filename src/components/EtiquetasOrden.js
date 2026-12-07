@@ -32,8 +32,12 @@ export default async function EtiquetasOrden({ id, volver, copias = 1 }) {
           t,
           svg: r.svg,
           lineas: [
-            `ID ${idRollo(r.id)} · rollo ${r.numero} de ${t.rollos.length}`,
+            `ID ${idRollo(r.id)} · rollo ${r.numero} de ${t.totalRollos ?? t.rollos.length}`,
             `${formatoNumero(r.metraje)} m`,
+            // Si se devolvieron rollos de esta tela, la etiqueta lo dice (esos rollos no tienen QR).
+            ...((t.totalRollos ?? 0) > t.rollos.length
+              ? [`Recibida parcialmente: ${t.rollos.length} de ${t.totalRollos} rollos (${t.totalRollos - t.rollos.length} devuelto${t.totalRollos - t.rollos.length === 1 ? '' : 's'})`]
+              : []),
             `OC ${datos.numero} · ${datos.proveedor}`,
             `Llegó: ${datos.fechaLlegada}`,
           ],

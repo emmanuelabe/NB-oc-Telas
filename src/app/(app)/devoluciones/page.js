@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requerirSesion } from '@/lib/auth';
 import { listarDevoluciones } from '@/modules/recepcion/service';
-import { formatoNumero, formatoFechaHora, MOTIVOS_DEVOLUCION, RESULTADOS_RECEPCION, ESTADOS_ORDEN } from '@/lib/formato';
+import { formatoNumero, formatoFechaHora, MOTIVOS_DEVOLUCION, RESULTADOS_RECEPCION, resultadoTela, ESTADOS_ORDEN } from '@/lib/formato';
 import { redondear, TOLERANCIA } from '@/lib/reglas';
 import Justificacion from '@/components/Justificacion';
 
@@ -90,12 +90,20 @@ export default async function DevolucionesPage() {
                       </td>
                       <td>
                         {t.resultado ? (
-                          <span className={`etiqueta ${t.resultado}`}>{RESULTADOS_RECEPCION[t.resultado]}</span>
+                          <span className={`etiqueta ${resultadoTela(t.resultado, t.parcial)}`}>{RESULTADOS_RECEPCION[resultadoTela(t.resultado, t.parcial)]}</span>
                         ) : (
                           <span className="nota">Sin verificar</span>
                         )}
                         {t.motivoDevolucion && <div className="nota">{MOTIVOS_DEVOLUCION[t.motivoDevolucion]}</div>}
                         {t.detalleDevolucion && <div className="nota">{t.detalleDevolucion}</div>}
+                        {t.rollosDevueltos.map((r) => (
+                          <div key={r.numero} className="nota texto-error">
+                            Rollo {r.numero} ({formatoNumero(r.metraje)} m) devuelto{r.motivo ? `: ${r.motivo}` : ''}
+                          </div>
+                        ))}
+                        {t.justificacionParcial && (
+                          <div className="nota"><strong>Parcial</strong> (se quedan {formatoNumero(t.metrajeRecibido)} m): {t.justificacionParcial}</div>
+                        )}
                       </td>
                     </tr>
                   );

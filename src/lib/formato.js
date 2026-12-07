@@ -38,7 +38,18 @@ export const ROLES = {
 export const RESULTADOS_RECEPCION = {
   ACEPTADA: 'Aceptada',
   DEVUELTA: 'Devuelta',
+  PARCIAL: 'Recibida parcialmente', // aceptada, pero con rollos devueltos o menos metros de lo pedido
 };
+
+/** Texto para comparar en búsquedas: sin tildes y en minúscula ("Algodón" -> "algodon"). */
+export const normalizarBusqueda = (t) =>
+  String(t ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+/** Resultado que se muestra de una tela: "PARCIAL" si se aceptó pero no completa. */
+export const resultadoTela = (resultado, parcial) => (resultado === 'ACEPTADA' && parcial ? 'PARCIAL' : resultado);
 
 export const MOTIVOS_DEVOLUCION = {
   FUERA_TOLERANCIA: 'Metraje fuera de tolerancia',

@@ -154,6 +154,7 @@ model RecepcionDetalle {
   motivoDevolucion  MotivoDevolucion? @map("motivo_devolucion") // obligatorio si se devuelve
   detalleDevolucion String?           @map("detalle_devolucion") // razones de la devolución
   fotoLlegadaUrl    String?           @map("foto_llegada_url") // foto de cómo llegó la tela (opcional)
+  justificacionParcial String?        @map("justificacion_parcial") // por qué se acepta con menos metros de lo pedido
   recepcion      Recepcion          @relation(fields: [recepcionId], references: [id], onDelete: Cascade)
   ordenDetalle   OrdenCompraDetalle @relation(fields: [ordenDetalleId], references: [id], onDelete: Cascade)
   rollos         RecepcionRollo[]
@@ -169,6 +170,8 @@ model RecepcionRollo {
   recepcionDetalleId Int              @map("recepcion_detalle_id")
   numero             Int
   metraje            Decimal          @db.Decimal(12, 2)
+  devuelto           Boolean          @default(false) // el rollo se devuelve: no entra a inventario ni lleva QR
+  motivoDevolucion   String?          @map("motivo_devolucion") @db.VarChar(300) // justificación (obligatoria si se devuelve)
   detalle            RecepcionDetalle @relation(fields: [recepcionDetalleId], references: [id], onDelete: Cascade)
   registro           EscaneoRollo?    // escaneo con el que el rollo quedó registrado (uno solo)
 

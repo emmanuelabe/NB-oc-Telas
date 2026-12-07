@@ -2,7 +2,7 @@
 import { prisma } from '@/lib/prisma';
 import { guardarImagen, eliminarImagen } from '@/lib/uploads';
 import { aFechaDB, deFechaDB, ESTADOS_ORDEN, ESTADOS_FINALES, TRANSICIONES_MANUALES, refConColor, fechaHoy } from '@/lib/formato';
-import { calcularSubtotal, calcularPago, redondear, formatearNumeroOC } from '@/lib/reglas';
+import { calcularSubtotal, calcularPago, redondear, formatearNumeroOC, subtotalRecibido, metrosRollos } from '@/lib/reglas';
 
 export const POR_PAGINA = 20;
 
@@ -31,7 +31,15 @@ const incluirDetalle = {
     orderBy: { id: 'asc' },
     include: {
       tela: { select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true } },
-      recepcion: { select: { resultado: true, motivoDevolucion: true, detalleDevolucion: true } },
+      recepcion: {
+        select: {
+          resultado: true,
+          motivoDevolucion: true,
+          detalleDevolucion: true,
+          justificacionParcial: true,
+          rollos: { select: { metraje: true, devuelto: true } },
+        },
+      },
     },
   },
 };
@@ -40,6 +48,9 @@ const incluirDetalle = {
 function aOrdenPlana(orden) {
   const lineas = orden.detalles.map((d) => ({
     subtotal: calcularSubtotal(d.metraje, d.precioUnitario),
+    subtotalRecibido: d.recepcion
+      ? subtotalRecibido(d.metraje, d.precioUnitario, d.recepcion.rollos, Boolean(d.recepcion.justificacionParcial))
+      : null,
     resultado: d.recepcion?.resultado ?? null,
   }));
   const pago = calcularPago(orden.estado, lineas);
@@ -70,6 +81,9 @@ function aOrdenPlana(orden) {
       resultado: lineas[i].resultado,
       motivoDevolucion: d.recepcion?.motivoDevolucion ?? null,
       detalleDevolucion: d.recepcion?.detalleDevolucion ?? null,
+      justificacionParcial: d.recepcion?.justificacionParcial ?? null,
+      ...(d.recepcion ? metrosRollos(d.recepcion.rollos) : {}),
+      subtotalRecibido: lineas[i].subtotalRecibido,
       recibida: pago.porLinea[i],
     })),
   };
@@ -336,7 +350,7 @@ export async function listarPedidosDeEstado(estado, { pagina = 1 } = {}) {
           metraje: true,
           precioUnitario: true,
           tela: { select: { referencia: true, color: true, fotoUrl: true } },
-          recepcion: { select: { resultado: true } },
+          recepcion: { select: { resultado: true, justificacionParcial: true, rollos: { select: { metraje: true, devuelto: true } } } },
         },
       },
     },
@@ -344,7 +358,13 @@ export async function listarPedidosDeEstado(estado, { pagina = 1 } = {}) {
   return ordenes.map((o) => ({
     valorAPagar: calcularPago(
       o.estado,
-      o.detalles.map((d) => ({ subtotal: calcularSubtotal(d.metraje, d.precioUnitario), resultado: d.recepcion?.resultado ?? null })),
+      o.detalles.map((d) => ({
+        subtotal: calcularSubtotal(d.metraje, d.precioUnitario),
+        subtotalRecibido: d.recepcion
+          ? subtotalRecibido(d.metraje, d.precioUnitario, d.recepcion.rollos, Boolean(d.recepcion.justificacionParcial))
+          : null,
+        resultado: d.recepcion?.resultado ?? null,
+      })),
     ).valorAPagar,
     id: o.id,
     numero: o.numero,

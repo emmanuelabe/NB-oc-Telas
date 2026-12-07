@@ -64,7 +64,9 @@ export async function infoTelaPedido(ordenDetalleId) {
         select: {
           resultado: true,
           motivoDevolucion: true,
-          rollos: { orderBy: { numero: 'asc' }, select: { numero: true, metraje: true } },
+          justificacionParcial: true,
+          _count: { select: { rollos: { where: { devuelto: true } } } },
+          rollos: { where: { devuelto: false }, orderBy: { numero: 'asc' }, select: { numero: true, metraje: true } },
         },
       },
       orden: {
@@ -105,6 +107,9 @@ export async function infoTelaPedido(ordenDetalleId) {
           resultado: d.recepcion?.resultado ?? null,
           motivo: d.recepcion?.motivoDevolucion ?? null,
           seQueda: porLinea[0],
+          parcial:
+            d.recepcion?.resultado === 'ACEPTADA' &&
+            (d.recepcion._count.rollos > 0 || Boolean(d.recepcion.justificacionParcial)),
           rollos: rollos.length,
           metros: redondear(rollos.reduce((s, m) => s + m, 0)),
         }
@@ -138,7 +143,15 @@ async function infoRollo(rolloId) {
       id: true,
       numero: true,
       metraje: true,
-      detalle: { select: { ordenDetalleId: true, ordenDetalle: { select: { telaId: true } }, _count: { select: { rollos: true } } } },
+      devuelto: true,
+      detalle: {
+        select: {
+          ordenDetalleId: true,
+          ordenDetalle: { select: { telaId: true } },
+          _count: { select: { rollos: true } },
+          rollos: { where: { devuelto: true }, select: { id: true } },
+        },
+      },
       registro: { select: { escaneadoEn: true, usuario: { select: { nombre: true } } } },
     },
   });
@@ -151,7 +164,9 @@ async function infoRollo(rolloId) {
       codigo: idRollo(rollo.id),
       numero: rollo.numero,
       total: rollo.detalle._count.rollos,
+      devueltos: rollo.detalle.rollos.length,
       metraje: Number(rollo.metraje),
+      devuelto: rollo.devuelto,
       registradoEn: rollo.registro?.escaneadoEn.toISOString() ?? null,
       registradoPor: rollo.registro?.usuario.nombre ?? null,
     },
@@ -215,6 +230,7 @@ export async function registrarEscaneo(usuarioId, codigo) {
   if (leido.rolloId) {
     const info = await infoRollo(leido.rolloId);
     if (!info) return { ok: false, error: `El código "${texto}" no corresponde a ningún rollo` };
+    if (info.rollo.devuelto) return { ok: false, error: `El rollo ${info.rollo.codigo} se devolvió al proveedor: no entra al inventario` };
     if (info.rollo.registradoEn) return { ok: true, registrado: false, info };
     try {
       await prisma.escaneoRollo.create({

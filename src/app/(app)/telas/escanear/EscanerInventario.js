@@ -8,6 +8,7 @@ import {
   formatoMoneda,
   ESTADOS_ORDEN,
   RESULTADOS_RECEPCION,
+  resultadoTela,
   MOTIVOS_DEVOLUCION,
 } from '@/lib/formato';
 
@@ -130,6 +131,12 @@ function FichaEscaneo({ info, puedeVerPedidos }) {
               {rollo.numero ? `${rollo.numero} de ${rollo.total}` : 'QR solicitado sin OC'}
               {rollo.metraje !== null && ` · ${formatoNumero(rollo.metraje)} m`}
             </strong>
+            {rollo.devueltos > 0 && (
+              <div className="nota">
+                Recibida parcialmente: {rollo.total - rollo.devueltos} de {rollo.total} rollos ({rollo.devueltos} devuelto
+                {rollo.devueltos === 1 ? '' : 's'})
+              </div>
+            )}
           </div>
           <div className="nota" style={{ textAlign: 'right' }}>
             {rollo.registradoEn ? (
@@ -189,7 +196,9 @@ function FichaEscaneo({ info, puedeVerPedidos }) {
                 <dt>Resultado</dt>
                 <dd>
                   {llegada.resultado ? (
-                    <span className={`etiqueta ${llegada.resultado}`}>{RESULTADOS_RECEPCION[llegada.resultado]}</span>
+                    <span className={`etiqueta ${resultadoTela(llegada.resultado, llegada.parcial)}`}>
+                      {RESULTADOS_RECEPCION[resultadoTela(llegada.resultado, llegada.parcial)]}
+                    </span>
                   ) : (
                     '—'
                   )}

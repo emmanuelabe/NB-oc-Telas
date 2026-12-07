@@ -215,7 +215,7 @@ tfoot td { font-weight: bold; }
 .etiqueta.PENDIENTE { background: #fff5e0; color: var(--aviso); }
 .etiqueta.POR_VERIFICAR { background: #f0eaff; color: #5b3aa8; }
 .etiqueta.RECIBIDA, .etiqueta.ACEPTADA, .etiqueta.activo { background: #e8f5ec; color: var(--ok); }
-.etiqueta.RECIBIDA_PARCIAL { background: #e5f4f1; color: #0f6b5c; }
+.etiqueta.RECIBIDA_PARCIAL, .etiqueta.PARCIAL { background: #e5f4f1; color: #0f6b5c; }
 .etiqueta.DEVUELTA, .etiqueta.atrasada { background: #fdecea; color: var(--error); }
 .etiqueta.ANULADA, .etiqueta.inactivo { background: #eee; color: #666; }
 .etiqueta.hoy { background: var(--primario-claro); color: var(--primario); }
@@ -268,6 +268,13 @@ tfoot td { font-weight: bold; }
 
 .rollos { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-bottom: .75rem; }
 .rollo label { font-weight: normal; color: var(--gris); }
+.rollos { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.rollo label.rollo-devolver { display: flex; align-items: center; gap: .35rem; margin-top: .3rem; font-size: .85rem; cursor: pointer; }
+.rollo label.rollo-devolver input { width: auto; margin: 0; }
+.rollo-devuelto { background: #fdecea; border: 1px solid #f5c2c0; border-radius: 8px; padding: .4rem; }
+.rollo-devuelto > label:first-child { color: var(--error); font-weight: 600; }
+.rollo-devuelto input[type='number'] { text-decoration: line-through; }
+.rollo-motivo { margin-top: .3rem; font-size: .85rem; }
 
 .comparacion { font-weight: 600; padding: .15rem .6rem; border-radius: 999px; font-size: .85rem; }
 .comparacion.completo { background: #e8f5ec; color: var(--ok); }
@@ -281,6 +288,7 @@ tfoot td { font-weight: bold; }
 }
 .opcion input { width: auto; }
 .opcion.activa.ACEPTADA { border-color: var(--ok); background: #e8f5ec; color: var(--ok); }
+.opcion.activa.PARCIAL { border-color: #0f6b5c; background: #e5f4f1; color: #0f6b5c; }
 .opcion.activa.DEVUELTA { border-color: var(--error); background: #fdecea; color: var(--error); }
 .opcion.deshabilitada { opacity: .45; cursor: not-allowed; }
 

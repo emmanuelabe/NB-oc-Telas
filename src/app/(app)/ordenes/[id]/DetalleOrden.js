@@ -4,7 +4,7 @@ import { obtenerOrden, listarCambiosEstado } from '@/modules/ordenes-compra/serv
 import { cambiarEstadoAction } from '@/modules/ordenes-compra/actions';
 import { MIN_JUSTIFICACION } from '@/modules/ordenes-compra/validation';
 import { obtenerRecepcion } from '@/modules/recepcion/service';
-import { formatoMoneda, formatoNumero, ESTADOS_ORDEN, RESULTADOS_RECEPCION, MOTIVOS_DEVOLUCION, formatoFechaHora, ESTADOS_FINALES } from '@/lib/formato';
+import { formatoMoneda, formatoNumero, ESTADOS_ORDEN, RESULTADOS_RECEPCION, resultadoTela, MOTIVOS_DEVOLUCION, formatoFechaHora, ESTADOS_FINALES } from '@/lib/formato';
 import { TOLERANCIA } from '@/lib/reglas';
 import { qrPedidoSvg } from '@/lib/qr';
 import EstadoForm from './EstadoForm';
@@ -198,13 +198,21 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
                   </td>
                   <td data-label="Pedido (m)" className="num">{formatoNumero(d.metraje)}</td>
                   <td data-label="Precio / m" className="num">{formatoMoneda(d.precioUnitario)}</td>
-                  <td data-label="Subtotal" className={`num ${noSePaga ? 'tachado' : ''}`}>{formatoMoneda(d.subtotal)}</td>
+                  <td data-label="Subtotal" className={`num ${noSePaga || (d.recibida && d.subtotalRecibido !== null) ? 'tachado' : ''}`}>
+                    {formatoMoneda(d.subtotal)}
+                    {d.recibida && d.subtotalRecibido !== null && d.subtotalRecibido !== undefined && (
+                      <div className="nota" style={{ textDecoration: 'none' }}>Se paga: {formatoMoneda(d.subtotalRecibido)}</div>
+                    )}
+                  </td>
                   {recepcion && (
                     <>
                       <td data-label="Llegó (m)" className="num">
                         {llegada ? (
                           <>
                             {formatoNumero(llegada.metrajeLlegado)}
+                            {llegada.resultado === 'ACEPTADA' && llegada.metrajeRecibido !== llegada.metrajeLlegado && (
+                              <div className="nota">Se quedan {formatoNumero(llegada.metrajeRecibido)}</div>
+                            )}
                             <div className={`nota ${llegada.dentroTolerancia ? 'texto-ok' : 'texto-error'}`}>
                               {llegada.diferencia > 0 ? '+' : ''}
                               {formatoNumero(llegada.diferencia)} ({llegada.dentroTolerancia ? 'dentro' : 'fuera'} de ±{TOLERANCIA * 100}%)
@@ -215,14 +223,43 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
                         )}
                       </td>
                       <td data-label="Rollos (m)" style={{ fontSize: '.85rem' }}>
-                        {llegada?.rollos.length ? `${llegada.rollos.length}: ${llegada.rollos.map((m) => formatoNumero(m)).join(' · ')}` : '—'}
+                        {llegada?.rollosDetalle.length ? (
+                          <>
+                            {llegada.rollosDetalle.length}:{' '}
+                            {llegada.rollosDetalle.map((r, k) => (
+                              <span key={r.numero}>
+                                {k > 0 && ' · '}
+                                {r.devuelto && llegada.resultado === 'ACEPTADA' ? (
+                                  <span className="texto-error" title={r.motivo ?? ''}><s>{formatoNumero(r.metraje)}</s> ↩</span>
+                                ) : (
+                                  formatoNumero(r.metraje)
+                                )}
+                              </span>
+                            ))}
+                            {llegada.resultado === 'ACEPTADA' &&
+                              llegada.rollosDetalle
+                                .filter((r) => r.devuelto)
+                                .map((r) => (
+                                  <div key={`m${r.numero}`} className="nota texto-error">
+                                    Rollo {r.numero} devuelto{r.motivo ? `: ${r.motivo}` : ''}
+                                  </div>
+                                ))}
+                          </>
+                        ) : (
+                          '—'
+                        )}
                       </td>
                       <td data-label="Resultado">
                         {llegada ? (
                           <>
-                            <span className={`etiqueta ${llegada.resultado}`}>{RESULTADOS_RECEPCION[llegada.resultado]}</span>
+                            <span className={`etiqueta ${resultadoTela(llegada.resultado, llegada.parcial)}`}>
+                              {RESULTADOS_RECEPCION[resultadoTela(llegada.resultado, llegada.parcial)]}
+                            </span>
                             {llegada.motivoDevolucion && <div className="nota">{MOTIVOS_DEVOLUCION[llegada.motivoDevolucion]}</div>}
                             {llegada.detalleDevolucion && <div className="nota">{llegada.detalleDevolucion}</div>}
+                            {llegada.justificacionParcial && (
+                              <div className="nota"><strong>Por qué parcial:</strong> {llegada.justificacionParcial}</div>
+                            )}
                             {llegada.fotoLlegadaUrl && (
                               <a href={llegada.fotoLlegadaUrl} target="_blank" rel="noreferrer" className="nota" style={{ display: 'block' }}>
                                 <img src={llegada.fotoLlegadaUrl} alt={`Llegada de ${d.referencia}`} className="miniatura" />
@@ -247,7 +284,7 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
             </tr>
             {pagoDefinido && orden.valorAPagar !== orden.valorTotal && (
               <tr>
-                <td colSpan={4}>No se paga (telas no recibidas)</td>
+                <td colSpan={4}>No se paga (telas o rollos no recibidos)</td>
                 <td className="num">− {formatoMoneda(orden.valorTotal - orden.valorAPagar)}</td>
                 {recepcion && <td colSpan={3} />}
               </tr>
@@ -255,7 +292,7 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
             {pagoDefinido && orden.valorAPagar !== orden.valorTotal && (
               <tr className="fila-total">
                 <td colSpan={4}>
-                  <strong>Valor a pagar</strong> <span className="nota">(sin las telas no recibidas)</span>
+                  <strong>Valor a pagar</strong> <span className="nota">(solo lo recibido)</span>
                 </td>
                 <td className="num" style={{ color: 'var(--primario)' }}>{formatoMoneda(orden.valorAPagar)}</td>
                 {recepcion && <td colSpan={3} />}

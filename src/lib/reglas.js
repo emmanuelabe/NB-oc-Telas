@@ -36,8 +36,30 @@ export function calcularPago(estado, lineas) {
   };
   const porLinea = lineas.map(recibida);
   const definido = porLinea.every((r) => r !== null);
-  const valorAPagar = definido ? redondear(lineas.reduce((s, l, i) => s + (porLinea[i] ? l.subtotal : 0), 0)) : null;
+  // Si una tela se recibió incompleta (rollos devueltos o parcialidad), se paga solo lo recibido.
+  const valor = (l) => (l.subtotalRecibido ?? l.subtotal);
+  const valorAPagar = definido ? redondear(lineas.reduce((s, l, i) => s + (porLinea[i] ? valor(l) : 0), 0)) : null;
   return { porLinea, valorAPagar };
+}
+
+/**
+ * Metros de una tela verificada: llegados (todos los rollos), devueltos (rollos devueltos) y
+ * recibidos (los que se quedan). rollos = [{ metraje, devuelto }]
+ */
+export function metrosRollos(rollos = []) {
+  const llegados = redondear(rollos.reduce((s, r) => s + Number(r.metraje), 0));
+  const devueltos = redondear(rollos.filter((r) => r.devuelto).reduce((s, r) => s + Number(r.metraje), 0));
+  return { llegados, devueltos, recibidos: redondear(llegados - devueltos), rollosDevueltos: rollos.filter((r) => r.devuelto).length };
+}
+
+/**
+ * Valor a pagar de una tela aceptada que llegó incompleta (rollos devueltos o recibida con menos
+ * metros): metros recibidos (máximo lo pedido) × precio. Si llegó completa devuelve null (se paga el subtotal).
+ */
+export function subtotalRecibido(metrajePedido, precio, rollos = [], parcial = false) {
+  const { recibidos, rollosDevueltos } = metrosRollos(rollos);
+  if (!parcial && rollosDevueltos === 0) return null;
+  return calcularSubtotal(Math.min(recibidos, Number(metrajePedido)), precio);
 }
 
 /** Prefijo sugerido para el N° de OC a partir del nombre del proveedor: "Fatelares" -> "FAT". */
@@ -63,13 +85,15 @@ export const PREFIJO_RE = /^[A-Z0-9]{2,6}$/;
  * @param devueltas [{ referencia, motivo, razones }]
  * @param comentario texto adicional opcional
  */
-export function armarJustificacionDevolucion(devueltas, comentario = '') {
+export function armarJustificacionDevolucion(devueltas, comentario = '', parcial = '') {
   const partes = devueltas.map((t) => {
     const motivo = MOTIVOS_DEVOLUCION[t.motivo] ?? 'Sin motivo';
     const razones = String(t.razones ?? '').trim();
     return `${t.referencia} (${motivo})${razones ? `: ${razones}` : ''}`;
   });
   let texto = partes.length ? `Telas devueltas: ${partes.join('; ')}.` : '';
+  const incompletas = String(parcial ?? '').trim();
+  if (incompletas) texto += `${texto ? '\n' : ''}Rollos devueltos / parcialidad:\n${incompletas}`;
   const extra = String(comentario ?? '').trim();
   if (extra) texto += `${texto ? '\n' : ''}Comentario: ${extra}`;
   return texto;
