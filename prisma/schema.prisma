@@ -50,6 +50,7 @@ model Usuario {
   activo       Boolean @default(true)
   recepciones  Recepcion[]
   cambiosEstado CambioEstadoOrden[]
+  escaneos     EscaneoRollo[]
 
   @@map("usuarios")
 }
@@ -69,12 +70,18 @@ model Proveedor {
 
 model Tela {
   id         Int                  @id @default(autoincrement())
-  referencia String               @unique
+  // Referencia de la tela (= su nombre en mayúscula, ej. JACQUARD). Una tela se identifica por
+  // referencia + color: la combinación es única (índice "telas_referencia_color_key", creado en
+  // la migración 20261204220000_color_tela con COALESCE para que dos "sin color" no se repitan).
+  referencia String
   nombre     String
+  color      String?              @db.VarChar(60) // ej.: Azul (opcional)
   fotoUrl    String?              @map("foto_url")
   activa     Boolean              @default(true) // deshabilitada = no se puede usar en nuevas órdenes
   detalles   OrdenCompraDetalle[]
+  escaneos   EscaneoRollo[]
 
+  @@index([referencia])
   @@map("telas")
 }
 
@@ -84,7 +91,7 @@ model OrdenCompra {
   consecutivo   Int                  // consecutivo propio del proveedor
   proveedorId   Int                  @map("proveedor_id")
   fecha           DateTime             @db.Date // fecha en que se hace la orden
-  fechaProgramada DateTime?            @map("fecha_programada") @db.Date // para cuándo está programada
+  fechaProgramada DateTime?            @map("fecha_programada") @db.Date // fecha de entrada (para cuándo se espera)
   estado        EstadoOrden          @default(PENDIENTE)
   observaciones String?
   valorTotal    Decimal              @map("valor_total") @db.Decimal(14, 2) // digitado a mano
@@ -106,9 +113,12 @@ model OrdenCompraDetalle {
   telaId         Int         @map("tela_id")
   metraje        Decimal     @db.Decimal(12, 2) // metros
   precioUnitario Decimal     @map("precio_unitario") @db.Decimal(14, 2) // precio por metro (solo informativo)
+  composicion    String?     @db.VarChar(200) // ej.: 95% algodón 5% elastano (opcional)
+  ancho          Decimal?    @db.Decimal(6, 2) // ancho de la tela en metros, ej.: 1.50 (opcional)
   orden          OrdenCompra @relation(fields: [ordenCompraId], references: [id], onDelete: Cascade)
   tela           Tela        @relation(fields: [telaId], references: [id])
   recepcion      RecepcionDetalle?
+  escaneos       EscaneoRollo[]
 
   @@index([ordenCompraId])
   @@index([telaId])
@@ -178,4 +188,24 @@ model CambioEstadoOrden {
 
   @@index([ordenCompraId])
   @@map("cambios_estado_orden")
+}
+
+// Cada vez que se escanea el QR de un rollo (Telas e inventario → Escanear rollos): el rollo
+// entra al inventario de esa tela. Puede ir unido a la tela de un pedido (ordenDetalleId) o no.
+// (Prueba: por ahora no se toma en cuenta el metraje.)
+model EscaneoRollo {
+  id             Int                 @id @default(autoincrement())
+  telaId         Int                 @map("tela_id")
+  ordenDetalleId Int?                @map("orden_detalle_id")
+  usuarioId      Int                 @map("usuario_id")
+  codigo         String              // lo que leyó el escáner
+  escaneadoEn    DateTime            @default(now()) @map("escaneado_en")
+  tela           Tela                @relation(fields: [telaId], references: [id])
+  ordenDetalle   OrdenCompraDetalle? @relation(fields: [ordenDetalleId], references: [id], onDelete: Cascade)
+  usuario        Usuario             @relation(fields: [usuarioId], references: [id])
+
+  @@index([telaId])
+  @@index([ordenDetalleId])
+  @@index([usuarioId])
+  @@map("escaneos_rollo")
 }

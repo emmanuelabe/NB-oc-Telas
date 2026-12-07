@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { numeroRequerido } from '@/lib/validacion';
+import { numeroRequerido, textoOpcional } from '@/lib/validacion';
+import { normalizarColor } from '@/lib/reglas';
 import { esFechaValida, ESTADOS_DESTINO_MANUAL } from '@/lib/formato';
 
 export const MIN_JUSTIFICACION = 10;
@@ -17,11 +18,26 @@ const lineaSchema = z.object({
     .max(60, 'La referencia es muy larga')
     .transform((s) => s.toUpperCase()),
   nombre: z.string().trim().max(150, 'El nombre es muy largo').optional().default(''),
+  // Color (opcional): la tela se identifica por referencia + color.
+  color: z.preprocess((v) => normalizarColor(v), z.string().max(60, 'El color es muy largo').nullable()),
   metraje: numeroRequerido('Escribe el metraje').pipe(
     z.number().positive('El metraje debe ser mayor que 0').max(10_000_000),
   ),
   precioUnitario: numeroRequerido('Escribe el precio').pipe(
     z.number().nonnegative('El precio no puede ser negativo').max(1_000_000_000),
+  ),
+  // Opcionales: composición (ej. 95% algodón 5% elastano) y ancho en metros (ej. 1,50).
+  composicion: textoOpcional(z.string().max(200, 'La composición es muy larga')),
+  ancho: z.preprocess(
+    (v) => {
+      if (v === undefined || v === null || String(v).trim() === '') return null;
+      return Number(String(v).trim().replace(',', '.'));
+    },
+    z
+      .number({ invalid_type_error: 'El ancho debe ser un número en metros, ej.: 1,50' })
+      .positive('El ancho debe ser mayor que 0')
+      .max(10, 'El ancho va en metros (ej.: 1,50)')
+      .nullable(),
   ),
 });
 
@@ -31,10 +47,10 @@ export const ordenSchema = z
       z.number().int().positive('Selecciona un proveedor'),
     ),
     fecha: z.string().refine(esFechaValida, 'La fecha de la orden no es válida'),
-    // Opcional: vacío = sin fecha programada.
+    // Fecha de entrada (opcional): vacío = sin fecha.
     fechaProgramada: z.preprocess(
       (v) => (typeof v === 'string' && v.trim() ? v.trim() : null),
-      z.string().refine(esFechaValida, 'La fecha programada no es válida').nullable(),
+      z.string().refine(esFechaValida, 'La fecha de entrada no es válida').nullable(),
     ),
     observaciones: z.string().trim().max(1000).optional().default(''),
     lineas: z.array(lineaSchema).min(1, 'Agrega al menos una tela'),
@@ -44,19 +60,20 @@ export const ordenSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['fechaProgramada'],
-        message: 'La fecha programada no puede ser anterior a la fecha de la orden',
+        message: 'La fecha de entrada no puede ser anterior a la fecha de la orden',
       });
     }
     const vistas = new Set();
     datos.lineas.forEach((linea, i) => {
-      if (vistas.has(linea.referencia)) {
+      const clave = `${linea.referencia}|${linea.color ?? ''}`;
+      if (vistas.has(clave)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['lineas', i, 'referencia'],
-          message: `La referencia ${linea.referencia} está repetida en la orden`,
+          message: `La tela ${linea.referencia}${linea.color ? ` ${linea.color}` : ''} está repetida en la orden`,
         });
       }
-      vistas.add(linea.referencia);
+      vistas.add(clave);
     });
   });
 

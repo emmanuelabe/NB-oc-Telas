@@ -84,3 +84,6 @@ export const ESTADOS_DESTINO_MANUAL = ['RECIBIDA', 'RECIBIDA_PARCIAL', 'DEVUELTA
  * Si algo no cuadra, el verificador debe escoger uno de estos.
  */
 export const ESTADOS_RECEPCION_CON_PROBLEMA = ['RECIBIDA_PARCIAL', 'POR_VERIFICAR', 'DEVUELTA'];
+
+/** Cómo se muestra una tela: su referencia y, si tiene, su color. Ej.: "JACQUARD · Azul". */
+export const refConColor = (referencia, color) => (color ? `${referencia} · ${color}` : referencia);

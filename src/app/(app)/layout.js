@@ -3,6 +3,7 @@ import { requerirSesion } from '@/lib/auth';
 import { logoutAction } from '@/modules/usuarios/actions';
 import { Suspense } from 'react';
 import MenuPrincipal from '@/components/MenuPrincipal';
+import LogoAnimado from '@/components/LogoAnimado';
 import AvisoClaveCambiada from '@/components/AvisoClaveCambiada';
 import VisorFotos from '@/components/VisorFotos';
 
@@ -33,6 +34,8 @@ export default async function AppLayout({ children }) {
     enlaces: [
       ...(rol === 'VERIFICADOR' || rol === 'ADMIN' ? [{ href: '/recepcion', texto: 'Pedidos por llegar' }] : []),
       { href: '/devoluciones', texto: 'Devoluciones' },
+      // El verificador no ve Catálogos: aquí consulta las telas y usa el escáner.
+      ...(rol === 'VERIFICADOR' ? [{ href: '/telas', texto: 'Telas' }] : []),
     ],
   });
   if (rol !== 'VERIFICADOR') {
@@ -52,7 +55,7 @@ export default async function AppLayout({ children }) {
         {/* Fila 1: logo y usuario */}
         <div className="barra-fila">
           <Link href="/" className="marca" aria-label="Inicio">
-            <img src="/marca/logo.png" alt="Nauty Blue" />
+            <LogoAnimado />
           </Link>
           <div className="usuario">
             <span>Hola, <strong>{sesion.nombre}</strong></span>

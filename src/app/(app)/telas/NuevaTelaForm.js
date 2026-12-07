@@ -33,14 +33,19 @@ export default function NuevaTelaForm({ accion }) {
         <div className="rejilla">
           <div className="campo">
             <label htmlFor="nt-referencia">Referencia *</label>
-            <input id="nt-referencia" name="referencia" defaultValue={valores.referencia ?? ''} placeholder="Ej.: ALP-ROJA"
+            <input id="nt-referencia" name="referencia" defaultValue={valores.referencia ?? ''} placeholder="Ej.: JACQUARD"
               style={{ textTransform: 'uppercase' }} required />
             {errores.referencia && <div className="error-campo">{errores.referencia}</div>}
           </div>
           <div className="campo">
             <label htmlFor="nt-nombre">Nombre *</label>
-            <input id="nt-nombre" name="nombre" defaultValue={valores.nombre ?? ''} placeholder="Ej.: Alpaca roja" required />
+            <input id="nt-nombre" name="nombre" defaultValue={valores.nombre ?? ''} placeholder="Ej.: Jacquard" required />
             {errores.nombre && <div className="error-campo">{errores.nombre}</div>}
+          </div>
+          <div className="campo">
+            <label htmlFor="nt-color">Color <span className="opcional">(opcional)</span></label>
+            <input id="nt-color" name="color" defaultValue={valores.color ?? ''} placeholder="Ej.: Azul" maxLength={60} />
+            {errores.color && <div className="error-campo">{errores.color}</div>}
           </div>
           <div className="campo">
             <label htmlFor="nt-foto">Foto <span className="opcional">(opcional)</span></label>

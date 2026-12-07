@@ -3,15 +3,18 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatoMoneda } from '@/lib/formato';
-import { calcularSubtotal, redondear } from '@/lib/reglas';
+import { calcularSubtotal, redondear, normalizarColor } from '@/lib/reglas';
 
 let siguienteClave = 0;
 const nuevaLinea = () => ({
   clave: ++siguienteClave,
   referencia: '',
+  color: '',
   nombre: '',
   metraje: '',
   precioUnitario: '',
+  composicion: '',
+  ancho: '',
   foto: null,
   preview: null,
 });
@@ -22,14 +25,23 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
   const [enviando, iniciarTransicion] = useTransition();
   const [proveedorId, setProveedorId] = useState('');
   const [fecha, setFecha] = useState(hoy);
-  const [fechaProgramada, setFechaProgramada] = useState('');
   const [observaciones, setObservaciones] = useState('');
   const [lineas, setLineas] = useState(() => [nuevaLinea()]);
   const [errores, setErrores] = useState([]);
   const alertaRef = useRef(null);
 
-  const telasPorReferencia = useMemo(() => new Map(telas.map((t) => [t.referencia, t])), [telas]);
-  const buscarTela = (ref) => telasPorReferencia.get(ref.trim().toUpperCase());
+  // Una tela se identifica por referencia + color.
+  const clave = (ref, color) => `${String(ref).trim().toUpperCase()}|${normalizarColor(color) ?? ''}`;
+  const telasPorClave = useMemo(() => new Map(telas.map((t) => [`${t.referencia}|${t.color ?? ''}`, t])), [telas]);
+  const buscarTela = (ref, color) => telasPorClave.get(clave(ref, color));
+  // Primera tela con esa referencia (para tomar su nombre si el color es nuevo).
+  const buscarReferencia = (ref) => telas.find((t) => t.referencia === String(ref).trim().toUpperCase());
+  const coloresDe = (ref) => telas.filter((t) => t.referencia === String(ref).trim().toUpperCase() && t.color).map((t) => t.color);
+  const referenciasUnicas = useMemo(() => {
+    const vistas = new Map();
+    for (const t of telas) if (!vistas.has(t.referencia)) vistas.set(t.referencia, t.nombre);
+    return [...vistas.entries()];
+  }, [telas]);
 
   // Libera las vistas previas de fotos al salir de la página.
   const lineasRef = useRef(lineas);
@@ -70,13 +82,15 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
       JSON.stringify({
         proveedorId,
         fecha,
-        fechaProgramada,
         observaciones,
-        lineas: lineas.map(({ referencia, nombre, metraje, precioUnitario }) => ({
+        lineas: lineas.map(({ referencia, color, nombre, metraje, precioUnitario, composicion, ancho }) => ({
           referencia,
+          color,
           nombre,
           metraje,
           precioUnitario,
+          composicion,
+          ancho,
         })),
       }),
     );
@@ -119,11 +133,6 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
             <label htmlFor="fecha">Fecha de la orden *</label>
             <input id="fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} required />
           </div>
-          <div className="campo">
-            <label htmlFor="fechaProgramada">Llegada programada <span className="opcional">(opcional)</span></label>
-            <input id="fechaProgramada" type="date" value={fechaProgramada} min={fecha}
-              onChange={(e) => setFechaProgramada(e.target.value)} />
-          </div>
         </div>
         <div className="campo">
           <label htmlFor="observaciones">Observaciones (opcional)</label>
@@ -134,18 +143,28 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
       <div className="tarjeta">
         <h2 className="paso"><span>2</span> Telas que vas a pedir</h2>
         <p className="ayuda">
-          Escribe la referencia: si la tela ya existe, se completa sola. Si es nueva, escribe su nombre y sube una foto.
+          Escribe la referencia y el color: si la tela ya existe, se completa sola. Si es nueva, escribe su nombre y sube
+          una foto.
           Usa <strong>+ Agregar otra tela</strong> si el pedido trae varias.
         </p>
         <datalist id="referencias-telas">
-          {telas.map((t) => (
-            <option key={t.id} value={t.referencia}>{t.nombre}</option>
+          {referenciasUnicas.map(([ref, nombre]) => (
+            <option key={ref} value={ref}>{nombre}</option>
           ))}
         </datalist>
 
         {lineas.map((linea, i) => {
-          const existente = buscarTela(linea.referencia);
-          const fotoMostrada = linea.preview ?? existente?.fotoUrl ?? null;
+          const existente = buscarTela(linea.referencia, linea.color);
+          const mismaReferencia = existente ?? buscarReferencia(linea.referencia);
+          const colores = coloresDe(linea.referencia);
+          // Si la referencia ya existe en colores y aún no se escoge uno, hay que escogerlo.
+          const faltaColor = !existente && colores.length > 0 && !linea.color.trim();
+          // Foto: la que se subió, la de la tela escogida o, mientras no se escoge color, la de la referencia.
+          const fotoMostrada =
+            linea.preview ??
+            existente?.fotoUrl ??
+            (linea.color.trim() ? null : telas.find((t) => t.referencia === linea.referencia.trim().toUpperCase() && t.fotoUrl)?.fotoUrl) ??
+            null;
           return (
             <div className="linea" key={linea.clave}>
               <div className="foto">
@@ -177,16 +196,47 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
                       required
                     />
                     {linea.referencia.trim() && (
-                      <div className="nota">{existente ? 'Tela registrada' : 'Referencia nueva: se creará la tela'}</div>
+                      <div className="nota">
+                        {existente
+                          ? 'Tela registrada'
+                          : mismaReferencia
+                            ? 'Color nuevo de una tela registrada: se creará'
+                            : 'Referencia nueva: se creará la tela'}
+                      </div>
                     )}
                   </div>
                   <div className="campo">
-                    <label>Nombre de la tela {existente ? '' : '*'}</label>
+                    <label>Color {colores.length > 0 ? '*' : <span className="opcional">(opcional)</span>}</label>
                     <input
-                      value={existente ? existente.nombre : linea.nombre}
+                      list={`colores-${linea.clave}`}
+                      value={linea.color}
+                      maxLength={60}
+                      placeholder="Ej.: Azul"
+                      required={faltaColor}
+                      onChange={(e) => actualizar(linea.clave, 'color', e.target.value)}
+                    />
+                    {faltaColor && (
+                      <div className="opciones-color" style={{ marginTop: '.3rem' }}>
+                        {colores.map((c) => (
+                          <button key={c} type="button" className="pequeno secundario" onClick={() => actualizar(linea.clave, 'color', c)}>
+                            {c}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <datalist id={`colores-${linea.clave}`}>
+                      {colores.map((c) => (
+                        <option key={c} value={c} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div className="campo">
+                    <label>Nombre de la tela {mismaReferencia ? '' : '*'}</label>
+                    <input
+                      value={mismaReferencia ? mismaReferencia.nombre : linea.nombre}
                       onChange={(e) => actualizar(linea.clave, 'nombre', e.target.value)}
-                      readOnly={Boolean(existente)}
-                      required={!existente}
+                      readOnly={Boolean(mismaReferencia)}
+                      required={!mismaReferencia}
                     />
                   </div>
                   <div className="campo">
@@ -198,6 +248,20 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
                     <label>Precio por metro *</label>
                     <input type="number" min="0" step="0.01" inputMode="decimal" value={linea.precioUnitario}
                       onChange={(e) => actualizar(linea.clave, 'precioUnitario', e.target.value)} required />
+                  </div>
+                  <div className="campo">
+                    <label>Composición <span className="opcional">(opcional)</span></label>
+                    <input
+                      value={linea.composicion}
+                      maxLength={200}
+                      placeholder="Ej.: 95% algodón 5% elastano"
+                      onChange={(e) => actualizar(linea.clave, 'composicion', e.target.value)}
+                    />
+                  </div>
+                  <div className="campo">
+                    <label>Ancho (m) <span className="opcional">(opcional)</span></label>
+                    <input type="number" min="0.01" max="10" step="0.01" inputMode="decimal" placeholder="Ej.: 1.50"
+                      value={linea.ancho} onChange={(e) => actualizar(linea.clave, 'ancho', e.target.value)} />
                   </div>
                   <div className="campo">
                     <label>Subtotal (metraje × precio)</label>

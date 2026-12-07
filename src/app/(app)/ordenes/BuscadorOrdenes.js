@@ -6,8 +6,8 @@ import Link from 'next/link';
 const TIPOS_BUSQUEDA = {
   numero: 'Número de OC',
   compra: 'Fecha de compra (cuando se hizo la orden)',
-  llegada: 'Fecha de llegada (programada)',
-  referencia: 'Referencia de tela',
+  llegada: 'Fecha de entrada',
+  referencia: 'Referencia o color de tela',
   proveedor: 'Proveedor',
 };
 
@@ -49,7 +49,7 @@ export default function BuscadorOrdenes({ proveedores, inicial }) {
         {tipo === 'referencia' && (
           <div className="campo">
             <label htmlFor="referencia">Referencia</label>
-            <input id="referencia" name="referencia" placeholder="Ej.: ALP-ROJA" defaultValue={inicial.referencia} required />
+            <input id="referencia" name="referencia" placeholder="Ej.: JACQUARD o Azul" defaultValue={inicial.referencia} required />
           </div>
         )}
 

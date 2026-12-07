@@ -42,7 +42,7 @@ function estadoTela(tela, linea) {
   return { rollosValidos, llegado, hayRollos, minimo, maximo, dentro, fuera, puedeAceptar, resultado, motivo };
 }
 
-export default function RecepcionForm({ pedido, hoy, guardar }) {
+export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
   const router = useRouter();
   const [enviando, iniciarTransicion] = useTransition();
   const [estadoOrden, setEstadoOrden] = useState('');
@@ -154,10 +154,6 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
           <div>{pedido.proveedor}</div>
         </div>
         <div>
-          <label>Fecha programada</label>
-          <div>{pedido.fechaProgramada ?? '—'}</div>
-        </div>
-        <div>
           <label>Fecha de llegada</label>
           <div><strong>Hoy, {hoy}</strong></div>
           <div className="nota">Se registra sola con la fecha y hora en que guardes.</div>
@@ -185,7 +181,14 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
             <div className="recepcion-tela">
               {tela.fotoUrl ? <img src={tela.fotoUrl} alt={tela.nombre} /> : <div className="sin-foto">Sin foto</div>}
               <div style={{ flex: 1 }}>
-                <h2 style={{ marginBottom: '.25rem' }}>Tela {i + 1}: {tela.referencia} · {tela.nombre}</h2>
+                <h2 style={{ marginBottom: '.25rem' }}>Tela {i + 1}: {tela.referencia}</h2>
+                {(tela.composicion || tela.ancho) && (
+                  <div className="nota" style={{ marginBottom: '.3rem' }}>
+                    {[tela.composicion && `Composición: ${tela.composicion}`, tela.ancho && `Ancho: ${formatoNumero(tela.ancho)} m`]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                )}
                 <div className="resumen-metros">
                   <span>Pedido: <strong>{formatoNumero(tela.metrajePedido)} m</strong></span>
                   <span>Llegado: <strong>{formatoNumero(estado.llegado)} m</strong> en {estado.rollosValidos.length} rollo(s)</span>
@@ -201,6 +204,17 @@ export default function RecepcionForm({ pedido, hoy, guardar }) {
                     ))}
                 </div>
               </div>
+              {qrs[tela.id] && (
+                <div className="qr-verificacion">
+                  <div
+                    className="qr-mini qr-ampliable"
+                    data-titulo={`QR de ${tela.referencia} · ${pedido.numero}`}
+                    title="Toca para ver el QR en grande"
+                    dangerouslySetInnerHTML={{ __html: qrs[tela.id] }}
+                  />
+                  <span className="nota">Toca para ampliar</span>
+                </div>
+              )}
             </div>
 
             <div className="rollos">

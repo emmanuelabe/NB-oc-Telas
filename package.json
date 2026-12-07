@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev --turbopack",
     "dev:lento": "next dev",
+    "dev:https": "next dev --turbopack --experimental-https",
     "build": "next build",
     "start": "next start",
     "db:migrate": "prisma migrate dev",
@@ -21,7 +22,9 @@
     "@prisma/client": "^6.1.0",
     "bcryptjs": "^2.4.3",
     "jose": "^5.9.6",
+    "jsqr": "^1.4.0",
     "next": "^15.1.0",
+    "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "zod": "^3.24.1"

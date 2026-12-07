@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import CambiarFoto from './CambiarFoto';
+import { slugTipo } from '@/lib/reglas';
 
 /** Quita tildes y pasa a minúsculas para comparar: "Rosá" -> "rosa". */
 const normalizar = (texto) =>
@@ -80,6 +81,12 @@ export default function GaleriaTelas({ telas, esAdmin, accionCambiarFoto, accion
                   Ver órdenes →
                 </Link>
                 <div className="acciones-tela">
+                  <Link
+                    href={`/telas/tipo/${slugTipo(t.nombre)}?color=${encodeURIComponent(t.referencia)}`}
+                    className="boton secundario pequeno"
+                  >
+                    QR de {t.nombre}
+                  </Link>
                   {esAdmin && t.activa && <CambiarFoto accion={accionCambiarFoto.bind(null, t.id)} />}
                   <button
                     type="button"

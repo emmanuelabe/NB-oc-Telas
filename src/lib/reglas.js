@@ -74,3 +74,81 @@ export function armarJustificacionDevolucion(devueltas, comentario = '') {
   if (extra) texto += `${texto ? '\n' : ''}Comentario: ${extra}`;
   return texto;
 }
+
+/**
+ * Categoría (tipo) de una tela a partir de su nombre: sin tildes, en minúscula y con guiones.
+ * "Lana" y "lana " son la misma categoría; "Algodón Pima" -> "algodon-pima".
+ * (La categoría es el nombre de la tela; dentro de ella cada tela se distingue por su color.)
+ */
+export function slugTipo(nombre) {
+  return String(nombre ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'sin-nombre';
+}
+
+/**
+ * Contenido del código QR de una categoría de tela. Un mismo QR para todas las telas del tipo.
+ * Si hay dirección de la página (APP_URL), el QR abre el resumen de la categoría al escanearlo
+ * con el celular; si no, lleva solo el código, ej.: "NB-TIPO:lana".
+ */
+export const PREFIJO_QR_TIPO = 'NB-TIPO:';
+export function codigoQrTipo(slug, appUrl = '') {
+  const base = String(appUrl ?? '').trim().replace(/\/+$/, '');
+  return base ? `${base}/telas/tipo/${slug}` : `${PREFIJO_QR_TIPO}${slug}`;
+}
+
+/**
+ * Código QR de una tela dentro de un pedido (línea de la orden de compra): distingue la tela
+ * (referencia + color) y el pedido. Ej.: "NB-PED:57". Al escanearlo se ve la tela y el pedido.
+ */
+export const PREFIJO_QR_PEDIDO = 'NB-PED:';
+export const codigoQrPedido = (ordenDetalleId) => `${PREFIJO_QR_PEDIDO}${ordenDetalleId}`;
+
+/** Código QR de una tela en su color (referencia + color), sin pedido. Ej.: "NB-COLOR:12". */
+export const PREFIJO_QR_COLOR = 'NB-COLOR:';
+export const codigoQrColor = (telaId) => `${PREFIJO_QR_COLOR}${telaId}`;
+
+/**
+ * Interpreta lo que leyó el escáner (cámara o pistola):
+ *  - "NB-PED:57"                              -> { ordenDetalleId: 57 }  (tela de un pedido)
+ *  - "NB-COLOR:12"                            -> { telaId: 12 }          (tela en su color)
+ *  - "NB-TIPO:lana" o ".../telas/tipo/lana"  -> { tipo: 'lana' }       (QR de la tela, sin pedido)
+ *  - "NB-TELA:LAT-ROJO" (etiquetas antiguas)  -> { referencia: 'LAT-ROJO' }
+ *  - cualquier otro texto (escrito a mano)    -> { referencia: TEXTO }
+ * Es tolerante con pistolas configuradas con otro teclado, que cambian ":" o "/" por otros
+ * caracteres (ej. "NB'PEDÑ57").
+ */
+export function leerCodigoQr(texto) {
+  const t = String(texto ?? '').trim();
+  if (!t) return null;
+  const pedido = t.match(/^NB.PED.(\d+)$/i);
+  if (pedido) return { ordenDetalleId: Number(pedido[1]) };
+  const color = t.match(/^NB.COLOR.(\d+)$/i);
+  if (color) return { telaId: Number(color[1]) };
+  const tipo = t.match(/^NB.TIPO.(.+)$/i) ?? t.match(/TELAS.TIPO.([^?#\s]+)/i);
+  if (tipo) return { tipo: slugTipo(tipo[1]) };
+  const tela = t.match(/^NB.TELA.(.+)$/i);
+  if (tela) return { referencia: tela[1].trim().toUpperCase() };
+  return { referencia: t.toUpperCase() };
+}
+
+/**
+ * Indica si los rollos de una tela verificada entran al inventario (y por eso se escanean):
+ * pedido recibido (todas sus telas) o, en recibido parcial / pendiente por verificación,
+ * solo las telas aceptadas. Las devueltas y anuladas no entran.
+ * (La misma regla está en el SQL de src/modules/inventario/service.js.)
+ */
+export function entraAInventario(estadoOrden, resultadoTela) {
+  if (estadoOrden === 'RECIBIDA') return true;
+  if (estadoOrden === 'RECIBIDA_PARCIAL' || estadoOrden === 'POR_VERIFICAR') return resultadoTela === 'ACEPTADA';
+  return false;
+}
+
+/** Color de una tela con mayúscula inicial en cada palabra: " verde  AGUA " -> "Verde Agua" (vacío -> null). */
+export function normalizarColor(color) {
+  const limpio = String(color ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return limpio ? limpio.replace(/(^|\s)(\p{L})/gu, (m) => m.toUpperCase()) : null;
+}

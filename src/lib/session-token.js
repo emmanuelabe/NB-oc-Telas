@@ -10,7 +10,7 @@ const INICIO_POR_ROL = { ADMIN: '/ordenes', USUARIO: '/ordenes', VERIFICADOR: '/
 export const inicioPara = (rol) => INICIO_POR_ROL[rol] ?? '/ordenes';
 
 /** Rutas a las que puede entrar el verificador. */
-export const RUTAS_VERIFICADOR = ['/recepcion', '/devoluciones', '/cambiar-contrasena', '/api/uploads'];
+export const RUTAS_VERIFICADOR = ['/recepcion', '/devoluciones', '/cambiar-contrasena', '/api/uploads', '/telas', '/inventario'];
 
 /** Página para cambiar la contraseña (obligatoria si la contraseña es temporal). */
 export const RUTA_CAMBIAR_CONTRASENA = '/cambiar-contrasena';

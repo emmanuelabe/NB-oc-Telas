@@ -6,6 +6,7 @@ import { MIN_JUSTIFICACION } from '@/modules/ordenes-compra/validation';
 import { obtenerRecepcion } from '@/modules/recepcion/service';
 import { formatoMoneda, formatoNumero, ESTADOS_ORDEN, RESULTADOS_RECEPCION, MOTIVOS_DEVOLUCION, formatoFechaHora, ESTADOS_FINALES } from '@/lib/formato';
 import { TOLERANCIA } from '@/lib/reglas';
+import { qrPedidoSvg } from '@/lib/qr';
 import EstadoForm from './EstadoForm';
 import EtiquetaEstado from '@/components/EtiquetaEstado';
 import Justificacion from '@/components/Justificacion';
@@ -40,6 +41,8 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
   if (!orden) notFound();
 
   const [recepcion, cambios] = await Promise.all([obtenerRecepcion(orden.id), listarCambiosEstado(orden.id)]);
+  // QR de cada tela del pedido: al escanearlo se ve solo esa tela en este pedido.
+  const qrs = Object.fromEntries(await Promise.all(orden.detalles.map(async (d) => [d.id, await qrPedidoSvg(d.id)])));
   const accionEstado = cambiarEstadoAction.bind(null, orden.id);
   // Se puede recibir parcialmente si en la verificación hubo telas aceptadas y telas devueltas.
   const puedeParcial =
@@ -77,7 +80,7 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
           <div>{orden.fecha}</div>
         </div>
         <div>
-          <label>Fecha programada</label>
+          <label>Fecha de entrada</label>
           <div>{orden.fechaProgramada ?? '—'}</div>
         </div>
         <div>
@@ -132,9 +135,12 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
         <table>
           <thead>
             <tr>
+              <th>QR</th>
               <th>Foto</th>
               <th>Referencia</th>
               <th>Tela</th>
+              <th>Composición</th>
+              <th className="num">Ancho (m)</th>
               <th className="num">Metraje (m)</th>
               <th className="num">Precio / m</th>
               <th className="num">Subtotal</th>
@@ -143,6 +149,14 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
           <tbody>
             {orden.detalles.map((d) => (
               <tr key={d.id}>
+                <td>
+                  <div
+                    className="qr-tabla qr-ampliable"
+                    data-titulo={`QR de ${d.referencia} · ${orden.numero}`}
+                    title="Toca para ver el QR en grande"
+                    dangerouslySetInnerHTML={{ __html: qrs[d.id] }}
+                  />
+                </td>
                 <td>
                   {d.fotoUrl ? (
                     <a href={d.fotoUrl} target="_blank" rel="noreferrer">
@@ -154,6 +168,8 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
                 </td>
                 <td><strong>{d.referencia}</strong></td>
                 <td>{d.nombre}</td>
+                <td>{d.composicion ?? '—'}</td>
+                <td className="num">{d.ancho !== null ? formatoNumero(d.ancho) : '—'}</td>
                 <td className="num">{formatoNumero(d.metraje)}</td>
                 <td className="num">{formatoMoneda(d.precioUnitario)}</td>
                 <td className="num">{formatoMoneda(d.subtotal)}</td>
@@ -162,7 +178,7 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={5}>Valor total a pagar</td>
+              <td colSpan={8}>Valor total a pagar</td>
               <td className="num">{formatoMoneda(orden.valorTotal)}</td>
             </tr>
           </tfoot>
@@ -171,7 +187,9 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
 
       {recepcion && (
         <>
-          <h2>Recepción y pago</h2>
+          <div className="encabezado" style={{ marginBottom: '.5rem' }}>
+            <h2 style={{ margin: 0 }}>Recepción y pago</h2>
+          </div>
           <div className="tarjeta">
             {!pagoDefinido ? (
               <div className="alerta aviso" style={{ marginBottom: 0 }}>

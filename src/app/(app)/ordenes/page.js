@@ -45,7 +45,7 @@ export default async function OrdenesPage({ searchParams }) {
     listarOrdenes({
       numero: busqueda.numero,
       referencia: busqueda.referencia,
-      // Fecha de compra = fecha de la orden; fecha de llegada = fecha programada.
+      // Fecha de compra = fecha de la orden; fecha de entrada = fecha programada (columna fecha_programada).
       desde: busqueda.tipo === 'compra' ? busqueda.desde : '',
       hasta: busqueda.tipo === 'compra' ? busqueda.hasta : '',
       progDesde: busqueda.tipo === 'llegada' ? busqueda.desde : '',
@@ -57,7 +57,7 @@ export default async function OrdenesPage({ searchParams }) {
   ]);
   const hayFiltros = Boolean(busqueda.tipo);
   const nombreProveedor = proveedores.find((p) => p.id === busqueda.proveedorId)?.nombre;
-  const NOMBRE_FECHA = { compra: 'fecha de compra', llegada: 'fecha de llegada programada' };
+  const NOMBRE_FECHA = { compra: 'fecha de compra', llegada: 'fecha de entrada' };
   let descripcionBusqueda = '';
   if (busqueda.tipo === 'compra' || busqueda.tipo === 'llegada') {
     descripcionBusqueda = `con ${NOMBRE_FECHA[busqueda.tipo]} el ${busqueda.desde}`;
@@ -120,7 +120,7 @@ export default async function OrdenesPage({ searchParams }) {
               <tr>
                 <th>N° OC</th>
                 <th>Fecha compra</th>
-                <th>Fecha llegada</th>
+                <th>Fecha entrada</th>
                 <th>Proveedor</th>
                 <th>Telas (referencias)</th>
                 <th className="num">Valor total</th>

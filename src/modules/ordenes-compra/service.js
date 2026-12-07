@@ -1,7 +1,7 @@
 // Lógica y acceso a datos de las órdenes de compra.
 import { prisma } from '@/lib/prisma';
 import { guardarImagen, eliminarImagen } from '@/lib/uploads';
-import { aFechaDB, deFechaDB, ESTADOS_ORDEN, ESTADOS_FINALES, TRANSICIONES_MANUALES } from '@/lib/formato';
+import { aFechaDB, deFechaDB, ESTADOS_ORDEN, ESTADOS_FINALES, TRANSICIONES_MANUALES, refConColor, fechaHoy } from '@/lib/formato';
 import { calcularSubtotal, calcularPago, redondear, formatearNumeroOC } from '@/lib/reglas';
 
 export const POR_PAGINA = 20;
@@ -30,7 +30,7 @@ const incluirDetalle = {
   detalles: {
     orderBy: { id: 'asc' },
     include: {
-      tela: { select: { id: true, referencia: true, nombre: true, fotoUrl: true } },
+      tela: { select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true } },
       recepcion: { select: { resultado: true, motivoDevolucion: true, detalleDevolucion: true } },
     },
   },
@@ -57,11 +57,14 @@ function aOrdenPlana(orden) {
     detalles: orden.detalles.map((d, i) => ({
       id: d.id,
       telaId: d.tela.id,
-      referencia: d.tela.referencia,
+      referencia: refConColor(d.tela.referencia, d.tela.color),
+      color: d.tela.color,
       nombre: d.tela.nombre,
       fotoUrl: d.tela.fotoUrl,
       metraje: Number(d.metraje),
       precioUnitario: Number(d.precioUnitario),
+      composicion: d.composicion,
+      ancho: d.ancho === null ? null : Number(d.ancho),
       subtotal: lineas[i].subtotal,
       // Resultado de la verificación de esta tela y si finalmente se recibe (null = por definir).
       resultado: lineas[i].resultado,
@@ -95,7 +98,14 @@ export async function listarOrdenes({
   if (numero.trim()) where.numero = { contains: numero.trim(), mode: 'insensitive' };
   const ref = referencia.trim();
   if (ref) {
-    where.detalles = { some: { tela: { referencia: { contains: ref, mode: 'insensitive' } } } };
+    // Busca en la referencia o en el color de la tela.
+    where.detalles = {
+      some: {
+        tela: {
+          OR: [{ referencia: { contains: ref, mode: 'insensitive' } }, { color: { contains: ref, mode: 'insensitive' } }],
+        },
+      },
+    };
   }
   const fecha = rangoFechas(desde, hasta);
   if (fecha) where.fecha = fecha;
@@ -128,7 +138,7 @@ export async function obtenerOrden(id) {
 }
 
 /**
- * Crea la orden con sus telas. Si una referencia no existe, crea la tela.
+ * Crea la orden con sus telas. Si la tela (referencia + color) no existe, la crea.
  * Si viene foto para una tela existente, la actualiza.
  * @param datos  datos ya validados con ordenSchema
  * @param fotos  { [indiceLinea]: File }
@@ -139,19 +149,24 @@ export async function crearOrden(datos, fotos) {
     return { ok: false, errores: ['El proveedor no existe o está inactivo'] };
   }
 
+  // Una tela se identifica por referencia + color.
+  const clave = (referencia, color) => `${referencia}|${color ?? ''}`;
   const existentes = await prisma.tela.findMany({
     where: { referencia: { in: datos.lineas.map((l) => l.referencia) } },
   });
-  const telasPorRef = new Map(existentes.map((t) => [t.referencia, t]));
+  const telasPorClave = new Map(existentes.map((t) => [clave(t.referencia, t.color), t]));
+  // Nombre ya registrado de cada referencia (para crear un color nuevo de una tela que ya existe).
+  const nombrePorRef = new Map(existentes.map((t) => [t.referencia, t.nombre]));
 
-  const deshabilitadas = existentes.filter((t) => !t.activa).map((t) => t.referencia);
+  const usadas = datos.lineas.map((l) => telasPorClave.get(clave(l.referencia, l.color))).filter(Boolean);
+  const deshabilitadas = usadas.filter((t) => !t.activa).map((t) => refConColor(t.referencia, t.color));
   if (deshabilitadas.length) {
     return { ok: false, errores: [`Estas telas están deshabilitadas y no se pueden pedir: ${deshabilitadas.join(', ')}`] };
   }
 
   const errores = [];
   datos.lineas.forEach((linea, i) => {
-    if (!telasPorRef.has(linea.referencia) && !linea.nombre) {
+    if (!telasPorClave.has(clave(linea.referencia, linea.color)) && !linea.nombre && !nombrePorRef.has(linea.referencia)) {
       errores.push(`Tela ${i + 1}: la referencia ${linea.referencia} es nueva, escribe el nombre de la tela`);
     }
   });
@@ -167,11 +182,18 @@ export async function crearOrden(datos, fotos) {
       const detalles = [];
       for (const [i, linea] of datos.lineas.entries()) {
         const fotoUrl = fotosGuardadas[i];
-        let tela = telasPorRef.get(linea.referencia);
+        let tela = telasPorClave.get(clave(linea.referencia, linea.color));
         if (!tela) {
+          // Tela nueva (o color nuevo de una tela que ya existe: toma su nombre).
           tela = await tx.tela.create({
-            data: { referencia: linea.referencia, nombre: linea.nombre, fotoUrl: fotoUrl ?? null },
+            data: {
+              referencia: linea.referencia,
+              nombre: nombrePorRef.get(linea.referencia) ?? linea.nombre,
+              color: linea.color,
+              fotoUrl: fotoUrl ?? null,
+            },
           });
+          telasPorClave.set(clave(tela.referencia, tela.color), tela);
         } else if (fotoUrl) {
           tela = await tx.tela.update({ where: { id: tela.id }, data: { fotoUrl } });
         }
@@ -179,6 +201,8 @@ export async function crearOrden(datos, fotos) {
           telaId: tela.id,
           metraje: linea.metraje,
           precioUnitario: linea.precioUnitario,
+          composicion: linea.composicion,
+          ancho: linea.ancho,
         });
       }
 
@@ -197,7 +221,8 @@ export async function crearOrden(datos, fotos) {
           consecutivo,
           proveedorId: datos.proveedorId,
           fecha: aFechaDB(datos.fecha),
-          fechaProgramada: datos.fechaProgramada ? aFechaDB(datos.fechaProgramada) : null,
+          // La fecha de entrada no se escribe: se pone sola al quedar recibido el pedido.
+          fechaProgramada: null,
           observaciones: datos.observaciones || null,
           // Valor total = suma de (metraje × precio por metro). Se calcula aquí, no se confía en el navegador.
           valorTotal: redondear(datos.lineas.reduce((s, l) => s + calcularSubtotal(l.metraje, l.precioUnitario), 0)),
@@ -251,7 +276,12 @@ export async function cambiarEstadoOrden({ id, estado, justificacion, usuarioId,
       return { ok: false, error: `Escribe una justificación de al menos ${minimoJustificacion} caracteres.` };
     }
 
-    await tx.ordenCompra.update({ where: { id }, data: { estado } });
+    // Fecha de entrada: se pone sola el día en que el pedido queda recibido.
+    const recibido = estado === 'RECIBIDA' || estado === 'RECIBIDA_PARCIAL';
+    await tx.ordenCompra.update({
+      where: { id },
+      data: { estado, ...(recibido ? { fechaProgramada: aFechaDB(fechaHoy()) } : {}) },
+    });
     await tx.cambioEstadoOrden.create({
       data: { ordenCompraId: id, usuarioId, estadoAnterior: orden.estado, estadoNuevo: estado, justificacion },
     });
@@ -277,7 +307,9 @@ export async function listarCambiosEstado(ordenCompraId) {
 }
 
 /** Apartados de la página "Pedidos", en el orden en que se muestran. */
-export const SECCIONES_PEDIDOS = ['PENDIENTE', 'POR_VERIFICAR', 'RECIBIDA', 'RECIBIDA_PARCIAL', 'DEVUELTA', 'ANULADA'];
+// Apartados de la sección Pedidos. (Los pedidos "Por verificar" no tienen apartado aquí;
+// se ven en Órdenes de compra y en Recepción.)
+export const SECCIONES_PEDIDOS = ['PENDIENTE', 'RECIBIDA', 'RECIBIDA_PARCIAL', 'DEVUELTA', 'ANULADA'];
 export const PEDIDOS_POR_PAGINA = 24;
 
 /** Cuántos pedidos hay en cada estado: { PENDIENTE: 3, RECIBIDA: 10, ... } */
@@ -303,7 +335,7 @@ export async function listarPedidosDeEstado(estado, { pagina = 1 } = {}) {
         select: {
           metraje: true,
           precioUnitario: true,
-          tela: { select: { referencia: true, fotoUrl: true } },
+          tela: { select: { referencia: true, color: true, fotoUrl: true } },
           recepcion: { select: { resultado: true } },
         },
       },
@@ -321,7 +353,7 @@ export async function listarPedidosDeEstado(estado, { pagina = 1 } = {}) {
     fechaProgramada: o.fechaProgramada ? deFechaDB(o.fechaProgramada) : null,
     valorTotal: Number(o.valorTotal),
     telas: o.detalles.map((d) => ({
-      referencia: d.tela.referencia,
+      referencia: refConColor(d.tela.referencia, d.tela.color),
       fotoUrl: d.tela.fotoUrl,
       metraje: Number(d.metraje),
       devuelta: o.estado === 'RECIBIDA_PARCIAL' && d.recepcion?.resultado === 'DEVUELTA',

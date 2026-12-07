@@ -6,6 +6,8 @@ import { requerirAdmin, requerirRol } from '@/lib/auth';
 import { erroresPorCampo } from '@/lib/validacion';
 import { esArchivo, validarImagen, guardarImagen, eliminarImagen } from '@/lib/uploads';
 import { cambiarFotoTela, crearTela, cambiarActivaTela } from './service';
+import { normalizarColor } from '@/lib/reglas';
+import { refConColor } from '@/lib/formato';
 
 /** Cambia la foto de una tela. Solo administradores. */
 export async function cambiarFotoTelaAction(id, _estadoPrevio, formData) {
@@ -44,12 +46,17 @@ const telaSchema = z.object({
     .max(60, 'La referencia es muy larga')
     .transform((s) => s.toUpperCase()),
   nombre: z.string().trim().min(2, 'El nombre es obligatorio').max(150, 'El nombre es muy largo'),
+  color: z.preprocess((v) => normalizarColor(v), z.string().max(60, 'El color es muy largo').nullable()),
 });
 
 /** Agrega una tela al catálogo. Administrador y Compras. */
 export async function crearTelaAction(_estadoPrevio, formData) {
   await requerirRol('ADMIN', 'USUARIO');
-  const valores = { referencia: String(formData.get('referencia') ?? ''), nombre: String(formData.get('nombre') ?? '') };
+  const valores = {
+    referencia: String(formData.get('referencia') ?? ''),
+    nombre: String(formData.get('nombre') ?? ''),
+    color: String(formData.get('color') ?? ''),
+  };
   const resultado = telaSchema.safeParse(valores);
   if (!resultado.success) return { ok: false, errores: erroresPorCampo(resultado.error), valores };
 
@@ -68,7 +75,7 @@ export async function crearTelaAction(_estadoPrevio, formData) {
       return { ...respuesta, valores };
     }
     revalidatePath('/telas');
-    return { ok: true, mensaje: `Tela ${respuesta.tela.referencia} · ${respuesta.tela.nombre} agregada`, valores: {} };
+    return { ok: true, mensaje: `Tela ${refConColor(respuesta.tela.referencia, respuesta.tela.color)} agregada`, valores: {} };
   } catch (e) {
     if (fotoUrl) await eliminarImagen(fotoUrl);
     console.error('Error al crear la tela:', e);

@@ -20,7 +20,7 @@ const APARTADOS = {
   },
   RECIBIDA: { titulo: 'Recibidos', descripcion: 'Pedidos que llegaron y se recibieron completos.' },
   RECIBIDA_PARCIAL: {
-    titulo: 'Recibidos parcialmente',
+    titulo: 'Recibidos parcial',
     descripcion: 'Se recibieron unas telas y otras se devolvieron. Solo se paga lo recibido.',
   },
   DEVUELTA: { titulo: 'Devueltos', descripcion: 'Pedidos devueltos al proveedor, con su justificación.' },
@@ -29,14 +29,6 @@ const APARTADOS = {
 
 // En estos apartados importa ver el porqué del movimiento.
 const CON_JUSTIFICACION = ['POR_VERIFICAR', 'RECIBIDA_PARCIAL', 'DEVUELTA', 'ANULADA'];
-
-/** Indica si el pedido llegó a tiempo frente a la fecha programada. */
-function Puntualidad({ llegada, programada }) {
-  if (!programada) return null;
-  const dias = Math.round((Date.parse(llegada) - Date.parse(programada)) / 86_400_000);
-  if (dias <= 0) return <div className="texto-ok" style={{ fontSize: '.8rem' }}>A tiempo</div>;
-  return <div className="texto-error" style={{ fontSize: '.8rem' }}>{dias} día{dias === 1 ? '' : 's'} de retraso</div>;
-}
 
 function TarjetaPedido({ pedido, estado, pagina }) {
   const mov = pedido.ultimoMovimiento;
@@ -66,12 +58,11 @@ function TarjetaPedido({ pedido, estado, pagina }) {
           <div>
             <span>Llegada del pedido</span>
             {formatoFechaHora(pedido.llegada.registradaEn)}
-            <Puntualidad llegada={pedido.llegada.fecha} programada={pedido.fechaProgramada} />
           </div>
         ) : estado === 'RECIBIDA' ? (
           <div><span>Llegada del pedido</span>—</div>
         ) : (
-          <div><span>Llegada programada</span>{pedido.fechaProgramada ?? '—'}</div>
+          <div><span>Fecha de entrada</span>{pedido.fechaProgramada ?? '—'}</div>
         )}
         <div><span>Metros pedidos</span>{formatoNumero(metros)} m</div>
         <div><span>Valor total</span>{formatoMoneda(pedido.valorTotal)}</div>

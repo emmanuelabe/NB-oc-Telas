@@ -1,8 +1,8 @@
 // Recepción de pedidos: lo que el verificador ve y registra.
 // Nota: el verificador no ve precios ni valores; por eso aquí no se consultan.
 import { prisma } from '@/lib/prisma';
-import { aFechaDB, deFechaDB, fechaHoy } from '@/lib/formato';
-import { evaluarTolerancia, redondear, armarJustificacionDevolucion } from '@/lib/reglas';
+import { aFechaDB, deFechaDB, fechaHoy, refConColor } from '@/lib/formato';
+import { evaluarTolerancia, redondear, armarJustificacionDevolucion, calcularPago } from '@/lib/reglas';
 
 const incluirPedido = {
   proveedor: { select: { nombre: true } },
@@ -11,7 +11,9 @@ const incluirPedido = {
     select: {
       id: true,
       metraje: true,
-      tela: { select: { referencia: true, nombre: true, fotoUrl: true } },
+      composicion: true,
+      ancho: true,
+      tela: { select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true } },
     },
   },
 };
@@ -19,10 +21,14 @@ const incluirPedido = {
 function aPedido(orden) {
   const detalles = orden.detalles.map((d) => ({
     id: d.id,
-    referencia: d.tela.referencia,
+    telaId: d.tela.id,
+    referencia: refConColor(d.tela.referencia, d.tela.color),
+    color: d.tela.color,
     nombre: d.tela.nombre,
     fotoUrl: d.tela.fotoUrl,
     metrajePedido: Number(d.metraje),
+    composicion: d.composicion,
+    ancho: d.ancho === null ? null : Number(d.ancho),
   }));
   return {
     id: orden.id,
@@ -92,7 +98,7 @@ export async function obtenerRecepcion(ordenCompraId) {
         orderBy: { ordenDetalleId: 'asc' },
         include: {
           rollos: { orderBy: { numero: 'asc' } },
-          ordenDetalle: { select: { metraje: true, tela: { select: { referencia: true, nombre: true } } } },
+          ordenDetalle: { select: { metraje: true, tela: { select: { referencia: true, nombre: true, color: true } } } },
         },
       },
     },
@@ -106,7 +112,7 @@ export async function obtenerRecepcion(ordenCompraId) {
     const { dentro } = evaluarTolerancia(metrajePedido, metrajeLlegado);
     return {
       id: d.id,
-      referencia: d.ordenDetalle.tela.referencia,
+      referencia: refConColor(d.ordenDetalle.tela.referencia, d.ordenDetalle.tela.color),
       nombre: d.ordenDetalle.tela.nombre,
       metrajePedido,
       metrajeLlegado,
@@ -141,7 +147,7 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
       select: {
         estado: true,
         fecha: true,
-        detalles: { select: { id: true, metraje: true, tela: { select: { referencia: true } } } },
+        detalles: { select: { id: true, metraje: true, tela: { select: { referencia: true, color: true } } } },
         recepcion: { select: { id: true } },
       },
     });
@@ -169,11 +175,43 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
       const { minimo, maximo, dentro } = evaluarTolerancia(Number(detalle.metraje), llegado);
       if (!dentro) {
         errores.push(
-          `Tela ${i + 1} (${detalle.tela.referencia}): llegaron ${llegado} m y lo aceptable es entre ${minimo} y ${maximo} m. Debe devolverse.`,
+          `Tela ${i + 1} (${refConColor(detalle.tela.referencia, detalle.tela.color)}): llegaron ${llegado} m y lo aceptable es entre ${minimo} y ${maximo} m. Debe devolverse.`,
         );
       }
     });
     if (errores.length) return { ok: false, errores };
+
+    // Estado final: todo cuadra (todas las telas aceptadas, ya validadas dentro de la tolerancia)
+    // => RECIBIDA automáticamente. Si algo no cuadra, el verificador debe escoger el estado.
+    // (Se decide antes de guardar nada, para no dejar una verificación a medias.)
+    const todoBien = datos.lineas.every((l) => l.resultado === 'ACEPTADA');
+    let estadoFinal = 'RECIBIDA';
+    let justificacion = 'Verificación de llegada: todo cuadró';
+    if (!todoBien) {
+      if (!datos.estadoOrden) {
+        return { ok: false, errores: ['Hay telas que no cuadran: escoge qué pasa con el pedido.'] };
+      }
+      estadoFinal = datos.estadoOrden;
+      const hayAceptadas = datos.lineas.some((l) => l.resultado === 'ACEPTADA');
+      const hayDevueltas = datos.lineas.some((l) => l.resultado === 'DEVUELTA');
+      if (estadoFinal === 'RECIBIDA_PARCIAL' && !(hayAceptadas && hayDevueltas)) {
+        return { ok: false, errores: ['"Recibida parcialmente" necesita al menos una tela aceptada y una devuelta.'] };
+      }
+      if (estadoFinal === 'DEVUELTA' || estadoFinal === 'RECIBIDA_PARCIAL') {
+        // La justificación se arma con las razones de cada tela devuelta (no se escribe dos veces).
+        const devueltas = datos.lineas
+          .filter((l) => l.resultado === 'DEVUELTA')
+          .map((l) => ({
+            referencia: refConColor(detallesPorId.get(l.ordenDetalleId).tela.referencia, detallesPorId.get(l.ordenDetalleId).tela.color),
+            motivo: l.motivoDevolucion,
+            razones: l.detalleDevolucion,
+          }));
+        justificacion = armarJustificacionDevolucion(devueltas, datos.justificacionEstado);
+      } else {
+        justificacion =
+          datos.justificacionEstado || 'Verificación de llegada: hay telas que no cuadran, pendiente por definir';
+      }
+    }
 
     // La fecha de llegada es automática: el día en que se registra la verificación (hora de Colombia).
     const fechaLlegada = fechaHoy();
@@ -200,43 +238,12 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
       },
     });
 
-    // Todo cuadra (todas las telas aceptadas; las aceptadas ya se validaron dentro de la tolerancia)
-    // => RECIBIDA automáticamente. Si algo no cuadra, el verificador debe escoger el estado.
-    const todoBien = datos.lineas.every((l) => l.resultado === 'ACEPTADA');
-    let estadoFinal = 'RECIBIDA';
-    let justificacion = 'Verificación de llegada: todo cuadró';
-    if (!todoBien) {
-      if (!datos.estadoOrden) {
-        return {
-          ok: false,
-          errores: ['Hay telas que no cuadran: escoge qué pasa con el pedido.'],
-        };
-      }
-      estadoFinal = datos.estadoOrden;
-      const hayAceptadas = datos.lineas.some((l) => l.resultado === 'ACEPTADA');
-      const hayDevueltas = datos.lineas.some((l) => l.resultado === 'DEVUELTA');
-      if (estadoFinal === 'RECIBIDA_PARCIAL' && !(hayAceptadas && hayDevueltas)) {
-        return {
-          ok: false,
-          errores: ['"Recibida parcialmente" necesita al menos una tela aceptada y una devuelta.'],
-        };
-      }
-      if (estadoFinal === 'DEVUELTA' || estadoFinal === 'RECIBIDA_PARCIAL') {
-        // La justificación se arma con las razones de cada tela devuelta (no se escribe dos veces).
-        const devueltas = datos.lineas
-          .filter((l) => l.resultado === 'DEVUELTA')
-          .map((l) => ({
-            referencia: detallesPorId.get(l.ordenDetalleId).tela.referencia,
-            motivo: l.motivoDevolucion,
-            razones: l.detalleDevolucion,
-          }));
-        justificacion = armarJustificacionDevolucion(devueltas, datos.justificacionEstado);
-      } else {
-        justificacion =
-          datos.justificacionEstado || 'Verificación de llegada: hay telas que no cuadran, pendiente por definir';
-      }
-    }
-    await tx.ordenCompra.update({ where: { id: ordenId }, data: { estado: estadoFinal } });
+    // Fecha de entrada: se pone sola cuando el pedido queda recibido (completo o parcialmente).
+    const recibido = estadoFinal === 'RECIBIDA' || estadoFinal === 'RECIBIDA_PARCIAL';
+    await tx.ordenCompra.update({
+      where: { id: ordenId },
+      data: { estado: estadoFinal, ...(recibido ? { fechaProgramada: aFechaDB(fechaLlegada) } : {}) },
+    });
     await tx.cambioEstadoOrden.create({
       data: {
         ordenCompraId: ordenId,
@@ -270,7 +277,7 @@ export async function listarDevoluciones() {
       detalles: {
         orderBy: { id: 'asc' },
         include: {
-          tela: { select: { referencia: true, nombre: true, fotoUrl: true } },
+          tela: { select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true } },
           recepcion: { include: { rollos: { select: { metraje: true } } } },
         },
       },
@@ -297,7 +304,8 @@ export async function listarDevoluciones() {
         const metrajeLlegado = d.recepcion ? redondear(d.recepcion.rollos.reduce((s, r) => s + Number(r.metraje), 0)) : 0;
         return {
           id: d.id,
-          referencia: d.tela.referencia,
+          referencia: refConColor(d.tela.referencia, d.tela.color),
+          color: d.tela.color,
           nombre: d.tela.nombre,
           fotoUrl: d.tela.fotoUrl,
           metrajePedido,
@@ -312,4 +320,60 @@ export async function listarDevoluciones() {
       }),
     };
   });
+}
+
+/**
+ * Datos para imprimir las etiquetas QR de una orden. Cada tela del pedido tiene su propio QR
+ * (NB-PED:<id de la línea>). Si la orden ya se verificó: una etiqueta por rollo recibido (las
+ * telas devueltas no se etiquetan); si no: una etiqueta por tela.
+ */
+export async function obtenerEtiquetasOrden(ordenCompraId) {
+  const orden = await prisma.ordenCompra.findUnique({
+    where: { id: ordenCompraId },
+    select: {
+      id: true,
+      numero: true,
+      estado: true,
+      fecha: true,
+      proveedor: { select: { nombre: true } },
+      recepcion: { select: { fechaLlegada: true } },
+      detalles: {
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          metraje: true,
+          tela: { select: { referencia: true, nombre: true, color: true } },
+          recepcion: { select: { resultado: true, rollos: { orderBy: { numero: 'asc' }, select: { numero: true, metraje: true } } } },
+        },
+      },
+    },
+  });
+  if (!orden) return null;
+
+  const verificada = Boolean(orden.recepcion);
+  const { porLinea } = calcularPago(
+    orden.estado,
+    orden.detalles.map((d) => ({ subtotal: 0, resultado: d.recepcion?.resultado ?? null })),
+  );
+  const telas = orden.detalles
+    .map((d, i) => ({ d, seQueda: porLinea[i] ?? d.recepcion?.resultado === 'ACEPTADA' }))
+    .filter(({ seQueda }) => !verificada || seQueda)
+    .map(({ d }) => ({
+      ordenDetalleId: d.id,
+      referencia: d.tela.referencia,
+      color: d.tela.color,
+      nombre: d.tela.nombre,
+      metrajePedido: Number(d.metraje),
+      rollos: (d.recepcion?.rollos ?? []).map((r) => ({ numero: r.numero, metraje: Number(r.metraje) })),
+    }));
+
+  return {
+    id: orden.id,
+    numero: orden.numero,
+    estado: orden.estado,
+    proveedor: orden.proveedor.nombre,
+    fechaCompra: deFechaDB(orden.fecha),
+    fechaLlegada: verificada ? deFechaDB(orden.recepcion.fechaLlegada) : null,
+    telas,
+  };
 }

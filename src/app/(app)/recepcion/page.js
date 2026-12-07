@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
 import { listarPorLlegar, listarVerificadas } from '@/modules/recepcion/service';
-import { fechaHoy, formatoNumero, ESTADOS_ORDEN, formatoFechaHora } from '@/lib/formato';
+import { formatoNumero, ESTADOS_ORDEN, formatoFechaHora } from '@/lib/formato';
 
 export const metadata = { title: 'Pedidos por llegar · Nauty Blue' };
 
@@ -9,13 +9,14 @@ export default async function RecepcionPage({ searchParams }) {
   await requerirRol('ADMIN', 'VERIFICADOR');
   const { verificada } = await searchParams;
   const [pedidos, verificadas] = await Promise.all([listarPorLlegar(), listarVerificadas()]);
-  const hoy = fechaHoy();
 
   return (
     <>
       <h1>Pedidos por llegar</h1>
       {typeof verificada === 'string' && (
-        <div className="alerta ok"><strong>¡Listo!</strong> La verificación del pedido {verificada} quedó guardada.</div>
+        <div className="alerta ok">
+          <strong>¡Listo!</strong> La verificación del pedido {verificada} quedó guardada.
+        </div>
       )}
       <p className="ayuda">Cuando llegue un pedido, búscalo en la lista y presiona <strong>Verificar</strong> para registrar los rollos que llegaron.</p>
 
@@ -28,7 +29,7 @@ export default async function RecepcionPage({ searchParams }) {
               <tr>
                 <th>N° OC</th>
                 <th>Proveedor</th>
-                <th>Programada</th>
+                <th>Fecha de compra</th>
                 <th>Telas pedidas</th>
                 <th className="num">Metros pedidos</th>
                 <th></th>
@@ -36,20 +37,15 @@ export default async function RecepcionPage({ searchParams }) {
             </thead>
             <tbody>
               {pedidos.map((p) => {
-                const atrasada = p.fechaProgramada && p.fechaProgramada < hoy;
                 return (
                   <tr key={p.id}>
                     <td data-label="N° OC" className="celda-titulo"><strong>{p.numero}</strong></td>
                     <td data-label="Proveedor">{p.proveedor}</td>
-                    <td data-label="Programada">
-                      {p.fechaProgramada ?? '—'}
-                      {atrasada && <span className="etiqueta atrasada" style={{ marginLeft: '.4rem' }}>Atrasada</span>}
-                      {p.fechaProgramada === hoy && <span className="etiqueta hoy" style={{ marginLeft: '.4rem' }}>Hoy</span>}
-                    </td>
+                    <td data-label="Fecha de compra">{p.fecha}</td>
                     <td data-label="Telas pedidas">
                       {p.detalles.map((d) => (
                         <div key={d.id} className="tela-pedida">
-                          {d.referencia} · {d.nombre} — {formatoNumero(d.metrajePedido)} m
+                          {d.referencia} — {formatoNumero(d.metrajePedido)} m
                         </div>
                       ))}
                     </td>

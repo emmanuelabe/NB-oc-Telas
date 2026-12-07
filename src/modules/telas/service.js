@@ -1,6 +1,8 @@
-// Catálogo de telas. Las telas se crean automáticamente al registrar una OC
-// con una referencia nueva.
+// Catálogo de telas. Una tela es referencia + color (ej. JACQUARD · Azul). Se crean al registrar
+// una OC con una tela nueva, o desde Telas → Agregar tela.
 import { prisma } from '@/lib/prisma';
+import { calcularPago, redondear, slugTipo } from '@/lib/reglas';
+import { refConColor } from '@/lib/formato';
 
 export function listarTelas({ busqueda = '', soloActivas = false } = {}) {
   const q = busqueda.trim();
@@ -9,14 +11,15 @@ export function listarTelas({ busqueda = '', soloActivas = false } = {}) {
   if (q) {
     where.OR = [
       { referencia: { contains: q, mode: 'insensitive' } },
+      { color: { contains: q, mode: 'insensitive' } },
       { nombre: { contains: q, mode: 'insensitive' } },
     ];
   }
   return prisma.tela.findMany({
     where,
     // Primero las habilitadas, luego las deshabilitadas.
-    orderBy: [{ activa: 'desc' }, { referencia: 'asc' }],
-    select: { id: true, referencia: true, nombre: true, fotoUrl: true, activa: true },
+    orderBy: [{ activa: 'desc' }, { referencia: 'asc' }, { color: 'asc' }],
+    select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true, activa: true },
   });
 }
 
@@ -37,12 +40,141 @@ export async function cambiarFotoTela(id, fotoUrl) {
 }
 
 /** Crea una tela en el catálogo (sin necesidad de una orden de compra). */
-export async function crearTela({ referencia, nombre }, fotoUrl = null) {
-  const existe = await prisma.tela.findUnique({ where: { referencia } });
+export async function crearTela({ referencia, nombre, color }, fotoUrl = null) {
+  // Una tela se identifica por referencia + color.
+  const existe = await prisma.tela.findFirst({ where: { referencia, color } });
   if (existe) {
     const extra = existe.activa ? '' : ' (está deshabilitada: puedes habilitarla en la lista)';
-    return { ok: false, errores: { referencia: `Ya existe una tela con la referencia ${referencia}${extra}` } };
+    const cual = color ? `${referencia} de color ${color}` : `${referencia} sin color`;
+    return { ok: false, errores: { referencia: `Ya existe la tela ${cual}${extra}` } };
   }
-  const tela = await prisma.tela.create({ data: { referencia, nombre, fotoUrl } });
+  // Si la referencia ya existe en otro color, se usa el mismo nombre de tela.
+  const otra = await prisma.tela.findFirst({ where: { referencia }, select: { nombre: true } });
+  const tela = await prisma.tela.create({ data: { referencia, nombre: otra?.nombre ?? nombre, color, fotoUrl } });
   return { ok: true, tela };
+}
+
+export function obtenerTela(id) {
+  return prisma.tela.findUnique({
+    where: { id },
+    select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true, activa: true },
+  });
+}
+
+/**
+ * Resumen de una categoría (tipo) de tela: sus colores con los rollos y metros recibidos.
+ * La categoría es el nombre de la tela; dentro de ella cada tela se distingue por su color.
+ * Cuenta los rollos de las telas que se quedaron: pedidos RECIBIDA (todas) y
+ * RECIBIDA_PARCIAL (solo las aceptadas). No descuenta lo que se haya usado después.
+ */
+export async function resumenPorTipo(slug) {
+  const telas = (
+    await prisma.tela.findMany({
+      orderBy: [{ activa: 'desc' }, { referencia: 'asc' }, { color: 'asc' }],
+      select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true, activa: true },
+    })
+  ).filter((t) => slugTipo(t.nombre) === slug);
+  if (!telas.length) return null;
+
+  const detalles = await prisma.ordenCompraDetalle.findMany({
+    where: { telaId: { in: telas.map((t) => t.id) }, recepcion: { isNot: null } },
+    select: {
+      telaId: true,
+      orden: { select: { estado: true } },
+      recepcion: { select: { resultado: true, rollos: { select: { metraje: true } } } },
+    },
+  });
+
+  const porTela = new Map(telas.map((t) => [t.id, { rollos: 0, metros: 0 }]));
+  for (const d of detalles) {
+    const { porLinea } = calcularPago(d.orden.estado, [{ subtotal: 0, resultado: d.recepcion.resultado }]);
+    if (porLinea[0] !== true) continue; // devuelta, anulada o aún sin cerrar
+    const acum = porTela.get(d.telaId);
+    acum.rollos += d.recepcion.rollos.length;
+    acum.metros += d.recepcion.rollos.reduce((s, r) => s + Number(r.metraje), 0);
+  }
+
+  const colores = telas.map((t) => ({
+    id: t.id,
+    color: t.color ?? t.referencia,
+    fotoUrl: t.fotoUrl,
+    activa: t.activa,
+    rollos: porTela.get(t.id).rollos,
+    metros: redondear(porTela.get(t.id).metros),
+  }));
+
+  return {
+    slug,
+    nombre: telas[0].nombre.trim(),
+    colores,
+    totalRollos: colores.reduce((s, c) => s + c.rollos, 0),
+    totalMetros: redondear(colores.reduce((s, c) => s + c.metros, 0)),
+  };
+}
+
+/**
+ * Todas las telas agrupadas por categoría (nombre, ej. Jacquard); dentro de cada una, sus colores.
+ * [{ slug, nombre, colores: [{ id, referencia, color, etiqueta, fotoUrl, activa }] }]
+ */
+export async function listarCategoriasTelas() {
+  const telas = await prisma.tela.findMany({
+    orderBy: [{ activa: 'desc' }, { referencia: 'asc' }, { color: 'asc' }],
+    select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true, activa: true },
+  });
+  const categorias = new Map();
+  for (const t of telas) {
+    const slug = slugTipo(t.nombre);
+    if (!categorias.has(slug)) categorias.set(slug, { slug, nombre: t.nombre.trim(), colores: [] });
+    categorias.get(slug).colores.push({
+      id: t.id,
+      referencia: t.referencia,
+      color: t.color,
+      // Cómo se muestra dentro de su categoría: el color (o la referencia si no tiene color).
+      etiqueta: t.color ?? t.referencia,
+      fotoUrl: t.fotoUrl,
+      activa: t.activa,
+    });
+  }
+  return [...categorias.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+}
+
+/** Pedidos (órdenes de compra) que incluyen alguna de las telas, con lo pedido de cada una. */
+export async function pedidosDeTelas(telaIds, limite = 100) {
+  if (!telaIds.length) return [];
+  const ordenes = await prisma.ordenCompra.findMany({
+    where: { detalles: { some: { telaId: { in: telaIds } } } },
+    orderBy: { id: 'desc' },
+    take: limite,
+    select: {
+      id: true,
+      numero: true,
+      fecha: true,
+      estado: true,
+      proveedor: { select: { nombre: true } },
+      detalles: {
+        where: { telaId: { in: telaIds } },
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          metraje: true,
+          tela: { select: { referencia: true, color: true } },
+          recepcion: { select: { resultado: true, _count: { select: { rollos: true } } } },
+        },
+      },
+    },
+  });
+  return ordenes.map((o) => ({
+    id: o.id,
+    numero: o.numero,
+    fecha: o.fecha.toISOString().slice(0, 10),
+    estado: o.estado,
+    proveedor: o.proveedor.nombre,
+    telas: o.detalles.map((d) => ({
+      id: d.id,
+      referencia: refConColor(d.tela.referencia, d.tela.color),
+      metraje: Number(d.metraje),
+      resultado: d.recepcion?.resultado ?? null,
+      rollos: d.recepcion?._count.rollos ?? null,
+    })),
+  }));
 }
