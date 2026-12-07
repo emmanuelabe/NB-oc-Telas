@@ -1,6 +1,6 @@
 // Generación de códigos QR en el servidor (librería "qrcode").
 import QRCode from 'qrcode';
-import { codigoQrTipo, codigoQrPedido, codigoQrColor } from './reglas';
+import { codigoQrTipo, codigoQrPedido, codigoQrColor, codigoQrRollo, codigoQrSinOc } from './reglas';
 
 /** Devuelve el QR como texto SVG (se ve nítido al imprimir a cualquier tamaño). */
 export function qrSvg(texto) {
@@ -18,3 +18,9 @@ export const qrPedidoSvg = (ordenDetalleId) => qrSvg(codigoQrPedido(ordenDetalle
 
 /** QR (SVG) de una tela en su color (referencia + color). */
 export const qrColorSvg = (telaId) => qrSvg(codigoQrColor(telaId));
+
+/** QR (SVG) de un rollo (se registra una sola vez al escanearlo). */
+export const qrRolloSvg = (rolloId) => qrSvg(codigoQrRollo(rolloId));
+
+/** QR (SVG) de un rollo solicitado sin orden de compra. */
+export const qrSinOcSvg = (rolloSinOcId) => qrSvg(codigoQrSinOc(rolloSinOcId));

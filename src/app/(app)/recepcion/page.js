@@ -7,15 +7,18 @@ export const metadata = { title: 'Pedidos por llegar · Nauty Blue' };
 
 export default async function RecepcionPage({ searchParams }) {
   await requerirRol('ADMIN', 'VERIFICADOR');
-  const { verificada } = await searchParams;
+  const { verificada, etiquetas } = await searchParams;
   const [pedidos, verificadas] = await Promise.all([listarPorLlegar(), listarVerificadas()]);
 
   return (
     <>
       <h1>Pedidos por llegar</h1>
       {typeof verificada === 'string' && (
-        <div className="alerta ok">
-          <strong>¡Listo!</strong> La verificación del pedido {verificada} quedó guardada.
+        <div className="alerta ok" style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <span><strong>¡Listo!</strong> La verificación del pedido {verificada} quedó guardada.</span>
+          {typeof etiquetas === 'string' && (
+            <Link href={`/recepcion/etiquetas/${etiquetas}`} className="boton pequeno">🏷 Imprimir QR de los rollos</Link>
+          )}
         </div>
       )}
       <p className="ayuda">Cuando llegue un pedido, búscalo en la lista y presiona <strong>Verificar</strong> para registrar los rollos que llegaron.</p>

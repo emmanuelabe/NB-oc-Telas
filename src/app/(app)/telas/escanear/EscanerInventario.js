@@ -119,9 +119,30 @@ function Camara({ onLeer, pausado }) {
 
 /** Ficha con la información de la tela (y del pedido, si el QR es de un pedido). */
 function FichaEscaneo({ info, puedeVerPedidos }) {
-  const { tela, pedido, llegada } = info;
+  const { tela, pedido, llegada, rollo } = info;
   return (
     <div className="tarjeta ficha-escaneo">
+      {rollo && (
+        <div className="ficha-rollo">
+          <div>
+            <div className="nota">Rollo {rollo.codigo}</div>
+            <strong>
+              {rollo.numero ? `${rollo.numero} de ${rollo.total}` : 'QR solicitado sin OC'}
+              {rollo.metraje !== null && ` · ${formatoNumero(rollo.metraje)} m`}
+            </strong>
+          </div>
+          <div className="nota" style={{ textAlign: 'right' }}>
+            {rollo.registradoEn ? (
+              <>
+                Registrado el {formatoFechaHora(rollo.registradoEn)}
+                {rollo.registradoPor && <> · {rollo.registradoPor}</>}
+              </>
+            ) : (
+              'Sin registrar'
+            )}
+          </div>
+        </div>
+      )}
       <div className="ficha-tela">
         {tela.fotoUrl ? <img src={tela.fotoUrl} alt={tela.referencia} /> : <div className="sin-foto">Sin foto</div>}
         <div>
@@ -186,6 +207,14 @@ function FichaEscaneo({ info, puedeVerPedidos }) {
             <p className="nota" style={{ marginTop: 0 }}>Este pedido aún no ha llegado (no se ha verificado).</p>
           )}
         </>
+      ) : info.sinOc ? (
+        <>
+          <h3>Sin orden de compra</h3>
+          <p style={{ marginTop: 0 }}>
+            QR solicitado sin OC el {formatoFechaHora(info.sinOc.solicitadoEn)} por {info.sinOc.solicitadoPor}.
+            {info.sinOc.observacion && <span className="nota"> Motivo: {info.sinOc.observacion}</span>}
+          </p>
+        </>
       ) : (
         <p className="nota">
           {info.sinLlegada
@@ -195,8 +224,8 @@ function FichaEscaneo({ info, puedeVerPedidos }) {
       )}
 
       <p className="nota" style={{ marginBottom: 0 }}>
-        Escaneado {info.escaneos} {info.escaneos === 1 ? 'vez' : 'veces'}
-        {pedido && !info.pedidoEsUltimo ? ' en este pedido' : ''}.
+        Rollos registrados {pedido && !info.pedidoEsUltimo ? 'de esta tela en este pedido' : 'de esta tela'}: {info.escaneos}
+        {pedido && !info.pedidoEsUltimo && llegada ? ` de ${llegada.rollos}` : ''}.
       </p>
     </div>
   );
@@ -236,10 +265,20 @@ export default function EscanerInventario({ recientesIniciales, registrar, quita
         if (r.ok) {
           setInfo(r.info);
           const t = r.info.tela;
-          setMensaje({
-            tipo: 'ok',
-            texto: `✓ Guardado: ${t.referencia}${t.color ? ` · ${t.color}` : ''}${r.info.pedido ? ` — pedido ${r.info.pedido.numero}` : ''}`,
-          });
+          const tela = `${t.referencia}${t.color ? ` · ${t.color}` : ''}`;
+          const ro = r.info.rollo;
+          if (r.registrado === true) {
+            setMensaje({
+              tipo: 'ok',
+              texto: r.info.pedido
+                ? `✓ Rollo ${ro.codigo} registrado: ${tela} — rollo ${ro.numero} de ${ro.total} (${formatoNumero(ro.metraje)} m), pedido ${r.info.pedido.numero}`
+                : `✓ Rollo ${ro.codigo} registrado: ${tela} — QR solicitado sin OC`,
+            });
+          } else if (r.registrado === false) {
+            setMensaje({ tipo: 'aviso', texto: `El rollo ${ro.codigo} ya estaba registrado: solo se muestra su información (${tela}).` });
+          } else {
+            setMensaje({ tipo: 'aviso', texto: `Información de ${tela} (este QR no registra rollos).` });
+          }
           avisar(true);
         } else {
           setMensaje({ tipo: 'error', texto: r.error });
@@ -292,11 +331,11 @@ export default function EscanerInventario({ recientesIniciales, registrar, quita
   }
 
   function quitarEscaneo(id) {
-    if (!window.confirm('¿Quitar este escaneo?')) return;
+    if (!window.confirm('¿Quitar este registro? El rollo quedará sin registrar y se podrá volver a escanear.')) return;
     iniciarTransicion(async () => {
       const r = await quitar(id);
       if (r.recientes) setRecientes(r.recientes);
-      setMensaje(r.ok ? { tipo: 'ok', texto: 'Escaneo quitado' } : { tipo: 'error', texto: r.error });
+      setMensaje(r.ok ? { tipo: 'ok', texto: 'Registro quitado' } : { tipo: 'error', texto: r.error });
     });
   }
 
@@ -324,20 +363,22 @@ export default function EscanerInventario({ recientesIniciales, registrar, quita
           </div>
         </form>
 
-        {mensaje && <div className={`alerta ${mensaje.tipo === 'ok' ? 'ok' : 'error'} mensaje-escaneo`}>{mensaje.texto}</div>}
+        {mensaje && <div className={`alerta ${mensaje.tipo} mensaje-escaneo`}>{mensaje.texto}</div>}
       </div>
 
       {info && <FichaEscaneo info={info} puedeVerPedidos={puedeVerPedidos} />}
 
       {recientes.length > 0 && (
         <details className="tarjeta historial-escaneos">
-          <summary>Últimos escaneos ({recientes.length})</summary>
+          <summary>Últimos rollos registrados ({recientes.length})</summary>
           <ul className="lista-ingresos">
             {recientes.map((e) => (
               <li key={e.id}>
                 <span>
                   <strong>{e.referencia}</strong>
-                  {e.numero && ` · pedido ${e.numero}`}
+                  {e.rollo && ` · ${e.rollo.codigo}`}
+                  {e.rollo?.metraje != null && ` (${formatoNumero(e.rollo.metraje)} m)`}
+                  {e.numero ? ` · pedido ${e.numero}` : ' · QR solicitado sin OC'}
                   <span className="nota" style={{ display: 'block' }}>
                     {formatoFechaHora(e.fecha)} · {e.usuario}
                   </span>

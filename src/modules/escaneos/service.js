@@ -1,16 +1,18 @@
-// Escáner (prueba, apartado "Telas → Escáner"): se escanea el QR (con la cámara del celular o
-// con una pistola lectora) y se guarda en la base de datos (tabla escaneos_rollo) con la tela,
-// el pedido (si el QR es de un pedido), fecha, hora y quién escaneó. Además devuelve la
-// información de la tela y del pedido para mostrarla en pantalla.
-// QR de un pedido: "NB-PED:<id de la línea de la orden>" (distingue referencia + color y pedido).
-// QR de la tela sin pedido: "NB-TIPO:<nombre>" (se guarda en el primer color de esa tela).
+// Escáner (apartado "Telas → Escáner"), con la cámara del celular o con una pistola lectora.
+// - QR de un rollo ("NB-ROLLO:<id>", o "NB-SOC:<id>" si se solicitó sin orden de compra):
+//   la PRIMERA vez el rollo queda registrado en su tela
+//   (tabla escaneos_rollo, con su pedido, fecha, hora y quién escaneó). Si se vuelve a
+//   escanear, no se guarda nada: solo se muestra su información.
+// - QR de la tela de un pedido ("NB-PED:<id>"), de una tela en su color ("NB-COLOR:<id>") o
+//   antiguos: solo muestran información, no guardan nada.
 import { prisma } from '@/lib/prisma';
 import { leerCodigoQr, slugTipo, calcularPago, redondear } from '@/lib/reglas';
-import { refConColor, deFechaDB } from '@/lib/formato';
+import { refConColor, deFechaDB, idRollo, idRolloSinOc } from '@/lib/formato';
 
-/** Últimos escaneos, para revisar y quitar errores. */
+/** Últimos rollos registrados, para revisar y quitar errores. */
 export async function ultimosEscaneos(limite = 30) {
   const escaneos = await prisma.escaneoRollo.findMany({
+    where: { OR: [{ recepcionRolloId: { not: null } }, { rolloSinOcId: { not: null } }] },
     orderBy: { id: 'desc' },
     take: limite,
     select: {
@@ -19,6 +21,8 @@ export async function ultimosEscaneos(limite = 30) {
       usuario: { select: { nombre: true } },
       tela: { select: { referencia: true, nombre: true, color: true } },
       ordenDetalle: { select: { orden: { select: { numero: true } } } },
+      rollo: { select: { id: true, numero: true, metraje: true } },
+      rolloSinOc: { select: { id: true, metraje: true } },
     },
   });
   return escaneos.map((e) => ({
@@ -27,6 +31,11 @@ export async function ultimosEscaneos(limite = 30) {
     referencia: refConColor(e.tela.referencia, e.tela.color),
     nombre: e.tela.nombre,
     numero: e.ordenDetalle?.orden.numero ?? null,
+    rollo: e.rollo
+      ? { codigo: idRollo(e.rollo.id), numero: e.rollo.numero, metraje: Number(e.rollo.metraje) }
+      : e.rolloSinOc
+        ? { codigo: idRolloSinOc(e.rolloSinOc.id), numero: null, metraje: e.rolloSinOc.metraje === null ? null : Number(e.rolloSinOc.metraje) }
+        : null,
     usuario: e.usuario.nombre,
   }));
 }
@@ -69,7 +78,7 @@ export async function infoTelaPedido(ordenDetalleId) {
           recepcion: { select: { fechaLlegada: true, verificador: { select: { nombre: true } } } },
         },
       },
-      _count: { select: { escaneos: true } },
+      _count: { select: { escaneos: { where: { recepcionRolloId: { not: null } } } } },
     },
   });
   if (!d) return null;
@@ -108,7 +117,7 @@ export async function infoTelaPedido(ordenDetalleId) {
 export async function infoTelaColor(telaId) {
   const [ultimaLinea, escaneos] = await Promise.all([
     prisma.ordenCompraDetalle.findFirst({ where: { telaId }, orderBy: { id: 'desc' }, select: { id: true } }),
-    prisma.escaneoRollo.count({ where: { telaId } }),
+    prisma.escaneoRollo.count({ where: { telaId, OR: [{ recepcionRolloId: { not: null } }, { rolloSinOcId: { not: null } }] } }),
   ]);
   if (ultimaLinea) {
     const info = await infoTelaPedido(ultimaLinea.id);
@@ -121,51 +130,231 @@ export async function infoTelaColor(telaId) {
   return { telaId, tela: datosTela(tela), pedido: null, llegada: null, sinLlegada: true, escaneos };
 }
 
+/** Información de un rollo: la de su tela en el pedido, más el número, metraje y registro. */
+async function infoRollo(rolloId) {
+  const rollo = await prisma.recepcionRollo.findUnique({
+    where: { id: rolloId },
+    select: {
+      id: true,
+      numero: true,
+      metraje: true,
+      detalle: { select: { ordenDetalleId: true, ordenDetalle: { select: { telaId: true } }, _count: { select: { rollos: true } } } },
+      registro: { select: { escaneadoEn: true, usuario: { select: { nombre: true } } } },
+    },
+  });
+  if (!rollo) return null;
+  const info = await infoTelaPedido(rollo.detalle.ordenDetalleId);
+  return {
+    ...info,
+    rollo: {
+      id: rollo.id,
+      codigo: idRollo(rollo.id),
+      numero: rollo.numero,
+      total: rollo.detalle._count.rollos,
+      metraje: Number(rollo.metraje),
+      registradoEn: rollo.registro?.escaneadoEn.toISOString() ?? null,
+      registradoPor: rollo.registro?.usuario.nombre ?? null,
+    },
+  };
+}
+
+/** Información de un rollo solicitado sin orden de compra. */
+async function infoSinOc(rolloSinOcId) {
+  const r = await prisma.rolloSinOc.findUnique({
+    where: { id: rolloSinOcId },
+    select: {
+      id: true,
+      metraje: true,
+      observacion: true,
+      solicitadoEn: true,
+      solicitadoPor: { select: { nombre: true } },
+      tela: { select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true } },
+      registro: { select: { escaneadoEn: true, usuario: { select: { nombre: true } } } },
+    },
+  });
+  if (!r) return null;
+  const escaneos = await prisma.escaneoRollo.count({
+    where: { telaId: r.tela.id, OR: [{ recepcionRolloId: { not: null } }, { rolloSinOcId: { not: null } }] },
+  });
+  return {
+    telaId: r.tela.id,
+    tela: datosTela(r.tela),
+    pedido: null,
+    llegada: null,
+    escaneos,
+    sinOc: {
+      solicitadoEn: r.solicitadoEn.toISOString(),
+      solicitadoPor: r.solicitadoPor.nombre,
+      observacion: r.observacion,
+    },
+    rollo: {
+      id: r.id,
+      codigo: idRolloSinOc(r.id),
+      numero: null,
+      total: null,
+      metraje: r.metraje === null ? null : Number(r.metraje),
+      registradoEn: r.registro?.escaneadoEn.toISOString() ?? null,
+      registradoPor: r.registro?.usuario.nombre ?? null,
+    },
+  };
+}
+
 /**
- * Guarda un escaneo y devuelve la información para mostrar:
- * { ok, info: { tela, pedido?, llegada?, escaneos } }
+ * Procesa un escaneo. Solo el QR de un rollo guarda algo (la primera vez); los demás QR solo
+ * traen la información. Devuelve { ok, registrado, info }:
+ *  registrado = true  -> el rollo se acaba de registrar
+ *  registrado = false -> el rollo ya estaba registrado (no se guardó nada)
+ *  registrado = null  -> QR de consulta (no se guarda nada)
  */
 export async function registrarEscaneo(usuarioId, codigo) {
   const texto = String(codigo ?? '').trim().slice(0, 300);
   const leido = leerCodigoQr(texto);
   if (!leido) return { ok: false, error: 'No se leyó ningún código' };
 
-  // QR de una tela dentro de un pedido.
+  // QR de un rollo: se registra una sola vez.
+  if (leido.rolloId) {
+    const info = await infoRollo(leido.rolloId);
+    if (!info) return { ok: false, error: `El código "${texto}" no corresponde a ningún rollo` };
+    if (info.rollo.registradoEn) return { ok: true, registrado: false, info };
+    try {
+      await prisma.escaneoRollo.create({
+        data: {
+          telaId: info.telaId,
+          ordenDetalleId: info.ordenDetalleId,
+          recepcionRolloId: info.rollo.id,
+          usuarioId,
+          codigo: texto,
+        },
+      });
+    } catch (error) {
+      // Otro equipo lo registró al mismo tiempo: ya está registrado.
+      if (error?.code === 'P2002') return { ok: true, registrado: false, info: await infoRollo(leido.rolloId) };
+      throw error;
+    }
+    return { ok: true, registrado: true, info: await infoRollo(leido.rolloId) };
+  }
+
+  // QR de un rollo solicitado sin orden de compra: también se registra una sola vez.
+  if (leido.rolloSinOcId) {
+    const info = await infoSinOc(leido.rolloSinOcId);
+    if (!info) return { ok: false, error: `El código "${texto}" no corresponde a ningún rollo` };
+    if (info.rollo.registradoEn) return { ok: true, registrado: false, info };
+    try {
+      await prisma.escaneoRollo.create({
+        data: { telaId: info.telaId, rolloSinOcId: info.rollo.id, usuarioId, codigo: texto },
+      });
+    } catch (error) {
+      if (error?.code === 'P2002') return { ok: true, registrado: false, info: await infoSinOc(leido.rolloSinOcId) };
+      throw error;
+    }
+    return { ok: true, registrado: true, info: await infoSinOc(leido.rolloSinOcId) };
+  }
+
+  // QR de la tela de un pedido: solo información.
   if (leido.ordenDetalleId) {
-    const linea = await prisma.ordenCompraDetalle.findUnique({
-      where: { id: leido.ordenDetalleId },
-      select: { id: true, telaId: true },
-    });
-    if (!linea) return { ok: false, error: `El código "${texto}" no corresponde a ningún pedido` };
-    await prisma.escaneoRollo.create({ data: { telaId: linea.telaId, ordenDetalleId: linea.id, usuarioId, codigo: texto } });
-    return { ok: true, info: await infoTelaPedido(linea.id) };
+    const info = await infoTelaPedido(leido.ordenDetalleId);
+    if (!info) return { ok: false, error: `El código "${texto}" no corresponde a ningún pedido` };
+    return { ok: true, registrado: null, info };
   }
 
-  // QR de una tela en su color: se guarda la tela y se muestra su último pedido.
+  // QR de una tela en su color: solo información (la tela y su último pedido).
   if (leido.telaId) {
-    const tela = await prisma.tela.findUnique({ where: { id: leido.telaId }, select: { id: true } });
-    if (!tela) return { ok: false, error: `El código "${texto}" no corresponde a ninguna tela registrada` };
-    await prisma.escaneoRollo.create({ data: { telaId: tela.id, usuarioId, codigo: texto } });
-    return { ok: true, info: await infoTelaColor(tela.id) };
+    const existe = await prisma.tela.findUnique({ where: { id: leido.telaId }, select: { id: true } });
+    if (!existe) return { ok: false, error: `El código "${texto}" no corresponde a ninguna tela registrada` };
+    return { ok: true, registrado: null, info: await infoTelaColor(existe.id) };
   }
 
-  // QR antiguo de la tela (por nombre) o referencia escrita a mano.
+  // QR antiguo de la tela (por nombre) o referencia escrita a mano: solo información.
   const telas = await prisma.tela.findMany({
     orderBy: [{ activa: 'desc' }, { referencia: 'asc' }, { color: 'asc' }],
-    select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true },
+    select: { id: true, referencia: true, nombre: true },
   });
   const tela = leido.tipo
     ? telas.find((t) => slugTipo(t.nombre) === leido.tipo)
     : telas.find((t) => t.referencia === leido.referencia);
   if (!tela) return { ok: false, error: `El código "${texto}" no corresponde a ninguna tela registrada` };
-
-  await prisma.escaneoRollo.create({ data: { telaId: tela.id, usuarioId, codigo: texto } });
-  const escaneos = await prisma.escaneoRollo.count({ where: { telaId: tela.id } });
-  return { ok: true, info: { telaId: tela.id, tela: datosTela(tela), pedido: null, llegada: null, escaneos } };
+  return { ok: true, registrado: null, info: await infoTelaColor(tela.id) };
 }
 
-/** Quita un escaneo hecho por error. */
+/** Quita el registro de un rollo hecho por error (el rollo vuelve a quedar sin registrar). */
 export async function quitarEscaneo(escaneoId) {
   const { count } = await prisma.escaneoRollo.deleteMany({ where: { id: escaneoId } });
-  return count ? { ok: true } : { ok: false, error: 'No se pudo quitar ese escaneo' };
+  return count ? { ok: true } : { ok: false, error: 'No se pudo quitar ese registro' };
+}
+
+/**
+ * Rollos registrados de unas telas (los más recientes primero), con ID, metraje y pedido donde
+ * llegó (o "QR solicitado sin OC").
+ */
+export async function rollosRegistrados(telaIds, limite = 300) {
+  if (!telaIds.length) return [];
+  const registros = await prisma.escaneoRollo.findMany({
+    where: { telaId: { in: telaIds }, OR: [{ recepcionRolloId: { not: null } }, { rolloSinOcId: { not: null } }] },
+    orderBy: { id: 'desc' },
+    take: limite,
+    select: {
+      id: true,
+      escaneadoEn: true,
+      usuario: { select: { nombre: true } },
+      tela: { select: { referencia: true, color: true } },
+      ordenDetalle: { select: { orden: { select: { id: true, numero: true } } } },
+      rollo: { select: { id: true, numero: true, metraje: true, detalle: { select: { _count: { select: { rollos: true } } } } } },
+      rolloSinOc: { select: { id: true, metraje: true } },
+    },
+  });
+  return registros.map((e) => ({
+    id: e.id,
+    codigo: e.rollo ? idRollo(e.rollo.id) : idRolloSinOc(e.rolloSinOc.id),
+    sinOc: !e.rollo,
+    referencia: e.tela.referencia,
+    color: e.tela.color,
+    rollo: e.rollo?.numero ?? null,
+    totalRollos: e.rollo?.detalle._count.rollos ?? null,
+    metraje: e.rollo ? Number(e.rollo.metraje) : e.rolloSinOc.metraje === null ? null : Number(e.rolloSinOc.metraje),
+    ordenId: e.ordenDetalle?.orden.id ?? null,
+    numero: e.ordenDetalle?.orden.numero ?? null,
+    fecha: e.escaneadoEn.toISOString(),
+    usuario: e.usuario.nombre,
+  }));
+}
+
+/** Crea rollos con QR solicitado sin orden de compra. Devuelve sus ids. */
+export async function solicitarRollosSinOc(telaId, usuarioId, { cantidad, metraje, observacion }) {
+  const tela = await prisma.tela.findUnique({ where: { id: telaId }, select: { id: true } });
+  if (!tela) return { ok: false, error: 'La tela no existe' };
+  const creados = await prisma.$transaction(
+    Array.from({ length: cantidad }, () =>
+      prisma.rolloSinOc.create({
+        data: { telaId, metraje: metraje ?? null, observacion: observacion || null, solicitadoPorId: usuarioId },
+        select: { id: true },
+      }),
+    ),
+  );
+  return { ok: true, ids: creados.map((c) => c.id) };
+}
+
+/** Rollos solicitados sin orden de compra de una tela (los más recientes primero). */
+export async function listarRollosSinOc(telaId) {
+  const rollos = await prisma.rolloSinOc.findMany({
+    where: { telaId },
+    orderBy: { id: 'desc' },
+    take: 200,
+    select: {
+      id: true,
+      metraje: true,
+      observacion: true,
+      solicitadoEn: true,
+      solicitadoPor: { select: { nombre: true } },
+      registro: { select: { escaneadoEn: true } },
+    },
+  });
+  return rollos.map((r) => ({
+    id: r.id,
+    codigo: idRolloSinOc(r.id),
+    metraje: r.metraje === null ? null : Number(r.metraje),
+    observacion: r.observacion,
+    solicitadoEn: r.solicitadoEn.toISOString(),
+    solicitadoPor: r.solicitadoPor.nombre,
+    registradoEn: r.registro?.escaneadoEn.toISOString() ?? null,
+  }));
 }

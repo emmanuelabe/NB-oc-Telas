@@ -2,12 +2,14 @@ import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
 import { listarCategoriasTelas, pedidosDeTelas } from '@/modules/telas/service';
 import { cambiarFotoTelaAction, crearTelaAction, cambiarActivaTelaAction } from '@/modules/telas/actions';
-import { formatoNumero, ESTADOS_ORDEN, RESULTADOS_RECEPCION } from '@/lib/formato';
+import { formatoNumero, formatoFechaHora, ESTADOS_ORDEN, RESULTADOS_RECEPCION } from '@/lib/formato';
+import { redondear } from '@/lib/reglas';
 import NuevaTelaForm from './NuevaTelaForm';
 import ListaTelas from './ListaTelas';
 import CambiarFoto from './CambiarFoto';
 import BotonActivaTela from './BotonActivaTela';
 import { qrColorSvg } from '@/lib/qr';
+import { rollosRegistrados } from '@/modules/escaneos/service';
 
 export const metadata = { title: 'Telas · Nauty Blue' };
 
@@ -28,7 +30,8 @@ export default async function TelasPage({ searchParams }) {
   const elegida = categorias.find((c) => c.slug === texto(sp.tipo)) ?? null;
   const colorElegido = elegida?.colores.find((c) => String(c.id) === texto(sp.tela)) ?? null;
   const idsFiltro = elegida ? (colorElegido ? [colorElegido.id] : elegida.colores.map((c) => c.id)) : [];
-  const pedidos = elegida ? await pedidosDeTelas(idsFiltro) : [];
+  const [pedidos, rollos] = elegida ? await Promise.all([pedidosDeTelas(idsFiltro), rollosRegistrados(idsFiltro)]) : [[], []];
+  const metrosRollos = rollos.reduce((s, r) => s + (r.metraje ?? 0), 0);
   // Cada color de la tela tiene su propio QR.
   const qrs = elegida
     ? Object.fromEntries(await Promise.all(elegida.colores.map(async (c) => [c.id, await qrColorSvg(c.id)])))
@@ -105,11 +108,13 @@ export default async function TelasPage({ searchParams }) {
                             <td data-label="Referencia">{c.referencia}</td>
                             <td className="celda-accion">
                               {!puedeEditar && (
-                                <Link href={`/telas/${c.id}/qr`} className="boton secundario pequeno">🏷 Imprimir QR</Link>
+                                <div className="acciones-tela" style={{ marginTop: 0 }}>
+                                  <Link href={`/telas/${c.id}/sin-oc`} className="boton secundario pequeno">🏷 Imprimir QR sin OC</Link>
+                                </div>
                               )}
                               {puedeEditar && (
                                 <div className="acciones-tela" style={{ marginTop: 0 }}>
-                                  <Link href={`/telas/${c.id}/qr`} className="boton secundario pequeno">🏷 Imprimir QR</Link>
+                                  <Link href={`/telas/${c.id}/sin-oc`} className="boton secundario pequeno">🏷 Imprimir QR sin OC</Link>
                                   {esAdmin && c.activa && <CambiarFoto accion={cambiarFotoTelaAction.bind(null, c.id)} />}
                                   <BotonActivaTela
                                     id={c.id}
@@ -129,7 +134,7 @@ export default async function TelasPage({ searchParams }) {
 
                 {elegida.colores.length > 1 && (
                   <div className="chips-color">
-                    <span className="nota">Ver pedidos de:</span>
+                    <span className="nota">Ver rollos y pedidos de:</span>
                     <Link href={enlace(null)} scroll={false} className={`chip ${colorElegido ? '' : 'activo'}`}>Todos los colores</Link>
                     {elegida.colores.map((c) => (
                       <Link key={c.id} href={enlace(c.id)} scroll={false} className={`chip ${colorElegido?.id === c.id ? 'activo' : ''}`}>
@@ -138,6 +143,63 @@ export default async function TelasPage({ searchParams }) {
                     ))}
                   </div>
                 )}
+
+                <h2>
+                  Rollos{colorElegido ? ` · ${colorElegido.etiqueta}` : ''} ({rollos.length})
+                </h2>
+                <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
+                  {rollos.length === 0 ? (
+                    <p className="vacio">
+                      Aún no hay rollos registrados. Cada rollo se registra al escanear su QR en el Escáner (las etiquetas de
+                      los rollos salen después de verificar el pedido; sin pedido, usa &quot;Imprimir QR sin OC&quot;).
+                    </p>
+                  ) : (
+                    <table className="tabla-apilable">
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Color</th>
+                          <th>Rollo</th>
+                          <th className="num">Metraje</th>
+                          <th>Pedido donde llegó</th>
+                          <th>Registrado</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rollos.map((r) => (
+                          <tr key={r.id}>
+                            <td data-label="ID" className="celda-titulo">{r.codigo}</td>
+                            <td data-label="Color">{r.color ?? r.referencia}</td>
+                            <td data-label="Rollo">{r.rollo ? `${r.rollo} de ${r.totalRollos}` : '—'}</td>
+                            <td data-label="Metraje" className="num">{r.metraje !== null ? `${formatoNumero(r.metraje)} m` : '—'}</td>
+                            <td data-label="Pedido donde llegó">
+                              {r.sinOc ? (
+                                <span className="etiqueta PENDIENTE">QR solicitado sin OC</span>
+                              ) : !r.numero ? (
+                                '—'
+                              ) : puedeEditar ? (
+                                <Link href={`/ordenes/${r.ordenId}`}>{r.numero}</Link>
+                              ) : (
+                                r.numero
+                              )}
+                            </td>
+                            <td data-label="Registrado">
+                              {formatoFechaHora(r.fecha)}
+                              <span className="nota"> · {r.usuario}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <td colSpan={3}>Total</td>
+                          <td className="num">{formatoNumero(redondear(metrosRollos))} m</td>
+                          <td colSpan={2} />
+                        </tr>
+                      </tfoot>
+                    </table>
+                  )}
+                </div>
 
                 <h2>Pedidos de {elegida.nombre}{colorElegido ? ` · ${colorElegido.etiqueta}` : ''}</h2>
                 <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>

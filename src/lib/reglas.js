@@ -107,12 +107,22 @@ export function codigoQrTipo(slug, appUrl = '') {
 export const PREFIJO_QR_PEDIDO = 'NB-PED:';
 export const codigoQrPedido = (ordenDetalleId) => `${PREFIJO_QR_PEDIDO}${ordenDetalleId}`;
 
+/** Código QR de un rollo (de la verificación): se registra una sola vez. Ej.: "NB-ROLLO:340". */
+export const PREFIJO_QR_ROLLO = 'NB-ROLLO:';
+export const codigoQrRollo = (rolloId) => `${PREFIJO_QR_ROLLO}${rolloId}`;
+
+/** Código QR de un rollo solicitado sin orden de compra. Ej.: "NB-SOC:3". */
+export const PREFIJO_QR_SIN_OC = 'NB-SOC:';
+export const codigoQrSinOc = (rolloSinOcId) => `${PREFIJO_QR_SIN_OC}${rolloSinOcId}`;
+
 /** Código QR de una tela en su color (referencia + color), sin pedido. Ej.: "NB-COLOR:12". */
 export const PREFIJO_QR_COLOR = 'NB-COLOR:';
 export const codigoQrColor = (telaId) => `${PREFIJO_QR_COLOR}${telaId}`;
 
 /**
  * Interpreta lo que leyó el escáner (cámara o pistola):
+ *  - "NB-ROLLO:340"                           -> { rolloId: 340 }        (un rollo de un pedido)
+ *  - "NB-SOC:3"                               -> { rolloSinOcId: 3 }     (rollo solicitado sin OC)
  *  - "NB-PED:57"                              -> { ordenDetalleId: 57 }  (tela de un pedido)
  *  - "NB-COLOR:12"                            -> { telaId: 12 }          (tela en su color)
  *  - "NB-TIPO:lana" o ".../telas/tipo/lana"  -> { tipo: 'lana' }       (QR de la tela, sin pedido)
@@ -124,6 +134,10 @@ export const codigoQrColor = (telaId) => `${PREFIJO_QR_COLOR}${telaId}`;
 export function leerCodigoQr(texto) {
   const t = String(texto ?? '').trim();
   if (!t) return null;
+  const rollo = t.match(/^NB.ROLLO.(\d+)$/i);
+  if (rollo) return { rolloId: Number(rollo[1]) };
+  const sinOc = t.match(/^NB.SOC.(\d+)$/i);
+  if (sinOc) return { rolloSinOcId: Number(sinOc[1]) };
   const pedido = t.match(/^NB.PED.(\d+)$/i);
   if (pedido) return { ordenDetalleId: Number(pedido[1]) };
   const color = t.match(/^NB.COLOR.(\d+)$/i);

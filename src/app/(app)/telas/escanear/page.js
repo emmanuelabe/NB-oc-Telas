@@ -21,8 +21,9 @@ export default async function EscanearInventarioPage() {
         <Link href="/telas">← Telas</Link>
       </div>
       <p className="ayuda">
-        Escanea el QR con la <strong>cámara</strong> o con la <strong>pistola</strong>: se guarda en la base de datos y se
-        muestra la información de la tela y de su pedido. Los QR de cada pedido se imprimen desde el detalle de la orden.
+        Escanea con la <strong>cámara</strong> o con la <strong>pistola</strong>. El QR de un <strong>rollo</strong> (etiquetas
+        que salen después de verificar el pedido) lo registra en su tela la primera vez; si se vuelve a escanear, solo muestra
+        su información. Los demás QR (de la tela o de la tela en un pedido) solo muestran información.
       </p>
       <EscanerInventario
         recientesIniciales={recientes}

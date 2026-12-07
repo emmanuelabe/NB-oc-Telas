@@ -51,6 +51,7 @@ model Usuario {
   recepciones  Recepcion[]
   cambiosEstado CambioEstadoOrden[]
   escaneos     EscaneoRollo[]
+  rollosSinOc  RolloSinOc[]
 
   @@map("usuarios")
 }
@@ -80,6 +81,7 @@ model Tela {
   activa     Boolean              @default(true) // deshabilitada = no se puede usar en nuevas órdenes
   detalles   OrdenCompraDetalle[]
   escaneos   EscaneoRollo[]
+  rollosSinOc RolloSinOc[]
 
   @@index([referencia])
   @@map("telas")
@@ -168,6 +170,7 @@ model RecepcionRollo {
   numero             Int
   metraje            Decimal          @db.Decimal(12, 2)
   detalle            RecepcionDetalle @relation(fields: [recepcionDetalleId], references: [id], onDelete: Cascade)
+  registro           EscaneoRollo?    // escaneo con el que el rollo quedó registrado (uno solo)
 
   @@unique([recepcionDetalleId, numero])
   @@map("recepciones_rollos")
@@ -190,22 +193,46 @@ model CambioEstadoOrden {
   @@map("cambios_estado_orden")
 }
 
-// Cada vez que se escanea el QR de un rollo (Telas e inventario → Escanear rollos): el rollo
-// entra al inventario de esa tela. Puede ir unido a la tela de un pedido (ordenDetalleId) o no.
-// (Prueba: por ahora no se toma en cuenta el metraje.)
+// Registro de un rollo al escanear su QR (Telas → Escáner). Va unido a la tela, a la línea del
+// pedido y al rollo de la verificación (de ahí su número y metraje).
 model EscaneoRollo {
   id             Int                 @id @default(autoincrement())
   telaId         Int                 @map("tela_id")
   ordenDetalleId Int?                @map("orden_detalle_id")
+  // Rollo registrado con este escaneo (QR del rollo). Un rollo se registra una sola vez:
+  // si se vuelve a escanear, solo se muestra su información.
+  recepcionRolloId Int?              @unique @map("recepcion_rollo_id")
+  // Rollo con QR solicitado sin orden de compra (también se registra una sola vez).
+  rolloSinOcId   Int?                @unique @map("rollo_sin_oc_id")
   usuarioId      Int                 @map("usuario_id")
   codigo         String              // lo que leyó el escáner
   escaneadoEn    DateTime            @default(now()) @map("escaneado_en")
   tela           Tela                @relation(fields: [telaId], references: [id])
   ordenDetalle   OrdenCompraDetalle? @relation(fields: [ordenDetalleId], references: [id], onDelete: Cascade)
+  rollo          RecepcionRollo?     @relation(fields: [recepcionRolloId], references: [id], onDelete: Cascade)
+  rolloSinOc     RolloSinOc?         @relation(fields: [rolloSinOcId], references: [id], onDelete: Cascade)
   usuario        Usuario             @relation(fields: [usuarioId], references: [id])
 
   @@index([telaId])
   @@index([ordenDetalleId])
   @@index([usuarioId])
   @@map("escaneos_rollo")
+}
+
+// Rollo con QR solicitado SIN orden de compra (caso excepcional). Tiene su propio ID (SOC-00001)
+// y su QR; al escanearlo la primera vez queda registrado en los rollos de su tela.
+model RolloSinOc {
+  id              Int           @id @default(autoincrement())
+  telaId          Int           @map("tela_id")
+  metraje         Decimal?      @db.Decimal(12, 2) // opcional
+  observacion     String?       @db.VarChar(300) // motivo de la solicitud (opcional)
+  solicitadoPorId Int           @map("solicitado_por_id")
+  solicitadoEn    DateTime      @default(now()) @map("solicitado_en")
+  tela            Tela          @relation(fields: [telaId], references: [id])
+  solicitadoPor   Usuario       @relation(fields: [solicitadoPorId], references: [id])
+  registro        EscaneoRollo?
+
+  @@index([telaId])
+  @@index([solicitadoPorId])
+  @@map("rollos_sin_oc")
 }

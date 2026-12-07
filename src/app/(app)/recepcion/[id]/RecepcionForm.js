@@ -129,7 +129,15 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
     iniciarTransicion(async () => {
       const respuesta = await guardar(formData);
       if (respuesta?.ok) {
-        router.push(`/recepcion?verificada=${encodeURIComponent(pedido.numero)}`);
+        // Si quedaron rollos recibidos, se pregunta si se quieren imprimir sus QR.
+        const final = todoBien ? 'RECIBIDA' : estadoElegido;
+        const hayRollos =
+          final !== 'DEVUELTA' && estados.some((e) => e.resultado === 'ACEPTADA' && e.rollosValidos.length > 0);
+        router.push(
+          hayRollos
+            ? `/recepcion/etiquetas/${pedido.id}?verificada=1`
+            : `/recepcion?verificada=${encodeURIComponent(pedido.numero)}`,
+        );
         router.refresh();
       } else {
         setErrores(respuesta?.errores ?? ['Ocurrió un error inesperado']);

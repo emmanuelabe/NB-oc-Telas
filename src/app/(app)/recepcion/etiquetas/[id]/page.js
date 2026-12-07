@@ -9,5 +9,11 @@ export default async function EtiquetasRecepcionPage({ params, searchParams }) {
   const { id } = await params;
   const { copias } = await searchParams;
   const n = Math.min(60, Math.max(1, parseInt(typeof copias === 'string' ? copias : '', 10) || 1));
-  return <EtiquetasOrden id={id} copias={n} volver={{ href: `/recepcion/${id}`, texto: 'Volver a la verificación' }} />;
+  return (
+    <EtiquetasOrden
+      id={id}
+      copias={n}
+      volver={{ href: '/recepcion', texto: 'Volver a recepción' }}
+    />
+  );
 }

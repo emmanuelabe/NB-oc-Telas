@@ -47,9 +47,13 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
   // Se puede recibir parcialmente si en la verificación hubo telas aceptadas y telas devueltas.
   const puedeParcial =
     orden.detalles.some((d) => d.resultado === 'ACEPTADA') && orden.detalles.some((d) => d.resultado === 'DEVUELTA');
-  const telasRecibidas = orden.detalles.filter((d) => d.recibida === true);
-  const telasNoRecibidas = orden.detalles.filter((d) => d.recibida === false);
+  // Lo que llegó de cada tela (si el pedido ya se verificó).
+  const llegadaPorLinea = new Map((recepcion?.detalles ?? []).map((d) => [d.ordenDetalleId, d]));
   const pagoDefinido = orden.valorAPagar !== null;
+  const metrosPedidos = orden.detalles.reduce((s, d) => s + d.metraje, 0);
+  const metrosLlegados = (recepcion?.detalles ?? []).reduce((s, d) => s + d.metrajeLlegado, 0);
+  const recibidas = orden.detalles.filter((d) => d.recibida === true).length;
+  const noRecibidas = orden.detalles.filter((d) => d.recibida === false).length;
 
   return (
     <>
@@ -71,9 +75,7 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
         <div>
           <label>Proveedor</label>
           <div>{orden.proveedor.nombre}</div>
-          <div style={{ color: 'var(--gris)', fontSize: '.85rem' }}>
-            {[orden.proveedor.telefono, orden.proveedor.correo].filter(Boolean).join(' · ')}
-          </div>
+          <div className="nota">{[orden.proveedor.telefono, orden.proveedor.correo].filter(Boolean).join(' · ')}</div>
         </div>
         <div>
           <label>Fecha de la orden</label>
@@ -84,40 +86,54 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
           <div>{orden.fechaProgramada ?? '—'}</div>
         </div>
         <div>
+          <label>Llegada</label>
+          {recepcion ? (
+            <>
+              <div>{recepcion.fechaLlegada}</div>
+              <div className="nota">Registrada: {formatoFechaHora(recepcion.registradaEn)}</div>
+              <div className="nota">Verificó: {recepcion.verificador}</div>
+            </>
+          ) : (
+            <div className="nota">Aún no ha llegado</div>
+          )}
+        </div>
+        <div>
           <label>Última acción</label>
           {orden.ultimoMovimiento ? (
             <>
-              <div>{formatoFechaHora(orden.ultimoMovimiento.fecha)}</div>
-              <div style={{ color: 'var(--gris)', fontSize: '.85rem' }}>
-                {ESTADOS_ORDEN[orden.ultimoMovimiento.estado]} · {orden.ultimoMovimiento.usuario}
+              <div>{ESTADOS_ORDEN[orden.ultimoMovimiento.estado]}</div>
+              <div className="nota">
+                {formatoFechaHora(orden.ultimoMovimiento.fecha)} · {orden.ultimoMovimiento.usuario}
               </div>
             </>
           ) : (
-            <div style={{ color: 'var(--gris)' }}>Sin movimientos</div>
+            <div className="nota">Sin movimientos</div>
           )}
         </div>
-        {orden.llegada && (
-          <div>
-            <label>Llegada</label>
-            <div>{formatoFechaHora(orden.llegada.registradaEn)}</div>
-            <div style={{ color: 'var(--gris)', fontSize: '.85rem' }}>Fecha de llegada: {orden.llegada.fecha}</div>
-          </div>
-        )}
         <div>
-          <label>Valor total del pedido</label>
-          <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>{formatoMoneda(orden.valorTotal)}</div>
-        </div>
-        {pagoDefinido && orden.valorAPagar !== orden.valorTotal && (
+          <label>Telas</label>
           <div>
-            <label>Valor a pagar</label>
-            <div style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--primario)' }}>{formatoMoneda(orden.valorAPagar)}</div>
-            <div style={{ color: 'var(--gris)', fontSize: '.85rem' }}>Solo lo recibido</div>
+            {orden.detalles.length} tela{orden.detalles.length === 1 ? '' : 's'} · {formatoNumero(Math.round(metrosPedidos * 100) / 100)} m pedidos
           </div>
-        )}
-        {orden.observaciones && (
+          {recepcion && (
+            <div className="nota">
+              {formatoNumero(Math.round(metrosLlegados * 100) / 100)} m llegaron
+              {pagoDefinido && ` · ${recibidas} recibida${recibidas === 1 ? '' : 's'}, ${noRecibidas} devuelta${noRecibidas === 1 ? '' : 's'}`}
+            </div>
+          )}
+        </div>
+        <div className="valor-destacado">
+          <label>{pagoDefinido && orden.valorAPagar !== orden.valorTotal ? 'Valor a pagar' : 'Valor total'}</label>
+          <div className="monto">{formatoMoneda(pagoDefinido ? orden.valorAPagar : orden.valorTotal)}</div>
+          {pagoDefinido && orden.valorAPagar !== orden.valorTotal && (
+            <div className="nota">de {formatoMoneda(orden.valorTotal)} (solo lo recibido)</div>
+          )}
+        </div>
+        {(orden.observaciones || recepcion?.observaciones) && (
           <div style={{ gridColumn: '1 / -1' }}>
             <label>Observaciones</label>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{orden.observaciones}</div>
+            {orden.observaciones && <div style={{ whiteSpace: 'pre-wrap' }}>{orden.observaciones}</div>}
+            {recepcion?.observaciones && <div className="nota" style={{ whiteSpace: 'pre-wrap' }}>Llegada: {recepcion.observaciones}</div>}
           </div>
         )}
       </div>
@@ -131,230 +147,123 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
         />
       )}
 
+      <div className="encabezado" style={{ marginBottom: '.5rem' }}>
+        <h2 style={{ margin: 0 }}>Telas</h2>
+        {recepcion && (
+          <Link href={`/ordenes/${orden.id}/etiquetas`} className="boton secundario pequeno no-imprimir">🏷 Imprimir QR de los rollos</Link>
+        )}
+      </div>
+      {recepcion && !pagoDefinido && (
+        <div className="alerta aviso">
+          Pendiente por verificación: aún no se ha decidido qué telas se reciben. El valor a pagar se calculará cuando se defina el estado.
+        </div>
+      )}
       <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
-        <table>
+        <table className="tabla-apilable">
           <thead>
             <tr>
               <th>QR</th>
-              <th>Foto</th>
-              <th>Referencia</th>
               <th>Tela</th>
-              <th>Composición</th>
-              <th className="num">Ancho (m)</th>
-              <th className="num">Metraje (m)</th>
+              <th className="num">Pedido (m)</th>
               <th className="num">Precio / m</th>
               <th className="num">Subtotal</th>
+              {recepcion && (
+                <>
+                  <th className="num">Llegó (m)</th>
+                  <th>Rollos (m)</th>
+                  <th>Resultado</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody>
-            {orden.detalles.map((d) => (
-              <tr key={d.id}>
-                <td>
-                  <div
-                    className="qr-tabla qr-ampliable"
-                    data-titulo={`QR de ${d.referencia} · ${orden.numero}`}
-                    title="Toca para ver el QR en grande"
-                    dangerouslySetInnerHTML={{ __html: qrs[d.id] }}
-                  />
-                </td>
-                <td>
-                  {d.fotoUrl ? (
-                    <a href={d.fotoUrl} target="_blank" rel="noreferrer">
-                      <img src={d.fotoUrl} alt={d.nombre} className="miniatura" />
-                    </a>
-                  ) : (
-                    <div className="sin-foto">Sin foto</div>
+            {orden.detalles.map((d) => {
+              const llegada = llegadaPorLinea.get(d.id);
+              const noSePaga = d.recibida === false;
+              return (
+                <tr key={d.id} className={noSePaga ? 'fila-no-recibida' : ''}>
+                  <td data-label="QR">
+                    <div
+                      className="qr-tabla qr-ampliable"
+                      data-titulo={`QR de ${d.referencia} · ${orden.numero}`}
+                      title="Toca para ver el QR en grande"
+                      dangerouslySetInnerHTML={{ __html: qrs[d.id] }}
+                    />
+                  </td>
+                  <td data-label="Tela" className="celda-titulo">
+                    <RefConFoto tela={d} />
+                    <div className="nota">{d.nombre}</div>
+                    <div className="nota">Composición: {d.composicion ?? '—'}</div>
+                    <div className="nota">Ancho: {d.ancho !== null ? `${formatoNumero(d.ancho)} m` : '—'}</div>
+                  </td>
+                  <td data-label="Pedido (m)" className="num">{formatoNumero(d.metraje)}</td>
+                  <td data-label="Precio / m" className="num">{formatoMoneda(d.precioUnitario)}</td>
+                  <td data-label="Subtotal" className={`num ${noSePaga ? 'tachado' : ''}`}>{formatoMoneda(d.subtotal)}</td>
+                  {recepcion && (
+                    <>
+                      <td data-label="Llegó (m)" className="num">
+                        {llegada ? (
+                          <>
+                            {formatoNumero(llegada.metrajeLlegado)}
+                            <div className={`nota ${llegada.dentroTolerancia ? 'texto-ok' : 'texto-error'}`}>
+                              {llegada.diferencia > 0 ? '+' : ''}
+                              {formatoNumero(llegada.diferencia)} ({llegada.dentroTolerancia ? 'dentro' : 'fuera'} de ±{TOLERANCIA * 100}%)
+                            </div>
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td data-label="Rollos (m)" style={{ fontSize: '.85rem' }}>
+                        {llegada?.rollos.length ? `${llegada.rollos.length}: ${llegada.rollos.map((m) => formatoNumero(m)).join(' · ')}` : '—'}
+                      </td>
+                      <td data-label="Resultado">
+                        {llegada ? (
+                          <>
+                            <span className={`etiqueta ${llegada.resultado}`}>{RESULTADOS_RECEPCION[llegada.resultado]}</span>
+                            {llegada.motivoDevolucion && <div className="nota">{MOTIVOS_DEVOLUCION[llegada.motivoDevolucion]}</div>}
+                            {llegada.detalleDevolucion && <div className="nota">{llegada.detalleDevolucion}</div>}
+                            {llegada.fotoLlegadaUrl && (
+                              <a href={llegada.fotoLlegadaUrl} target="_blank" rel="noreferrer" className="nota" style={{ display: 'block' }}>
+                                <img src={llegada.fotoLlegadaUrl} alt={`Llegada de ${d.referencia}`} className="miniatura" />
+                              </a>
+                            )}
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    </>
                   )}
-                </td>
-                <td><strong>{d.referencia}</strong></td>
-                <td>{d.nombre}</td>
-                <td>{d.composicion ?? '—'}</td>
-                <td className="num">{d.ancho !== null ? formatoNumero(d.ancho) : '—'}</td>
-                <td className="num">{formatoNumero(d.metraje)}</td>
-                <td className="num">{formatoMoneda(d.precioUnitario)}</td>
-                <td className="num">{formatoMoneda(d.subtotal)}</td>
-              </tr>
-            ))}
+                </tr>
+              );
+            })}
           </tbody>
           <tfoot>
-            <tr>
-              <td colSpan={8}>Valor total a pagar</td>
+            <tr className="fila-total">
+              <td colSpan={4}>Valor total del pedido</td>
               <td className="num">{formatoMoneda(orden.valorTotal)}</td>
+              {recepcion && <td colSpan={3} />}
             </tr>
+            {pagoDefinido && orden.valorAPagar !== orden.valorTotal && (
+              <tr>
+                <td colSpan={4}>No se paga (telas no recibidas)</td>
+                <td className="num">− {formatoMoneda(orden.valorTotal - orden.valorAPagar)}</td>
+                {recepcion && <td colSpan={3} />}
+              </tr>
+            )}
+            {pagoDefinido && orden.valorAPagar !== orden.valorTotal && (
+              <tr className="fila-total">
+                <td colSpan={4}>
+                  <strong>Valor a pagar</strong> <span className="nota">(sin las telas no recibidas)</span>
+                </td>
+                <td className="num" style={{ color: 'var(--primario)' }}>{formatoMoneda(orden.valorAPagar)}</td>
+                {recepcion && <td colSpan={3} />}
+              </tr>
+            )}
           </tfoot>
         </table>
       </div>
-
-      {recepcion && (
-        <>
-          <div className="encabezado" style={{ marginBottom: '.5rem' }}>
-            <h2 style={{ margin: 0 }}>Recepción y pago</h2>
-          </div>
-          <div className="tarjeta">
-            {!pagoDefinido ? (
-              <div className="alerta aviso" style={{ marginBottom: 0 }}>
-                El pedido está <strong>pendiente por verificación</strong>: aún no se ha decidido qué telas se reciben.
-                El valor a pagar se calculará cuando se defina el estado.
-              </div>
-            ) : (
-              <>
-                <h3 style={{ marginTop: 0 }}>Telas recibidas ({telasRecibidas.length})</h3>
-                {telasRecibidas.length === 0 ? (
-                  <p className="nota">No se recibió ninguna tela.</p>
-                ) : (
-                  <div className="tabla-contenedor">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Referencia</th>
-                          <th>Tela</th>
-                          <th className="num">Metraje (m)</th>
-                          <th className="num">Precio / m</th>
-                          <th className="num">Subtotal</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {telasRecibidas.map((d) => (
-                          <tr key={d.id}>
-                            <td><RefConFoto tela={d} /></td>
-                            <td>{d.nombre}</td>
-                            <td className="num">{formatoNumero(d.metraje)}</td>
-                            <td className="num">{formatoMoneda(d.precioUnitario)}</td>
-                            <td className="num">{formatoMoneda(d.subtotal)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {telasNoRecibidas.length > 0 && (
-                  <>
-                    <h3>Telas no recibidas ({telasNoRecibidas.length})</h3>
-                    <div className="tabla-contenedor">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Referencia</th>
-                            <th>Tela</th>
-                            <th>Motivo</th>
-                            <th className="num">Subtotal (no se paga)</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {telasNoRecibidas.map((d) => (
-                            <tr key={d.id} className="fila-no-recibida">
-                              <td><RefConFoto tela={d} /></td>
-                              <td>{d.nombre}</td>
-                              <td>
-                                {d.motivoDevolucion ? MOTIVOS_DEVOLUCION[d.motivoDevolucion] : 'Pedido devuelto completo'}
-                                {d.detalleDevolucion && <div className="nota">{d.detalleDevolucion}</div>}
-                              </td>
-                              <td className="num tachado">{formatoMoneda(d.subtotal)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                )}
-
-                <div className="pago-resumen">
-                  <div>
-                    <span>Valor total del pedido completo</span>
-                    <strong>{formatoMoneda(orden.valorTotal)}</strong>
-                  </div>
-                  <div>
-                    <span>No se paga (telas no recibidas)</span>
-                    <strong>− {formatoMoneda(orden.valorTotal - orden.valorAPagar)}</strong>
-                  </div>
-                  <div className="a-pagar">
-                    <span>Valor a pagar</span>
-                    <strong>{formatoMoneda(orden.valorAPagar)}</strong>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        </>
-      )}
-
-      <h2>Verificación de llegada</h2>
-      {!recepcion ? (
-        <div className="tarjeta" style={{ color: 'var(--gris)' }}>Este pedido aún no ha sido verificado.</div>
-      ) : (
-        <>
-          <div className="tarjeta rejilla">
-            <div>
-              <label>Fecha de llegada</label>
-              <div>{recepcion.fechaLlegada}</div>
-            </div>
-            <div>
-              <label>Hora de registro de llegada</label>
-              <div>{formatoFechaHora(recepcion.registradaEn)}</div>
-            </div>
-            <div>
-              <label>Verificó</label>
-              <div>{recepcion.verificador}</div>
-            </div>
-            {recepcion.observaciones && (
-              <div style={{ gridColumn: '1 / -1' }}>
-                <label>Observaciones</label>
-                <div style={{ whiteSpace: 'pre-wrap' }}>{recepcion.observaciones}</div>
-              </div>
-            )}
-          </div>
-          <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
-            <table>
-              <thead>
-                <tr>
-                  <th>Referencia</th>
-                  <th>Tela</th>
-                  <th className="num">Pedido (m)</th>
-                  <th className="num">Llegado (m)</th>
-                  <th className="num">Diferencia</th>
-                  <th>Rollos (m)</th>
-                  <th>Foto de llegada</th>
-                  <th>Resultado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recepcion.detalles.map((d) => (
-                  <tr key={d.id}>
-                    <td><strong>{d.referencia}</strong></td>
-                    <td>{d.nombre}</td>
-                    <td className="num">{formatoNumero(d.metrajePedido)}</td>
-                    <td className="num">{formatoNumero(d.metrajeLlegado)}</td>
-                    <td className="num">
-                      {d.diferencia > 0 ? '+' : ''}{formatoNumero(d.diferencia)}
-                      <div className={`nota ${d.dentroTolerancia ? 'texto-ok' : 'texto-error'}`}>
-                        {d.dentroTolerancia ? 'Dentro' : 'Fuera'} de ±{TOLERANCIA * 100}%
-                      </div>
-                    </td>
-                    <td style={{ fontSize: '.85rem' }}>
-                      {d.rollos.length ? `${d.rollos.length}: ${d.rollos.map((m) => formatoNumero(m)).join(' · ')}` : '—'}
-                    </td>
-                    <td>
-                      {d.fotoLlegadaUrl ? (
-                        <a href={d.fotoLlegadaUrl} target="_blank" rel="noreferrer" title="Ver foto en grande">
-                          <img src={d.fotoLlegadaUrl} alt={`Llegada de ${d.referencia}`} className="miniatura" />
-                        </a>
-                      ) : (
-                        <span className="nota">—</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`etiqueta ${d.resultado}`}>{RESULTADOS_RECEPCION[d.resultado]}</span>
-                      {d.motivoDevolucion && <div className="nota">{MOTIVOS_DEVOLUCION[d.motivoDevolucion]}</div>}
-                      {d.detalleDevolucion && <div className="nota">{d.detalleDevolucion}</div>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
 
       {/* Los estados finales (Recibida, Devuelta, Anulada) no se pueden cambiar: no se muestra el formulario. */}
       {!ESTADOS_FINALES.includes(orden.estado) && (

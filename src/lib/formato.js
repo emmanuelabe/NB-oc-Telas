@@ -87,3 +87,8 @@ export const ESTADOS_RECEPCION_CON_PROBLEMA = ['RECIBIDA_PARCIAL', 'POR_VERIFICA
 
 /** Cómo se muestra una tela: su referencia y, si tiene, su color. Ej.: "JACQUARD · Azul". */
 export const refConColor = (referencia, color) => (color ? `${referencia} · ${color}` : referencia);
+
+/** ID visible de un rollo que llegó en un pedido. Ej.: R-00012 */
+export const idRollo = (id) => `R-${String(id).padStart(5, '0')}`;
+/** ID visible de un rollo con QR solicitado sin orden de compra. Ej.: SOC-00003 */
+export const idRolloSinOc = (id) => `SOC-${String(id).padStart(5, '0')}`;

@@ -112,6 +112,7 @@ export async function obtenerRecepcion(ordenCompraId) {
     const { dentro } = evaluarTolerancia(metrajePedido, metrajeLlegado);
     return {
       id: d.id,
+      ordenDetalleId: d.ordenDetalleId,
       referencia: refConColor(d.ordenDetalle.tela.referencia, d.ordenDetalle.tela.color),
       nombre: d.ordenDetalle.tela.nombre,
       metrajePedido,
@@ -323,9 +324,9 @@ export async function listarDevoluciones() {
 }
 
 /**
- * Datos para imprimir las etiquetas QR de una orden. Cada tela del pedido tiene su propio QR
- * (NB-PED:<id de la línea>). Si la orden ya se verificó: una etiqueta por rollo recibido (las
- * telas devueltas no se etiquetan); si no: una etiqueta por tela.
+ * Datos para imprimir las etiquetas QR de una orden. Si la orden ya se verificó: una etiqueta
+ * por rollo recibido, cada una con el QR de ese rollo (NB-ROLLO:<id>; las telas devueltas no se
+ * etiquetan). Si no: una etiqueta por tela con el QR de la tela del pedido (NB-PED:<id>).
  */
 export async function obtenerEtiquetasOrden(ordenCompraId) {
   const orden = await prisma.ordenCompra.findUnique({
@@ -343,7 +344,9 @@ export async function obtenerEtiquetasOrden(ordenCompraId) {
           id: true,
           metraje: true,
           tela: { select: { referencia: true, nombre: true, color: true } },
-          recepcion: { select: { resultado: true, rollos: { orderBy: { numero: 'asc' }, select: { numero: true, metraje: true } } } },
+          recepcion: {
+            select: { resultado: true, rollos: { orderBy: { numero: 'asc' }, select: { id: true, numero: true, metraje: true } } },
+          },
         },
       },
     },
@@ -364,7 +367,7 @@ export async function obtenerEtiquetasOrden(ordenCompraId) {
       color: d.tela.color,
       nombre: d.tela.nombre,
       metrajePedido: Number(d.metraje),
-      rollos: (d.recepcion?.rollos ?? []).map((r) => ({ numero: r.numero, metraje: Number(r.metraje) })),
+      rollos: (d.recepcion?.rollos ?? []).map((r) => ({ id: r.id, numero: r.numero, metraje: Number(r.metraje) })),
     }));
 
   return {

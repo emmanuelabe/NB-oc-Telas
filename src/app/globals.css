@@ -610,20 +610,34 @@ main img { cursor: zoom-in; }
 .chip.activo { border-color: var(--primario); background: var(--primario-claro); color: var(--primario); }
 
 /* ---------- Etiquetas QR (para pegar en los rollos) ---------- */
-.hoja-etiquetas { display: grid; grid-template-columns: repeat(auto-fill, 90mm); gap: 4mm; }
+/* Tamaño mediano: 2 etiquetas por fila y 4 filas por hoja carta. */
+.hoja-etiquetas { display: grid; grid-template-columns: repeat(auto-fill, 96mm); gap: 4mm; }
 .etiqueta-qr {
-  width: 90mm; height: 45mm; box-sizing: border-box;
-  display: flex; gap: 3mm; align-items: center;
-  border: 1px dashed #999; border-radius: 3mm; padding: 3mm; background: #fff; color: #000;
+  width: 96mm; height: 60mm; box-sizing: border-box;
+  display: flex; gap: 4mm; align-items: center;
+  border: 1px dashed #999; border-radius: 3mm; padding: 3.5mm; background: #fff; color: #000;
   break-inside: avoid; page-break-inside: avoid;
 }
-.etiqueta-qr .qr { width: 38mm; height: 38mm; flex-shrink: 0; }
+.etiqueta-qr .qr { width: 52mm; height: 52mm; flex-shrink: 0; }
 .etiqueta-qr .qr svg { width: 100%; height: 100%; display: block; }
-.datos-etiqueta { display: flex; flex-direction: column; gap: 1mm; min-width: 0; font-family: Arial, Helvetica, sans-serif; }
-.marca-etiqueta { font-size: 8pt; color: #666; text-transform: uppercase; letter-spacing: .05em; }
-.nombre-etiqueta { font-size: 13pt; font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; }
-.ref-etiqueta { font-size: 10pt; font-weight: 600; overflow-wrap: anywhere; }
-.linea-etiqueta { font-size: 9.5pt; }
+.datos-etiqueta { display: flex; flex-direction: column; gap: 1.2mm; min-width: 0; font-family: Arial, Helvetica, sans-serif; }
+.marca-etiqueta { font-size: 8.5pt; color: #666; text-transform: uppercase; letter-spacing: .05em; }
+.nombre-etiqueta { font-size: 14pt; font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; }
+.ref-etiqueta { font-size: 11pt; font-weight: 600; overflow-wrap: anywhere; }
+.linea-etiqueta { font-size: 10pt; }
+.pregunta-imprimir { border: 2px solid var(--primario); margin-bottom: 1rem; }
+/* Valor total de la orden, bien visible */
+.valor-destacado { background: var(--primario-claro); border: 2px solid var(--primario); border-radius: 12px; padding: .6rem .9rem; }
+.valor-destacado label { color: var(--primario); }
+.valor-destacado .monto { font-size: 1.7rem; font-weight: 800; color: var(--primario); line-height: 1.15; }
+.fila-total td { font-size: 1.1rem; font-weight: 700; }
+.fila-total td.num { color: var(--primario); font-size: 1.25rem; }
+/* En la pantalla del celular la etiqueta se ajusta al ancho (al imprimir mantiene su tamaño). */
+@media screen and (max-width: 640px) {
+  .hoja-etiquetas { grid-template-columns: 1fr; }
+  .etiqueta-qr { width: 100%; height: auto; }
+  .etiqueta-qr .qr { width: 45%; height: auto; aspect-ratio: 1; }
+}
 .qr-grande { display: flex; justify-content: center; }
 .qr-ampliable { cursor: zoom-in; }
 .qr-tabla { width: 56px; height: 56px; }
@@ -635,6 +649,11 @@ main img { cursor: zoom-in; }
 .ficha-tela > div { min-width: 0; overflow-wrap: anywhere; }
 .ficha-escaneo img { max-width: 100%; }
 .color-ficha { color: var(--primario); }
+.ficha-rollo {
+  display: flex; justify-content: space-between; gap: .75rem; align-items: center; flex-wrap: wrap;
+  background: var(--primario-claro); border-radius: 10px; padding: .6rem .9rem; margin-bottom: .9rem;
+}
+.ficha-rollo strong { font-size: 1.15rem; color: var(--primario); }
 .datos-ficha { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .5rem 1rem; margin: 0 0 .5rem; }
 .datos-ficha dt { font-size: .8rem; color: var(--gris); }
 .datos-ficha dd { margin: 0; }

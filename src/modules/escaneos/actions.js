@@ -1,8 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { z } from 'zod';
 import { requerirRol } from '@/lib/auth';
-import { registrarEscaneo, quitarEscaneo, ultimosEscaneos } from './service';
+import { registrarEscaneo, quitarEscaneo, ultimosEscaneos, solicitarRollosSinOc } from './service';
 
 const aId = (v) => {
   const n = Number(v);
@@ -30,4 +32,41 @@ export async function quitarEscaneoAction(escaneoId) {
   const respuesta = await quitarEscaneo(id);
   if (respuesta.ok) revalidatePath('/telas');
   return { ...respuesta, recientes: await ultimosEscaneos() };
+}
+
+const esquemaSinOc = z.object({
+  cantidad: z.coerce
+    .number({ invalid_type_error: 'Escribe cuántos rollos' })
+    .int('La cantidad debe ser un número entero')
+    .min(1, 'Mínimo 1 rollo')
+    .max(50, 'Máximo 50 rollos a la vez'),
+  metraje: z.preprocess(
+    (v) => {
+      const t = String(v ?? '').trim().replace(',', '.');
+      return t === '' ? null : Number(t);
+    },
+    z
+      .number({ invalid_type_error: 'El metraje debe ser un número' })
+      .positive('El metraje debe ser mayor que 0')
+      .max(100000, 'El metraje es muy grande')
+      .nullable(),
+  ),
+  observacion: z.string().trim().max(300, 'El motivo es muy largo').optional().default(''),
+});
+
+/** Solicita QR de rollos sin orden de compra para una tela y lleva a imprimirlos. */
+export async function solicitarRollosSinOcAction(telaId, _estadoAnterior, formData) {
+  const sesion = await requerirRol('ADMIN', 'USUARIO', 'VERIFICADOR');
+  const id = aId(telaId);
+  if (!id) return { error: 'Tela no válida' };
+  const datos = esquemaSinOc.safeParse({
+    cantidad: formData.get('cantidad'),
+    metraje: formData.get('metraje'),
+    observacion: formData.get('observacion') ?? '',
+  });
+  if (!datos.success) return { error: datos.error.issues[0].message };
+  const respuesta = await solicitarRollosSinOc(id, sesion.id, datos.data);
+  if (!respuesta.ok) return { error: respuesta.error };
+  revalidatePath(`/telas/${id}/sin-oc`);
+  redirect(`/telas/${id}/sin-oc?nuevos=${respuesta.ids.join(',')}`);
 }
