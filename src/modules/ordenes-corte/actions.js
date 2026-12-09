@@ -25,7 +25,7 @@ function leer(formData) {
     (c) => lleno(c.color) || lleno(c.observacion) || TALLAS_CORTE.some((t) => lleno(c.tallas?.[t])),
   );
   datos.tendidos = (datos.tendidos ?? []).filter(
-    (t) => lleno(t.tela) || lleno(t.color) || lleno(t.metros) || (t.capas ?? []).some(lleno) || lleno(t.retazo) || lleno(t.sesgo),
+    (t) => (t.rollos ?? []).length > 0 || lleno(t.tela) || lleno(t.color) || lleno(t.metros) || (t.capas ?? []).some(lleno) || lleno(t.retazo),
   );
   return datos;
 }
@@ -35,7 +35,7 @@ function mensajes(error) {
   const porCampo = erroresPorCampo(error);
   return Object.entries(porCampo).map(([campo, msg]) => {
     const [lista, i] = campo.split('.');
-    const nombre = { colores: 'Color', tendidos: 'Tela del tendido', trazos: 'Trazo' }[lista];
+    const nombre = { colores: 'Color', tendidos: 'Tela', trazos: 'Trazo' }[lista];
     return nombre && i !== undefined ? `${nombre} ${Number(i) + 1}: ${msg}` : msg;
   });
 }

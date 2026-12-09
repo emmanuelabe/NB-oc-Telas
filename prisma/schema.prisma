@@ -76,9 +76,10 @@ model Cortador {
 model OrdenCorte {
   id              Int                 @id @default(autoincrement())
   fecha           DateTime            @db.Date
-  referencia      String              @db.VarChar(40)  // referencia de la prenda (ej. 2534)
+  referencia      String              @db.VarChar(150) // referencia de la tela (su nombre en mayúscula, ej. JACQUARD)
   op              String              @db.VarChar(40)  // orden de producción (ej. 11954)
   tela            String?             @db.VarChar(200) // tela(s) de la orden, como en el encabezado
+  color           String?             @db.VarChar(200) // color(es) de la tela, aparte de la tela
   descripcion     String?             @db.VarChar(300) // descripción de la prenda
   observaciones   String?
   // Nota de la hoja: si los lotes de la tela son diferentes, pedir autorización para cortar (firma).
@@ -121,7 +122,7 @@ model OrdenCorteColor {
   @@map("ordenes_corte_colores")
 }
 
-// Un trazo (columna "CAPAS" de la hoja): número 1 a 7, su largo en metros y sus espigas.
+// Un trazo (columna "CAPAS" de la hoja): número 1 a 30, su largo en metros y sus espigas.
 model OrdenCorteTrazo {
   id           Int        @id @default(autoincrement())
   ordenCorteId Int        @map("orden_corte_id")
@@ -145,9 +146,27 @@ model OrdenCorteTendido {
   metros       Decimal    @db.Decimal(10, 2)
   capas        Json       // [77, 63, 41, null, …] una por trazo
   retazo       Decimal?   @db.Decimal(8, 2)
-  sesgo        Decimal?   @db.Decimal(8, 2)
+  sesgo        Decimal?   @db.Decimal(8, 2) // ya no se usa (se quitó de la hoja)
+  rollos       OrdenCorteTendidoRollo[] // rollos del inventario de esta tela (sus metros se suman)
 
   @@map("ordenes_corte_tendidos")
+}
+
+// Un rollo del inventario usado en una fila del tendido: de un pedido o "solicitado sin OC".
+model OrdenCorteTendidoRollo {
+  id               Int               @id @default(autoincrement())
+  tendidoId        Int               @map("tendido_id")
+  tendido          OrdenCorteTendido @relation(fields: [tendidoId], references: [id], onDelete: Cascade)
+  posicion         Int
+  recepcionRolloId Int?              @map("recepcion_rollo_id")
+  recepcionRollo   RecepcionRollo?   @relation(fields: [recepcionRolloId], references: [id])
+  rolloSinOcId     Int?              @map("rollo_sin_oc_id")
+  rolloSinOc       RolloSinOc?       @relation(fields: [rolloSinOcId], references: [id])
+
+  @@index([tendidoId])
+  @@index([recepcionRolloId])
+  @@index([rolloSinOcId])
+  @@map("ordenes_corte_tendido_rollos")
 }
 
 // Regla extra en la migración: debe tener teléfono o correo (al menos uno).
@@ -268,6 +287,7 @@ model RecepcionRollo {
   motivoDevolucion   String?          @map("motivo_devolucion") @db.VarChar(300) // justificación (obligatoria si se devuelve)
   detalle            RecepcionDetalle @relation(fields: [recepcionDetalleId], references: [id], onDelete: Cascade)
   registro           EscaneoRollo?    // escaneo con el que el rollo quedó registrado (uno solo)
+  tendidosCorte      OrdenCorteTendidoRollo[] // órdenes de corte en las que se tendió
 
   @@unique([recepcionDetalleId, numero])
   @@map("recepciones_rollos")
@@ -328,6 +348,7 @@ model RolloSinOc {
   tela            Tela          @relation(fields: [telaId], references: [id])
   solicitadoPor   Usuario       @relation(fields: [solicitadoPorId], references: [id])
   registro        EscaneoRollo?
+  tendidosCorte   OrdenCorteTendidoRollo[]
 
   @@index([telaId])
   @@index([solicitadoPorId])

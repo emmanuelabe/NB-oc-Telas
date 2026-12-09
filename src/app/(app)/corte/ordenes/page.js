@@ -57,7 +57,7 @@ export default async function OrdenesCortePage({ searchParams }) {
                   <td data-label="Referencia">{o.referencia}</td>
                   <td data-label="Descripción">
                     {o.descripcion || '—'}
-                    {o.tela && <div className="nota">{o.tela}</div>}
+                    {(o.tela || o.color) && <div className="nota">{[o.tela, o.color].filter(Boolean).join(' · ')}</div>}
                   </td>
                   <td data-label="Prendas" className="num">{formatoNumero(o.prendas)}</td>
                   <td data-label="Metros tela" className="num">{formatoNumero(o.resumen.metros)}</td>

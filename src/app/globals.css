@@ -703,6 +703,32 @@ main img { cursor: zoom-in; }
 .tabla-hoja .celda-num.ancha { width: 6.2rem; }
 .tabla-hoja .celda-texto { width: 7.5rem; }
 .tabla-hoja .celda-texto.ancha { width: 11rem; }
+.quitar-trazo { border: none; background: none; color: var(--error); padding: 0 .15rem; margin-left: .15rem; cursor: pointer;
+  font-size: .85rem; line-height: 1; box-shadow: none; min-height: 0; }
+.quitar-trazo:hover { background: #fdecea; border-radius: 4px; }
+/* Casillas de la hoja: todas de la misma altura, alineadas arriba y con anchos fijos por tipo. */
+.tabla-hoja td { vertical-align: top; }
+.tabla-hoja thead th { vertical-align: bottom; }
+.tabla-hoja input, .tabla-hoja select { height: 2.1rem; box-sizing: border-box; }
+.tabla-hoja .celda-select { width: 9rem; padding: .25rem .35rem; font-size: .9rem; }
+.tabla-hoja td.num, .tabla-hoja th.num { white-space: nowrap; }
+/* Los valores calculados quedan a la altura del texto de las casillas de al lado. */
+.hoja-corte .tabla-hoja td.num { padding-top: .55rem; }
+.tabla-hoja td > .nota { margin-top: .2rem; font-size: .72rem; line-height: 1.2; }
+.tabla-hoja .celda-rollos { width: 12.5rem; min-width: 12.5rem; }
+.tabla-hoja .celda-rollos .agregar-rollo { width: 100%; }
+.rollo-tendido { display: flex; align-items: center; justify-content: space-between; gap: .3rem; height: 1.7rem; font-size: .78rem;
+  background: #f6f1f4; border-radius: 6px; padding: 0 .4rem; margin-bottom: .25rem; white-space: nowrap; }
+.tabla-hoja tfoot th { vertical-align: top; padding-top: .45rem; padding-bottom: .45rem; }
+.rollo-tendido { cursor: pointer; user-select: none; }
+.rollo-tendido:hover { background: #efe4ea; }
+/* Ventana con la información de un rollo (doble clic en el tendido). */
+.modal-fondo { position: fixed; inset: 0; background: rgba(20, 10, 20, .45); display: flex; align-items: center; justify-content: center;
+  z-index: 1000; padding: 1rem; }
+.modal-rollo { background: #fff; border-radius: 12px; padding: 1rem 1.2rem; width: min(26rem, 100%); max-height: 90vh; overflow: auto;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+.modal-titulo { display: flex; justify-content: space-between; align-items: center; font-size: 1.1rem; color: var(--primario); margin-bottom: .6rem; }
+.modal-rollo .datos-ficha { margin: 0 0 .9rem; }
 .nota-hoja { margin-top: .8rem; padding: .55rem .75rem; border: 1px dashed #c9a7ba; border-radius: 8px; background: #fdf8fb; font-size: .9rem; }
 .cortadores-orden { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .6rem 1rem; margin-top: .8rem; align-items: end; }
 .check-linea { display: flex; align-items: center; gap: .4rem; margin-top: .4rem; font-weight: 600; cursor: pointer; }

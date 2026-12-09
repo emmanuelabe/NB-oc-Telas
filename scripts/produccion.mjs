@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 const ORIGEN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DESTINO = process.env.CARPETA_PRODUCCION || 'C:\\nauty-produccion';
 const BASE_PRODUCCION = process.env.BASE_PRODUCCION || 'nauty_produccion';
+const PUERTO_PRODUCCION = 3001;
 const modo = process.argv[2];
 
 // Lo que NO se copia a producción.
@@ -56,6 +57,52 @@ function copiarProyecto() {
   paso(`Copiando el proyecto a ${DESTINO}`);
   const archivos = copiarCarpeta(ORIGEN, DESTINO);
   console.log(`Listo: ${archivos} archivos copiados.`);
+}
+
+// Apaga el servidor de producción si está prendido (en Windows, si sigue prendido bloquea
+// archivos y la actualización falla o queda a medias).
+function apagarServidor() {
+  if (process.platform !== 'win32') return;
+  paso(`Apagando el servidor de producción (puerto ${PUERTO_PRODUCCION}) si está prendido`);
+  let salida = '';
+  try {
+    salida = execSync('netstat -ano -p tcp', { stdio: 'pipe' }).toString();
+  } catch {
+    return;
+  }
+  const pids = new Set();
+  for (const linea of salida.split(/\r?\n/)) {
+    const partes = linea.trim().split(/\s+/);
+    // Proto  Dirección local  Dirección remota  Estado (LISTENING o ESCUCHANDO en Windows en español)  PID
+    if (partes.length >= 5 && partes[1].endsWith(`:${PUERTO_PRODUCCION}`) && /LISTEN|ESCUCHA/i.test(partes[3])) pids.add(partes[4]);
+  }
+  if (!pids.size) {
+    console.log('No estaba prendido.');
+    return;
+  }
+  for (const pid of pids) {
+    try {
+      execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'pipe' });
+      console.log(`Servidor apagado (proceso ${pid}).`);
+    } catch {
+      console.log(`No se pudo apagar el proceso ${pid}: cierra a mano la ventana del servidor de producción.`);
+    }
+  }
+  // Un momento para que Windows suelte los archivos.
+  execSync('ping -n 3 127.0.0.1 >nul', { stdio: 'ignore', shell: true });
+}
+
+// Vuelve a prender el servidor de producción en otra ventana.
+function prenderServidor() {
+  if (process.platform !== 'win32') return;
+  const bat = path.join(DESTINO, 'INICIAR-PRODUCCION.bat');
+  if (!fs.existsSync(bat)) {
+    console.log('Para prenderla: doble clic en INICIAR-PRODUCCION.bat');
+    return;
+  }
+  paso('Prendiendo el servidor de producción');
+  execSync(`start "Servidor de produccion" cmd /c "${bat}"`, { cwd: DESTINO, stdio: 'ignore', shell: true });
+  console.log('Se abrió otra ventana con el servidor: NO la cierres.');
 }
 
 function crearEnvProduccion(envDesarrollo) {
@@ -126,6 +173,7 @@ try {
     throw new Error('Producción aún no está preparada. Primero usa PREPARAR-PRODUCCION.bat');
   }
 
+  apagarServidor();
   copiarProyecto();
   if (modo === 'preparar') crearEnvProduccion(envDesarrollo);
 
@@ -137,6 +185,9 @@ try {
   paso('Actualizando las tablas (prisma migrate deploy)');
   correr('npx prisma migrate deploy');
 
+  paso('Preparando la conexión a la base de datos (prisma generate)');
+  correr('npx prisma generate');
+
   if (modo === 'preparar') {
     paso('Creando el administrador (npm run db:seed)');
     correr('npm run db:seed');
@@ -146,8 +197,8 @@ try {
   correr('npm run build');
 
   paso('¡Producción lista!');
-  console.log('Para prenderla: doble clic en INICIAR-PRODUCCION.bat');
-  console.log('Luego abre http://localhost:3001');
+  prenderServidor();
+  console.log(`Abre https://nautyblueoc.top (o http://localhost:${PUERTO_PRODUCCION}) y recarga con Ctrl + Shift + R.`);
 } catch (error) {
   console.error(`\nERROR: ${error.message}`);
   console.error('No se terminó. Copia este mensaje y pídeme ayuda.');

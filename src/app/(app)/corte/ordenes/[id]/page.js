@@ -46,7 +46,8 @@ export default async function OrdenCortePage({ params }) {
           <div><span>Fecha</span><strong>{o.fecha}</strong></div>
           <div><span>Referencia</span><strong>{o.referencia}</strong></div>
           <div><span>OP</span><strong>{o.op}</strong></div>
-          <div className="ancho"><span>Tela</span><strong>{o.tela || '—'}</strong></div>
+          <div><span>Tela</span><strong>{o.tela || '—'}</strong></div>
+          <div><span>Color</span><strong>{o.color || '—'}</strong></div>
           <div className="ancho"><span>Descripción</span><strong>{o.descripcion || '—'}</strong></div>
           <div className="ancho">
             <span>Cortadores</span>
@@ -105,23 +106,23 @@ export default async function OrdenCortePage({ params }) {
             <thead>
               <tr>
                 <th>Tela</th>
+                <th>Rollos</th>
                 <th>Color</th>
                 <th className="num">Metros</th>
                 {trazos.map((_, k) => <th key={k} className="num">Capas T{k + 1}</th>)}
                 <th className="num">Retazo</th>
-                <th className="num">Sesgo</th>
                 <th className="num">Total mts extendidos</th>
                 <th className="num">Sobrantes / faltantes</th>
               </tr>
               <tr className="fila-trazo">
-                <th colSpan={3}>Espigas</th>
+                <th colSpan={4}>Espigas</th>
                 {trazos.map((t, k) => <th key={k} className="num">{t.espigas}</th>)}
-                <th colSpan={4}></th>
+                <th colSpan={3}></th>
               </tr>
               <tr className="fila-trazo">
-                <th colSpan={3}>Trazo (m)</th>
+                <th colSpan={4}>Trazo (m)</th>
                 {trazos.map((t, k) => <th key={k} className="num">{n(t.largo)}</th>)}
-                <th colSpan={4}></th>
+                <th colSpan={3}></th>
               </tr>
             </thead>
             <tbody>
@@ -133,11 +134,21 @@ export default async function OrdenCortePage({ params }) {
                 return (
                   <tr key={i}>
                     <td><strong>{t.tela}</strong></td>
+                    <td>
+                      {t.rollos.length === 0
+                        ? '—'
+                        : t.rollos.map((x) => (
+                            <div key={`${x.tipo}-${x.id}`} className="nota">
+                              <strong>{x.codigo}</strong>
+                              {x.pedido ? ` · OC ${x.pedido} · ${x.numero} de ${x.total}` : ' · sin OC'}
+                              {x.metros !== null ? ` · ${formatoNumero(x.metros)} m` : ''}
+                            </div>
+                          ))}
+                    </td>
                     <td>{t.color}</td>
                     <td className="num">{n(t.metros)}</td>
                     {trazos.map((_, k) => <td key={k} className="num">{n(t.capas[k])}</td>)}
                     <td className="num">{n(t.retazo)}</td>
-                    <td className="num">{n(t.sesgo)}</td>
                     <td className="num"><strong>{formatoNumero(metrosExtendidos(t.capas, o.trazos))}</strong></td>
                     <td className={`num ${dif > 0 ? 'texto-error' : ''}`}>
                       <strong>{n(dif)}</strong>
@@ -147,16 +158,18 @@ export default async function OrdenCortePage({ params }) {
                 );
               })}
             </tbody>
-            {o.tendidos.length > 1 && (
+            {o.tendidos.length > 0 && (
               <tfoot>
                 <tr>
-                  <th colSpan={2}>Total</th>
+                  <th colSpan={3}>Total</th>
                   <th className="num">{formatoNumero(resumen.metros)}</th>
                   <th colSpan={trazos.length}></th>
                   <th className="num">{formatoNumero(resumen.retazo)}</th>
-                  <th className="num">{formatoNumero(resumen.sesgo)}</th>
                   <th className="num">{formatoNumero(resumen.extendidos)}</th>
-                  <th className="num">{formatoNumero(resumen.diferencia)}</th>
+                  <th className={`num ${resumen.diferencia > 0 ? 'texto-error' : ''}`}>
+                    {formatoNumero(resumen.diferencia)}
+                    <div className="nota">{textoDiferencia(resumen.diferencia, formatoNumero)}</div>
+                  </th>
                 </tr>
               </tfoot>
             )}
