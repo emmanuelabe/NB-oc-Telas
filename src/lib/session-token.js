@@ -6,11 +6,14 @@ export const SESSION_COOKIE = 'nb_session';
 export const SESSION_HORAS = 8;
 
 /** Página de inicio de cada rol. */
-const INICIO_POR_ROL = { ADMIN: '/ordenes', USUARIO: '/ordenes', VERIFICADOR: '/recepcion' };
+const INICIO_POR_ROL = { ADMIN: '/ordenes', USUARIO: '/ordenes', VERIFICADOR: '/recepcion', CORTE: '/corte/cortadores' };
 export const inicioPara = (rol) => INICIO_POR_ROL[rol] ?? '/ordenes';
 
 /** Rutas a las que puede entrar el verificador. */
 export const RUTAS_VERIFICADOR = ['/recepcion', '/devoluciones', '/cambiar-contrasena', '/api/uploads', '/telas', '/inventario'];
+
+/** Rutas a las que puede entrar el administrador de corte (solo su área). */
+export const RUTAS_CORTE = ['/corte', '/cambiar-contrasena', '/api/uploads'];
 
 /** Página para cambiar la contraseña (obligatoria si la contraseña es temporal). */
 export const RUTA_CAMBIAR_CONTRASENA = '/cambiar-contrasena';

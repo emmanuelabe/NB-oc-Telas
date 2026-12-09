@@ -19,7 +19,7 @@ export default async function AppLayout({ children }) {
   const grupos = [];
   // Con contraseña temporal no se muestra el menú: primero debe cambiarla.
   const conMenu = !sesion.cambiar;
-  if (rol !== 'VERIFICADOR') {
+  if (rol !== 'VERIFICADOR' && rol !== 'CORTE') {
     grupos.push({
       titulo: 'Compras',
       enlaces: [
@@ -29,7 +29,7 @@ export default async function AppLayout({ children }) {
       ],
     });
   }
-  grupos.push({
+  if (rol !== 'CORTE') grupos.push({
     titulo: 'Recepción',
     enlaces: [
       ...(rol === 'VERIFICADOR' || rol === 'ADMIN' ? [{ href: '/recepcion', texto: 'Pedidos por llegar' }] : []),
@@ -38,7 +38,7 @@ export default async function AppLayout({ children }) {
       ...(rol === 'VERIFICADOR' ? [{ href: '/telas', texto: 'Telas' }] : []),
     ],
   });
-  if (rol !== 'VERIFICADOR') {
+  if (rol !== 'VERIFICADOR' && rol !== 'CORTE') {
     grupos.push({
       titulo: 'Catálogos',
       enlaces: [
@@ -48,6 +48,19 @@ export default async function AppLayout({ children }) {
     });
   }
   if (rol === 'ADMIN') grupos.push({ titulo: 'Administración', enlaces: [{ href: '/usuarios', texto: 'Usuarios' }] });
+
+  // La aplicación se divide en secciones. El administrador entra a todas; cada sección tiene su menú.
+  const secciones = [];
+  if (grupos.length) secciones.push({ clave: 'entrada', titulo: 'Entrada de telas', inicio: grupos[0].enlaces[0].href, grupos });
+  if (rol === 'ADMIN' || rol === 'CORTE') {
+    secciones.push({
+      clave: 'corte',
+      titulo: 'Corte',
+      inicio: '/corte/cortadores',
+      prefijos: ['/corte'],
+      grupos: [{ titulo: 'Personal', enlaces: [{ href: '/corte/cortadores', texto: 'Cortadores' }] }],
+    });
+  }
 
   return (
     <>
@@ -65,7 +78,7 @@ export default async function AppLayout({ children }) {
           </div>
         </div>
         {/* Fila 2: menú por grupos */}
-        {conMenu && <MenuPrincipal grupos={grupos} />}
+        {conMenu && <MenuPrincipal secciones={secciones} />}
       </header>
       <main>
         <Suspense fallback={null}>

@@ -33,6 +33,7 @@ export const ROLES = {
   ADMIN: 'Administrador',
   USUARIO: 'Compras',
   VERIFICADOR: 'Verificador',
+  CORTE: 'Administrador de corte',
 };
 
 export const RESULTADOS_RECEPCION = {
@@ -59,6 +60,28 @@ export const MOTIVOS_DEVOLUCION = {
   NO_LLEGO: 'No llegó',
   OTRO: 'Otro',
 };
+
+/** Por qué se devuelve un rollo (en "Se recibe parcialmente"). */
+export const MOTIVOS_ROLLO = {
+  POCO_METRAJE: 'Poco metraje',
+  DESTINTADO: 'Destintado',
+  REFERENCIA: 'No era la referencia',
+  COLOR: 'Color o tono diferente',
+  DEFECTOS: 'Defectos (manchas, rotos, hilos)',
+  OTRO: 'Otro',
+};
+/** Motivo de devolución de la tela que corresponde a cada motivo de rollo. */
+export const MOTIVO_TELA_DE_ROLLO = {
+  POCO_METRAJE: 'FUERA_TOLERANCIA',
+  DESTINTADO: 'COLOR',
+  REFERENCIA: 'REFERENCIA',
+  COLOR: 'COLOR',
+  DEFECTOS: 'DEFECTOS',
+  OTRO: 'OTRO',
+};
+/** Texto del motivo de un rollo: "Poco metraje" u "Otro: …". */
+export const textoMotivoRollo = (motivo, otro = '') =>
+  motivo === 'OTRO' ? `Otro${String(otro).trim() ? `: ${String(otro).trim()}` : ''}` : MOTIVOS_ROLLO[motivo] ?? '';
 
 export const ESTADOS_ORDEN = {
   PENDIENTE: 'Pendiente',

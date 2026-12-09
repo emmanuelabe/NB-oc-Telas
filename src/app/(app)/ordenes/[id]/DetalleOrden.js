@@ -183,12 +183,16 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
               return (
                 <tr key={d.id} className={noSePaga ? 'fila-no-recibida' : ''}>
                   <td data-label="QR">
-                    <div
-                      className="qr-tabla qr-ampliable"
-                      data-titulo={`QR de ${d.referencia} · ${orden.numero}`}
-                      title="Toca para ver el QR en grande"
-                      dangerouslySetInnerHTML={{ __html: qrs[d.id] }}
-                    />
+                    {llegada?.resultado === 'DEVUELTA' ? (
+                      <span className="nota" title="La tela se devolvió: no lleva QR ni entra al inventario">Sin QR (devuelta)</span>
+                    ) : (
+                      <div
+                        className="qr-tabla qr-ampliable"
+                        data-titulo={`QR de ${d.referencia} · ${orden.numero}`}
+                        title="Toca para ver el QR en grande"
+                        dangerouslySetInnerHTML={{ __html: qrs[d.id] }}
+                      />
+                    )}
                   </td>
                   <td data-label="Tela" className="celda-titulo">
                     <RefConFoto tela={d} />

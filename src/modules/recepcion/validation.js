@@ -15,6 +15,8 @@ const rolloSchema = z.preprocess(
   z.object({
     metraje: metrosRollo,
     devuelto: z.boolean().optional().default(false),
+    // Por qué se devuelve el rollo (ej. "Poco metraje", "Destintado", "Otro: …").
+    motivo: z.string().trim().max(300, 'El motivo del rollo es muy largo').optional().default(''),
   }),
 );
 
@@ -54,6 +56,15 @@ export const recepcionSchema = z
           message: 'Para devolver rollos la tela debe recibirse parcialmente',
         });
       }
+      linea.rollos.forEach((r, j) => {
+        if (linea.resultado === 'ACEPTADA' && r.devuelto && (!r.motivo || r.motivo === 'Otro')) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['lineas', i, 'rollos', j],
+            message: 'Escoge por qué se devuelve este rollo',
+          });
+        }
+      });
       if (linea.resultado === 'DEVUELTA' && !linea.motivoDevolucion) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

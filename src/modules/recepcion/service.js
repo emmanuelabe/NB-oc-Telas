@@ -191,7 +191,8 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
       if (!esParcial) return;
       if (!linea.parcial) {
         errores.push(`Tela ${i + 1} (${nombre}): quedan ${recibidos} m de ${Number(detalle.metraje)} m pedidos. Escoge "Se recibe parcialmente".`);
-      } else if ((linea.justificacionParcial ?? '').length < minimoJustificacion) {
+      } else if (!linea.rollos.some((r) => r.devuelto) && (linea.justificacionParcial ?? '').length < minimoJustificacion) {
+        // Con rollos devueltos el motivo de cada rollo ya explica la parcialidad (el comentario es opcional).
         errores.push(`Tela ${i + 1} (${nombre}): escribe por qué se recibe parcialmente (mínimo ${minimoJustificacion} caracteres).`);
       } else parciales.add(linea.ordenDetalleId);
     });
@@ -208,10 +209,12 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
         .map((l) => {
           const d = detallesPorId.get(l.ordenDetalleId);
           const { recibidos } = metrosRollos(l.rollos);
-          const rollos = l.rollos.map((r, k) => (r.devuelto ? `${k + 1} (${r.metraje} m)` : null)).filter(Boolean);
+          const rollos = l.rollos
+            .map((r, k) => (r.devuelto ? `${k + 1} (${r.metraje} m, ${r.motivo.toLowerCase()})` : null))
+            .filter(Boolean);
           return `${refConColor(d.tela.referencia, d.tela.color)}: se quedan ${recibidos} m${
             rollos.length ? `, se devuelven los rollos ${rollos.join(', ')}` : ''
-          }: ${l.justificacionParcial}`;
+          }${l.justificacionParcial ? `: ${l.justificacionParcial}` : ''}`;
         })
         .join('\n');
     const todoBien = datos.lineas.every((l) => l.resultado === 'ACEPTADA') && !hayRollosDevueltos && parciales.size === 0;
@@ -263,12 +266,13 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
             motivoDevolucion: linea.resultado === 'DEVUELTA' ? linea.motivoDevolucion : null,
             detalleDevolucion: linea.resultado === 'DEVUELTA' ? linea.detalleDevolucion || null : null,
             fotoLlegadaUrl: fotos[linea.ordenDetalleId] ?? null,
-            justificacionParcial: parciales.has(linea.ordenDetalleId) ? linea.justificacionParcial : null,
+            justificacionParcial: parciales.has(linea.ordenDetalleId) ? linea.justificacionParcial || null : null,
             rollos: {
               create: linea.rollos.map((r, i) => {
                 // Si la tela completa se devuelve, todos sus rollos quedan devueltos.
                 const devuelto = linea.resultado === 'DEVUELTA' || r.devuelto;
-                return { numero: i + 1, metraje: r.metraje, devuelto };
+                // Motivo del rollo: se guarda si se marcó (también cuando se devolvieron todos los rollos).
+                return { numero: i + 1, metraje: r.metraje, devuelto, motivoDevolucion: r.devuelto && r.motivo ? r.motivo : null };
               }),
             },
           })),

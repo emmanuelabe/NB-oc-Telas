@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { SESSION_COOKIE, verificarToken, inicioPara, RUTAS_VERIFICADOR, RUTA_CAMBIAR_CONTRASENA } from '@/lib/session-token';
+import { SESSION_COOKIE, verificarToken, inicioPara, RUTAS_VERIFICADOR, RUTAS_CORTE, RUTA_CAMBIAR_CONTRASENA } from '@/lib/session-token';
 
 // Protege todas las rutas: sin sesión válida se va al login.
 export async function middleware(request) {
@@ -31,8 +31,17 @@ export async function middleware(request) {
     return NextResponse.redirect(new URL(inicioPara(sesion.rol), request.url));
   }
 
-  // Compras (USUARIO) no entra a recepción ni a usuarios.
-  if (sesion.rol === 'USUARIO' && (pathname.startsWith('/recepcion') || pathname.startsWith('/usuarios'))) {
+  // El administrador de corte solo entra a su área.
+  if (sesion.rol === 'CORTE' && !RUTAS_CORTE.some((ruta) => pathname.startsWith(ruta))) {
+    if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Sin permiso' }, { status: 403 });
+    return NextResponse.redirect(new URL(inicioPara(sesion.rol), request.url));
+  }
+
+  // Compras (USUARIO) no entra a recepción, usuarios ni corte.
+  if (
+    sesion.rol === 'USUARIO' &&
+    (pathname.startsWith('/recepcion') || pathname.startsWith('/usuarios') || pathname.startsWith('/corte'))
+  ) {
     return NextResponse.redirect(new URL(inicioPara(sesion.rol), request.url));
   }
 

@@ -15,6 +15,7 @@ enum Rol {
   ADMIN
   USUARIO
   VERIFICADOR
+  CORTE // administrador del área de corte
 }
 
 enum ResultadoRecepcion {
@@ -54,6 +55,18 @@ model Usuario {
   rollosSinOc  RolloSinOc[]
 
   @@map("usuarios")
+}
+
+// Personas del área de corte (las registra el administrador de corte).
+model Cortador {
+  id        Int      @id @default(autoincrement())
+  nombre    String   @db.VarChar(120)
+  cargo     String   @db.VarChar(80)
+  documento String   @unique @db.VarChar(20) // documento de identidad (sin puntos ni espacios)
+  activo    Boolean  @default(true)
+  creadoEn  DateTime @default(now()) @map("creado_en")
+
+  @@map("cortadores")
 }
 
 // Regla extra en la migración: debe tener teléfono o correo (al menos uno).

@@ -75,6 +75,15 @@ main { max-width: 1150px; margin: 0 auto; padding: 1.5rem; }
 .barra .usuario button:hover { background: rgba(255, 255, 255, .18); }
 
 /* Menú por grupos: título pequeño arriba y enlaces debajo, separados por una línea */
+/* Secciones de la aplicación (Entrada de telas / Corte): pestañas sobre el menú. */
+.secciones { display: flex; gap: .4rem; flex-wrap: wrap; margin: .15rem 0 .45rem; }
+.secciones a {
+  color: #fff; font-weight: 700; font-size: .95rem; padding: .3rem .9rem; border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, .45); white-space: nowrap;
+}
+.secciones a:hover { background: rgba(255, 255, 255, .18); text-decoration: none; }
+.secciones a.activa { background: #fff; color: var(--primario); border-color: #fff; }
+
 .menu {
   display: flex; flex-wrap: wrap; gap: .4rem 0;
   margin-top: .5rem; padding: .45rem 0 .55rem;
@@ -275,6 +284,8 @@ tfoot td { font-weight: bold; }
 .rollo-devuelto > label:first-child { color: var(--error); font-weight: 600; }
 .rollo-devuelto input[type='number'] { text-decoration: line-through; }
 .rollo-motivo { margin-top: .3rem; font-size: .85rem; }
+/* "Otro": el texto se ve completo (crece con lo que se escribe). */
+.rollo-motivo-otro { width: 100%; min-height: 4.2em; resize: vertical; field-sizing: content; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .comparacion { font-weight: 600; padding: .15rem .6rem; border-radius: 999px; font-size: .85rem; }
 .comparacion.completo { background: #e8f5ec; color: var(--ok); }
