@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState } from 'react';
+import { CARGOS_CORTE } from '@/lib/formato';
 
 /** Formulario para registrar o editar un cortador. */
 export default function CortadorForm({ accion, inicial = {}, textoBoton = 'Guardar' }) {
@@ -21,14 +22,12 @@ export default function CortadorForm({ accion, inicial = {}, textoBoton = 'Guard
         </div>
         <div className="campo">
           <label htmlFor="cargo">Cargo *</label>
-          <input id="cargo" name="cargo" maxLength={80} defaultValue={valores.cargo ?? ''} required
-            placeholder="Ej.: Cortador, Auxiliar de corte" list="cargos-corte" autoComplete="off" />
-          <datalist id="cargos-corte">
-            <option value="Cortador" />
-            <option value="Auxiliar de corte" />
-            <option value="Tendedor" />
-            <option value="Supervisor de corte" />
-          </datalist>
+          <select id="cargo" name="cargo" defaultValue={valores.cargo ?? ''} required>
+            <option value="">Selecciona…</option>
+            {CARGOS_CORTE.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
           {errores.cargo && <div className="error-campo">{errores.cargo}</div>}
         </div>
         <div className="campo">

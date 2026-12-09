@@ -83,6 +83,9 @@ export const MOTIVO_TELA_DE_ROLLO = {
 export const textoMotivoRollo = (motivo, otro = '') =>
   motivo === 'OTRO' ? `Otro${String(otro).trim() ? `: ${String(otro).trim()}` : ''}` : MOTIVOS_ROLLO[motivo] ?? '';
 
+/** Cargos del personal de corte. */
+export const CARGOS_CORTE = ['Cortador', 'Auxiliar de corte'];
+
 export const ESTADOS_ORDEN = {
   PENDIENTE: 'Pendiente',
   POR_VERIFICAR: 'Pendiente por verificación',

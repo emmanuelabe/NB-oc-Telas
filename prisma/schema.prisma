@@ -53,6 +53,7 @@ model Usuario {
   cambiosEstado CambioEstadoOrden[]
   escaneos     EscaneoRollo[]
   rollosSinOc  RolloSinOc[]
+  ordenesCorte OrdenCorte[]
 
   @@map("usuarios")
 }
@@ -65,8 +66,88 @@ model Cortador {
   documento String   @unique @db.VarChar(20) // documento de identidad (sin puntos ni espacios)
   activo    Boolean  @default(true)
   creadoEn  DateTime @default(now()) @map("creado_en")
+  ordenesCorte OrdenCorteCortador[]
 
   @@map("cortadores")
+}
+
+// Orden de corte (la hoja de tendido de corte): qué se corta por color y talla, los trazos
+// (largo de cada molde) y el tendido de cada tela (metros, capas por trazo, retazo y sesgo).
+model OrdenCorte {
+  id              Int                 @id @default(autoincrement())
+  fecha           DateTime            @db.Date
+  referencia      String              @db.VarChar(40)  // referencia de la prenda (ej. 2534)
+  op              String              @db.VarChar(40)  // orden de producción (ej. 11954)
+  tela            String?             @db.VarChar(200) // tela(s) de la orden, como en el encabezado
+  descripcion     String?             @db.VarChar(300) // descripción de la prenda
+  observaciones   String?
+  // Nota de la hoja: si los lotes de la tela son diferentes, pedir autorización para cortar (firma).
+  lotesDiferentes Boolean             @default(false) @map("lotes_diferentes")
+  autorizadoPor   String?             @map("autorizado_por") @db.VarChar(120)
+  cortadores      OrdenCorteCortador[] // pueden ser varios
+  creadoPorId     Int                 @map("creado_por_id")
+  creadoPor       Usuario             @relation(fields: [creadoPorId], references: [id])
+  creadoEn        DateTime            @default(now()) @map("creado_en")
+  actualizadoEn   DateTime            @updatedAt @map("actualizado_en")
+  colores         OrdenCorteColor[]
+  trazos          OrdenCorteTrazo[]
+  tendidos        OrdenCorteTendido[]
+
+  @@index([op])
+  @@map("ordenes_corte")
+}
+
+// Cortadores que trabajaron en una orden de corte (una orden puede tener varios).
+model OrdenCorteCortador {
+  ordenCorteId Int        @map("orden_corte_id")
+  orden        OrdenCorte @relation(fields: [ordenCorteId], references: [id], onDelete: Cascade)
+  cortadorId   Int        @map("cortador_id")
+  cortador     Cortador   @relation(fields: [cortadorId], references: [id])
+
+  @@id([ordenCorteId, cortadorId])
+  @@map("ordenes_corte_cortadores")
+}
+
+// Una fila de la tabla de arriba: un color y cuántas prendas por talla ({ "XXS": 41, "XS": 63, … }).
+model OrdenCorteColor {
+  id           Int        @id @default(autoincrement())
+  ordenCorteId Int        @map("orden_corte_id")
+  orden        OrdenCorte @relation(fields: [ordenCorteId], references: [id], onDelete: Cascade)
+  posicion     Int
+  color        String     @db.VarChar(80)
+  tallas       Json
+  observacion  String?    @db.VarChar(300)
+
+  @@map("ordenes_corte_colores")
+}
+
+// Un trazo (columna "CAPAS" de la hoja): número 1 a 7, su largo en metros y sus espigas.
+model OrdenCorteTrazo {
+  id           Int        @id @default(autoincrement())
+  ordenCorteId Int        @map("orden_corte_id")
+  orden        OrdenCorte @relation(fields: [ordenCorteId], references: [id], onDelete: Cascade)
+  numero       Int
+  largo        Decimal?   @db.Decimal(8, 2)
+  espigas      String?    @db.VarChar(80)
+
+  @@unique([ordenCorteId, numero])
+  @@map("ordenes_corte_trazos")
+}
+
+// Una fila del tendido: una tela (rollo o lote), sus metros, las capas en cada trazo, retazo y sesgo.
+model OrdenCorteTendido {
+  id           Int        @id @default(autoincrement())
+  ordenCorteId Int        @map("orden_corte_id")
+  orden        OrdenCorte @relation(fields: [ordenCorteId], references: [id], onDelete: Cascade)
+  posicion     Int
+  tela         String     @db.VarChar(150)
+  color        String?    @db.VarChar(80)
+  metros       Decimal    @db.Decimal(10, 2)
+  capas        Json       // [77, 63, 41, null, …] una por trazo
+  retazo       Decimal?   @db.Decimal(8, 2)
+  sesgo        Decimal?   @db.Decimal(8, 2)
+
+  @@map("ordenes_corte_tendidos")
 }
 
 // Regla extra en la migración: debe tener teléfono o correo (al menos uno).

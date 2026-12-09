@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-// Inicio del área de corte (por ahora: el registro de cortadores).
+// Inicio del área de corte: las órdenes de corte.
 export default function CortePage() {
-  redirect('/corte/cortadores');
+  redirect('/corte/ordenes');
 }

@@ -1,0 +1,72 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { requerirRol } from '@/lib/auth';
+import { erroresPorCampo } from '@/lib/validacion';
+import { TALLAS_CORTE } from '@/lib/corte';
+import { ordenCorteSchema } from './validation';
+import { crearOrdenCorte, actualizarOrdenCorte, eliminarOrdenCorte } from './service';
+
+// Quiénes manejan el área de corte.
+const ROLES = ['ADMIN', 'CORTE'];
+
+const lleno = (v) => v !== null && v !== undefined && String(v).trim() !== '';
+
+/** Lee el JSON del formulario y quita las filas que quedaron vacías. */
+function leer(formData) {
+  let datos;
+  try {
+    datos = JSON.parse(String(formData.get('datos') ?? '{}'));
+  } catch {
+    return null;
+  }
+  datos.colores = (datos.colores ?? []).filter(
+    (c) => lleno(c.color) || lleno(c.observacion) || TALLAS_CORTE.some((t) => lleno(c.tallas?.[t])),
+  );
+  datos.tendidos = (datos.tendidos ?? []).filter(
+    (t) => lleno(t.tela) || lleno(t.color) || lleno(t.metros) || (t.capas ?? []).some(lleno) || lleno(t.retazo) || lleno(t.sesgo),
+  );
+  return datos;
+}
+
+/** Mensajes legibles: "Color 2: …", "Tela 1: …", "Trazo 3: …". */
+function mensajes(error) {
+  const porCampo = erroresPorCampo(error);
+  return Object.entries(porCampo).map(([campo, msg]) => {
+    const [lista, i] = campo.split('.');
+    const nombre = { colores: 'Color', tendidos: 'Tela del tendido', trazos: 'Trazo' }[lista];
+    return nombre && i !== undefined ? `${nombre} ${Number(i) + 1}: ${msg}` : msg;
+  });
+}
+
+async function guardar(id, formData) {
+  const sesion = await requerirRol(...ROLES);
+  const datos = leer(formData);
+  if (!datos) return { ok: false, errores: ['No se pudieron leer los datos del formulario'] };
+  const resultado = ordenCorteSchema.safeParse(datos);
+  if (!resultado.success) return { ok: false, errores: [...new Set(mensajes(resultado.error))] };
+  const respuesta = id ? await actualizarOrdenCorte(id, resultado.data) : await crearOrdenCorte(sesion.id, resultado.data);
+  if (!respuesta.ok) return { ok: false, errores: Object.values(respuesta.errores) };
+  revalidatePath('/corte/ordenes');
+  revalidatePath(`/corte/ordenes/${respuesta.id}`);
+  return { ok: true, id: respuesta.id };
+}
+
+export async function crearOrdenCorteAction(formData) {
+  return guardar(null, formData);
+}
+
+export async function actualizarOrdenCorteAction(id, formData) {
+  return guardar(Number(id), formData);
+}
+
+export async function eliminarOrdenCorteAction(formData) {
+  await requerirRol(...ROLES);
+  const id = Number(formData.get('id'));
+  if (Number.isInteger(id) && id > 0) {
+    await eliminarOrdenCorte(id);
+    revalidatePath('/corte/ordenes');
+  }
+  redirect('/corte/ordenes');
+}

@@ -56,9 +56,18 @@ export default async function AppLayout({ children }) {
     secciones.push({
       clave: 'corte',
       titulo: 'Corte',
-      inicio: '/corte/cortadores',
+      inicio: '/corte/ordenes',
       prefijos: ['/corte'],
-      grupos: [{ titulo: 'Personal', enlaces: [{ href: '/corte/cortadores', texto: 'Cortadores' }] }],
+      grupos: [
+        {
+          titulo: 'Corte',
+          enlaces: [
+            { href: '/corte/ordenes', texto: 'Órdenes de corte' },
+            { href: '/corte/ordenes/nueva', texto: 'Nueva orden' },
+          ],
+        },
+        { titulo: 'Personal', enlaces: [{ href: '/corte/cortadores', texto: 'Cortadores' }] },
+      ],
     });
   }
 

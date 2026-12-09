@@ -691,6 +691,38 @@ main img { cursor: zoom-in; }
   .resumen-tipo .qr-grande svg { width: 200px; height: 200px; }
 }
 
+/* ---------- Orden de corte (hoja de tendido) ---------- */
+.tabla-hoja { overflow-x: auto; margin-bottom: .6rem; -webkit-overflow-scrolling: touch; }
+.tabla-hoja table { border-collapse: collapse; min-width: 100%; }
+.tabla-hoja th, .tabla-hoja td { border: 1px solid var(--borde, #ddd); padding: .25rem .35rem; vertical-align: middle; }
+.tabla-hoja thead th { background: #f6f1f4; font-size: .78rem; white-space: nowrap; }
+.tabla-hoja tfoot th { background: #faf7f9; }
+.tabla-hoja .fila-trazo th { background: #fff; font-weight: 600; }
+.tabla-hoja input { margin: 0; padding: .3rem .35rem; font-size: .9rem; }
+.tabla-hoja .celda-num { width: 4.6rem; text-align: right; }
+.tabla-hoja .celda-num.ancha { width: 6.2rem; }
+.tabla-hoja .celda-texto { width: 7.5rem; }
+.tabla-hoja .celda-texto.ancha { width: 11rem; }
+.nota-hoja { margin-top: .8rem; padding: .55rem .75rem; border: 1px dashed #c9a7ba; border-radius: 8px; background: #fdf8fb; font-size: .9rem; }
+.cortadores-orden { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .6rem 1rem; margin-top: .8rem; align-items: end; }
+.check-linea { display: flex; align-items: center; gap: .4rem; margin-top: .4rem; font-weight: 600; cursor: pointer; }
+.check-linea input { width: auto; margin: 0; }
+.titulo-hoja { font-size: 1.3rem; font-weight: 800; color: var(--primario); margin-bottom: .6rem; }
+.encabezado-hoja { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: .5rem .9rem; }
+.encabezado-hoja > div { display: flex; flex-direction: column; border-bottom: 1px solid #eee; padding-bottom: .25rem; }
+.encabezado-hoja > div.ancho { grid-column: span 2; }
+.encabezado-hoja span { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--gris); }
+.hoja-impresa h3 { margin: 1.1rem 0 .4rem; }
+
+/* La hoja de corte se imprime en horizontal y con todas sus columnas. */
+@media print {
+  @page hoja { size: landscape; }
+  .hoja-impresa { page: hoja; font-size: 10pt; }
+  .tabla-hoja { overflow: visible; }
+  .tabla-hoja th, .tabla-hoja td { border-color: #888; padding: 2px 4px; }
+  .hoja-impresa .nota { color: #333; }
+}
+
 /* Al imprimir: solo las etiquetas, sin menú ni botones */
 @media print {
   @page { margin: 8mm; }

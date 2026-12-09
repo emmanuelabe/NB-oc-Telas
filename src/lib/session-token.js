@@ -6,7 +6,7 @@ export const SESSION_COOKIE = 'nb_session';
 export const SESSION_HORAS = 8;
 
 /** Página de inicio de cada rol. */
-const INICIO_POR_ROL = { ADMIN: '/ordenes', USUARIO: '/ordenes', VERIFICADOR: '/recepcion', CORTE: '/corte/cortadores' };
+const INICIO_POR_ROL = { ADMIN: '/ordenes', USUARIO: '/ordenes', VERIFICADOR: '/recepcion', CORTE: '/corte/ordenes' };
 export const inicioPara = (rol) => INICIO_POR_ROL[rol] ?? '/ordenes';
 
 /** Rutas a las que puede entrar el verificador. */
