@@ -1,7 +1,7 @@
 // Acceso a datos de órdenes de corte. Solo este archivo habla con las tablas "ordenes_corte*".
 import { prisma } from '@/lib/prisma';
 import { aFechaDB, deFechaDB, idRollo, idRolloSinOc } from '@/lib/formato';
-import { totalesPorTalla, resumenTendido } from '@/lib/corte';
+import { totalesPorTalla, resumenTendido, codigoOrdenCorte } from '@/lib/corte';
 
 const numero = (v) => (v === null || v === undefined ? null : Number(v));
 
@@ -86,7 +86,7 @@ function aPlano(o) {
   });
   const colores = o.colores
     .sort((a, b) => a.posicion - b.posicion)
-    .map((c) => ({ color: c.color, tallas: c.tallas ?? {}, observacion: c.observacion ?? '' }));
+    .map((c) => ({ tela: c.tela ?? '', color: c.color, tallas: c.tallas ?? {}, observacion: c.observacion ?? '' }));
   const tendidos = o.tendidos
     .sort((a, b) => a.posicion - b.posicion)
     .map((t) => ({
@@ -106,6 +106,8 @@ function aPlano(o) {
     referencia: o.referencia,
     op: o.op,
     tela: o.tela ?? '',
+    // Telas de la orden: se guardan como texto "SATIN, LICRA".
+    telas: (o.tela ?? '').split(',').map((t) => t.trim()).filter(Boolean),
     color: o.color ?? '',
     descripcion: o.descripcion ?? '',
     observaciones: o.observaciones ?? '',
@@ -117,6 +119,10 @@ function aPlano(o) {
     creadoPor: o.creadoPor?.nombre ?? null,
     creadoEn: o.creadoEn,
     actualizadoEn: o.actualizadoEn,
+    // ID único de la orden (OP + referencia) y temporizador del corte.
+    codigo: codigoOrdenCorte(o.op, o.referencia),
+    tiempoSegundos: o.tiempoSegundos ?? 0,
+    cronometroDesde: o.cronometroDesde ? o.cronometroDesde.toISOString() : null,
     colores,
     trazos,
     tendidos,
@@ -134,21 +140,64 @@ const INCLUIR = {
 };
 
 /** Lista de órdenes de corte (más recientes primero), con sus totales. */
-export async function listarOrdenesCorte({ busqueda = '' } = {}) {
+/**
+ * Lista y búsqueda de órdenes de corte (más recientes primero). Filtros (todos opcionales y se combinan):
+ * - busqueda: texto libre (ID "11954-LICRA", OP, referencia, tela, color o descripción)
+ * - codigo: ID u OP (ej. "11954-LICRA" o "11954")
+ * - referencia: referencia de la tela, exacta (ej. LICRA)
+ * - color: color de la orden, de sus prendas o de sus telas del tendido (contiene)
+ * - desde / hasta: fecha de la orden de corte (AAAA-MM-DD)
+ * - cortadorId: órdenes en las que trabajó ese cortador
+ */
+export async function listarOrdenesCorte({ busqueda = '', codigo = '', referencia = '', color = '', desde = '', hasta = '', cortadorId = null } = {}) {
+  const contiene = (v) => ({ contains: v, mode: 'insensitive' });
+  // El ID único "OP-REFERENCIA": se prueba cada guion como separador.
+  const porId = (texto) => {
+    const lista = [];
+    for (let k = texto.indexOf('-'); k > 0; k = texto.indexOf('-', k + 1)) {
+      lista.push({
+        op: { equals: texto.slice(0, k).trim(), mode: 'insensitive' },
+        referencia: { equals: texto.slice(k + 1).trim(), mode: 'insensitive' },
+      });
+    }
+    return lista;
+  };
+  const filtros = [];
   const q = busqueda.trim();
+  if (q) {
+    filtros.push({
+      OR: [
+        ...porId(q),
+        { op: contiene(q) },
+        { referencia: contiene(q) },
+        { tela: contiene(q) },
+        { color: contiene(q) },
+        { descripcion: contiene(q) },
+      ],
+    });
+  }
+  const c = codigo.trim();
+  if (c) filtros.push({ OR: [...porId(c), { op: { equals: c, mode: 'insensitive' } }] });
+  if (referencia.trim()) filtros.push({ referencia: { equals: referencia.trim(), mode: 'insensitive' } });
+  const col = color.trim();
+  if (col) {
+    filtros.push({
+      OR: [
+        { color: contiene(col) },
+        { colores: { some: { color: contiene(col) } } },
+        { tendidos: { some: { color: contiene(col) } } },
+      ],
+    });
+  }
+  const fDesde = aFechaDB(desde);
+  const fHasta = aFechaDB(hasta);
+  if (fDesde || fHasta) filtros.push({ fecha: { ...(fDesde ? { gte: fDesde } : {}), ...(fHasta ? { lte: fHasta } : {}) } });
+  if (cortadorId) filtros.push({ cortadores: { some: { cortadorId } } });
+
   const ordenes = await prisma.ordenCorte.findMany({
-    where: q
-      ? {
-          OR: [
-            { op: { contains: q, mode: 'insensitive' } },
-            { referencia: { contains: q, mode: 'insensitive' } },
-            { tela: { contains: q, mode: 'insensitive' } },
-            { descripcion: { contains: q, mode: 'insensitive' } },
-          ],
-        }
-      : undefined,
+    where: filtros.length ? { AND: filtros } : undefined,
     orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
-    take: 200,
+    take: 300,
     include: INCLUIR,
   });
   return ordenes.map((o) => {
@@ -173,6 +222,7 @@ function datosHijos(datos) {
     colores: {
       create: datos.colores.map((c, i) => ({
         posicion: i + 1,
+        tela: c.tela,
         color: c.color,
         // Solo se guardan las tallas con cantidad.
         tallas: Object.fromEntries(Object.entries(c.tallas).filter(([, n]) => n)),
@@ -207,14 +257,43 @@ function datosHijos(datos) {
 const encabezado = (d) => ({
   fecha: aFechaDB(d.fecha),
   referencia: d.referencia,
-  op: d.op,
-  tela: d.tela,
+  tela: d.telas.join(', '),
   color: d.color,
   descripcion: d.descripcion,
   observaciones: d.observaciones,
   lotesDiferentes: d.lotesDiferentes,
   autorizadoPor: d.lotesDiferentes ? d.autorizadoPor : null,
+  tiempoSegundos: d.tiempoSegundos,
+  cronometroDesde: d.cronometroDesde ? new Date(d.cronometroDesde) : null,
 });
+
+/**
+ * Revisa las telas de la orden y las prendas: cada tela debe existir en el catálogo y cada color
+ * de las prendas debe ser uno de los guardados para su tela (ej. si SATIN solo tiene Verde, solo Verde).
+ */
+async function revisarTelas(datos) {
+  const catalogo = await prisma.tela.findMany({ where: { referencia: { in: datos.telas } }, select: { referencia: true, color: true } });
+  const errores = {};
+  for (const t of datos.telas) {
+    if (!catalogo.some((x) => x.referencia === t)) errores[`tela-${t}`] = `La tela ${t} no está en el catálogo de telas`;
+  }
+  datos.colores.forEach((c, i) => {
+    if (catalogo.some((x) => x.referencia === c.tela) && !catalogo.some((x) => x.referencia === c.tela && (x.color ?? '') === c.color)) {
+      errores[`color-${i}`] = `Color ${i + 1}: ${c.tela} no tiene el color ${c.color} en el catálogo`;
+    }
+  });
+  return Object.keys(errores).length ? errores : null;
+}
+
+/** ¿Ya hay otra orden de corte con esa OP y referencia? (son el ID único). */
+async function idRepetido(op, referencia, excluirId = null) {
+  const otra = await prisma.ordenCorte.findUnique({ where: { op_referencia: { op, referencia } }, select: { id: true } });
+  return otra && otra.id !== excluirId ? { codigo: `Ya existe una orden de corte con el ID ${codigoOrdenCorte(op, referencia)} (OP ${op} y referencia ${referencia})` } : null;
+}
+
+// Si dos personas guardan la misma OP + referencia al mismo tiempo, la base de datos rechaza la segunda.
+const esIdRepetido = (e) => e?.code === 'P2002';
+const mensajeIdRepetido = (d) => ({ codigo: `Ya existe una orden de corte con el ID ${codigoOrdenCorte(d.op, d.referencia)}` });
 
 async function cortadoresValidos(ids) {
   if (!ids.length) return true;
@@ -263,10 +342,22 @@ export async function crearOrdenCorte(usuarioId, datos) {
   if (!(await cortadoresValidos(datos.cortadorIds))) return { ok: false, errores: { cortadorIds: 'Algún cortador no existe' } };
   const malos = await revisarRollos(datos.tendidos);
   if (malos.length) return { ok: false, errores: Object.fromEntries(malos.map((m, k) => [`rollo${k}`, m])) };
-  const orden = await prisma.ordenCorte.create({
-    data: { ...encabezado(datos), creadoPorId: usuarioId, ...datosHijos(datos) },
-  });
-  return { ok: true, id: orden.id };
+  const telasMal = await revisarTelas(datos);
+  if (telasMal) return { ok: false, errores: telasMal };
+  // La OP la asigna el sistema: el siguiente número de la secuencia (11955, 11956…).
+  // Si por alguna razón ese número ya estaba usado con esa referencia, se toma el siguiente.
+  for (let intento = 0; intento < 5; intento++) {
+    const [{ n }] = await prisma.$queryRaw`SELECT nextval('ordenes_corte_op_seq')::text AS n`;
+    try {
+      const orden = await prisma.ordenCorte.create({
+        data: { ...encabezado(datos), op: n, creadoPorId: usuarioId, ...datosHijos(datos) },
+      });
+      return { ok: true, id: orden.id, op: n };
+    } catch (e) {
+      if (!esIdRepetido(e)) throw e;
+    }
+  }
+  return { ok: false, errores: { op: 'No se pudo asignar la OP. Intenta guardar otra vez.' } };
 }
 
 /** Actualiza la orden: el encabezado y reemplaza todas sus filas (colores, trazos y tendido). */
@@ -274,22 +365,75 @@ export async function actualizarOrdenCorte(id, datos) {
   if (!(await cortadoresValidos(datos.cortadorIds))) return { ok: false, errores: { cortadorIds: 'Algún cortador no existe' } };
   const malos = await revisarRollos(datos.tendidos);
   if (malos.length) return { ok: false, errores: Object.fromEntries(malos.map((m, k) => [`rollo${k}`, m])) };
-  const existe = await prisma.ordenCorte.findUnique({ where: { id }, select: { id: true, referencia: true } });
+  const existe = await prisma.ordenCorte.findUnique({ where: { id }, select: { id: true, referencia: true, op: true } });
   if (!existe) return { ok: false, errores: { general: 'La orden de corte no existe' } };
   if (!(await referenciaValida(datos.referencia, existe.referencia)))
     return { ok: false, errores: { referencia: 'Esa referencia no es una tela del catálogo' } };
-  await prisma.$transaction([
+  const telasMal = await revisarTelas(datos);
+  if (telasMal) return { ok: false, errores: telasMal };
+  // La OP no cambia al editar (la asignó el sistema); el ID único es OP + referencia.
+  const repetido = await idRepetido(existe.op, datos.referencia, id);
+  if (repetido) return { ok: false, errores: repetido };
+  try {
+    await guardarCambios(id, datos);
+  } catch (e) {
+    if (esIdRepetido(e)) return { ok: false, errores: mensajeIdRepetido({ op: existe.op, referencia: datos.referencia }) };
+    throw e;
+  }
+  return { ok: true, id };
+}
+
+function guardarCambios(id, datos) {
+  return prisma.$transaction([
     prisma.ordenCorteCortador.deleteMany({ where: { ordenCorteId: id } }),
     prisma.ordenCorteColor.deleteMany({ where: { ordenCorteId: id } }),
     prisma.ordenCorteTrazo.deleteMany({ where: { ordenCorteId: id } }),
     prisma.ordenCorteTendido.deleteMany({ where: { ordenCorteId: id } }),
     prisma.ordenCorte.update({ where: { id }, data: { ...encabezado(datos), ...datosHijos(datos) } }),
   ]);
-  return { ok: true, id };
+}
+
+/** Inicia el temporizador del corte (si ya estaba corriendo, no hace nada). */
+export async function iniciarTemporizador(id) {
+  await prisma.ordenCorte.updateMany({ where: { id, cronometroDesde: null }, data: { cronometroDesde: new Date() } });
+}
+
+/** Para el temporizador: suma al tiempo acumulado lo que corrió desde que se inició. */
+export async function pararTemporizador(id) {
+  return prisma.$transaction(async (tx) => {
+    const o = await tx.ordenCorte.findUnique({ where: { id }, select: { cronometroDesde: true } });
+    if (!o?.cronometroDesde) return;
+    const segundos = Math.max(0, Math.floor((Date.now() - o.cronometroDesde.getTime()) / 1000));
+    // Solo si sigue corriendo desde el mismo momento (evita sumar dos veces si se presiona doble).
+    await tx.ordenCorte.updateMany({
+      where: { id, cronometroDesde: o.cronometroDesde },
+      data: { cronometroDesde: null, tiempoSegundos: { increment: segundos } },
+    });
+  });
+}
+
+/** Pone el temporizador en cero (y lo detiene). */
+export async function reiniciarTemporizador(id) {
+  await prisma.ordenCorte.update({ where: { id }, data: { cronometroDesde: null, tiempoSegundos: 0 } });
 }
 
 export function eliminarOrdenCorte(id) {
   return prisma.ordenCorte.delete({ where: { id } });
+}
+
+/** Opciones para los filtros de búsqueda: referencias, colores y cortadores (también inactivos). */
+export async function opcionesBusquedaCorte() {
+  const [telas, usadas, cortadores] = await Promise.all([
+    prisma.tela.findMany({ select: { referencia: true, color: true } }),
+    prisma.ordenCorte.findMany({ distinct: ['referencia'], select: { referencia: true } }),
+    prisma.cortador.findMany({ orderBy: [{ activo: 'desc' }, { nombre: 'asc' }], select: { id: true, nombre: true, activo: true } }),
+  ]);
+  const ordenar = (a, b) => a.localeCompare(b, 'es');
+  return {
+    referencias: [...new Set([...usadas.map((o) => o.referencia), ...telas.map((t) => t.referencia)])].sort(ordenar),
+    colores: [...new Set(telas.map((t) => t.color).filter(Boolean))].sort(ordenar),
+    cortadores,
+  };
 }
 
 /**

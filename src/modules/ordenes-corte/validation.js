@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { esFechaValida } from '@/lib/formato';
-import { TALLAS_CORTE, MAX_TRAZOS } from '@/lib/corte';
+import { TALLAS_CORTE, MAX_TRAZOS, TIEMPO_MINIMO_CORTE } from '@/lib/corte';
 
 const vacioANull = (v) => (v === '' || v === undefined || v === null ? null : v);
 const texto = (max, mensaje) => z.preprocess((v) => String(v ?? '').trim(), z.string().max(max, mensaje));
@@ -19,7 +19,9 @@ const enteroOpc = (mensaje) =>
   );
 
 const colorSchema = z.object({
-  color: texto(80, 'El color es muy largo').pipe(z.string().min(1, 'Escribe el color')),
+  // Tela (una de las telas de la orden) y uno de sus colores guardados en Telas.
+  tela: texto(150, 'La tela es muy larga').pipe(z.string().min(1, 'Escoge la tela')),
+  color: texto(80, 'El color es muy largo').pipe(z.string().min(1, 'Escoge el color')),
   tallas: z.object(Object.fromEntries(TALLAS_CORTE.map((t) => [t, enteroOpc(`Cantidad no válida en talla ${t}`)]))),
   observacion: textoOpc(300, 'La observación es muy larga'),
 });
@@ -51,12 +53,36 @@ export const ordenCorteSchema = z
     fecha: z.string().refine(esFechaValida, 'Fecha no válida'),
     // Referencia de la tela (su nombre en mayúscula, ej. JACQUARD).
     referencia: texto(150, 'La referencia es muy larga').pipe(z.string().min(1, 'Escoge la referencia')),
-    op: texto(40, 'La OP es muy larga').pipe(z.string().min(1, 'Escribe la OP (orden de producción)')),
-    tela: textoOpc(200, 'La tela es muy larga'),
+    // La OP la asigna el sistema al crear la orden (no se escribe).
+    // Telas de la orden (una o más referencias, ej. SATIN y LICRA).
+    telas: z.preprocess(
+      (v) => [...new Set((Array.isArray(v) ? v : []).map((t) => String(t ?? '').trim()).filter(Boolean))],
+      z
+        .array(z.string().max(150, 'El nombre de la tela es muy largo'))
+        .min(1, 'Escoge al menos una tela para la orden')
+        .max(20, 'Máximo 20 telas por orden')
+        .refine((l) => l.join(', ').length <= 200, 'Son demasiadas telas para una orden'),
+    ),
     color: textoOpc(200, 'El color es muy largo'),
     descripcion: textoOpc(300, 'La descripción es muy larga'),
     observaciones: textoOpc(2000, 'Las observaciones son muy largas'),
     lotesDiferentes: z.boolean().default(false),
+    // Temporizador del corte: segundos acumulados y, si está corriendo, desde cuándo (fecha ISO).
+    tiempoSegundos: z.preprocess(
+      (v) => (vacioANull(v) === null ? 0 : Number(v)),
+      z.number().int('Tiempo no válido').min(0, 'Tiempo no válido').max(100_000_000, 'Tiempo no válido'),
+    ),
+    cronometroDesde: z.preprocess(
+      (v) => (vacioANull(v) === null ? null : v),
+      z
+        .string()
+        .refine((v) => {
+          const t = new Date(v).getTime();
+          // Fecha real, no futura (con 5 minutos de margen por diferencia de relojes).
+          return Number.isFinite(t) && t > Date.UTC(2020, 0, 1) && t <= Date.now() + 5 * 60 * 1000;
+        }, 'Hora de inicio del temporizador no válida')
+        .nullable(),
+    ),
     autorizadoPor: textoOpc(120, 'El nombre es muy largo'),
     // Cortadores de la orden (pueden ser varios).
     cortadorIds: z.preprocess(
@@ -68,6 +94,18 @@ export const ordenCorteSchema = z
     tendidos: z.array(tendidoSchema).max(60, 'Máximo 60 telas en el tendido'),
   })
   .superRefine((d, ctx) => {
+    // Cada fila de prendas debe ser de una de las telas de la orden.
+    d.colores.forEach((c, i) => {
+      if (c.tela && !d.telas.includes(c.tela)) {
+        ctx.addIssue({ code: 'custom', path: ['colores', i, 'tela'], message: `La tela ${c.tela} no está en las telas de la orden` });
+      }
+    });
+    // Para guardar: el temporizador debe estar parado y tener al menos 1 minuto.
+    if (d.cronometroDesde) {
+      ctx.addIssue({ code: 'custom', path: ['cronometroDesde'], message: 'Para guardar, primero para el temporizador' });
+    } else if (d.tiempoSegundos < TIEMPO_MINIMO_CORTE) {
+      ctx.addIssue({ code: 'custom', path: ['tiempoSegundos'], message: 'El temporizador debe tener al menos 1 minuto para guardar la orden' });
+    }
     if (d.lotesDiferentes && !d.autorizadoPor) {
       ctx.addIssue({ code: 'custom', path: ['autorizadoPor'], message: 'Los lotes son diferentes: escribe quién autorizó el corte' });
     }

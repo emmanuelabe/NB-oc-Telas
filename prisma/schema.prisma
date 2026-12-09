@@ -77,8 +77,8 @@ model OrdenCorte {
   id              Int                 @id @default(autoincrement())
   fecha           DateTime            @db.Date
   referencia      String              @db.VarChar(150) // referencia de la tela (su nombre en mayúscula, ej. JACQUARD)
-  op              String              @db.VarChar(40)  // orden de producción (ej. 11954)
-  tela            String?             @db.VarChar(200) // tela(s) de la orden, como en el encabezado
+  op              String              @db.VarChar(40)  // orden de producción: la asigna el sistema (consecutivo, secuencia ordenes_corte_op_seq)
+  tela            String?             @db.VarChar(200) // telas de la orden (referencias separadas por coma, ej. "SATIN, LICRA")
   color           String?             @db.VarChar(200) // color(es) de la tela, aparte de la tela
   descripcion     String?             @db.VarChar(300) // descripción de la prenda
   observaciones   String?
@@ -94,6 +94,12 @@ model OrdenCorte {
   trazos          OrdenCorteTrazo[]
   tendidos        OrdenCorteTendido[]
 
+  // Temporizador del corte: tiempo acumulado (segundos) y, si está corriendo, desde cuándo.
+  tiempoSegundos  Int                 @default(0) @map("tiempo_segundos")
+  cronometroDesde DateTime?           @map("cronometro_desde")
+
+  // La OP + la referencia identifican la orden de corte (ID único, ej. 11954-LICRA).
+  @@unique([op, referencia])
   @@index([op])
   @@map("ordenes_corte")
 }
@@ -115,7 +121,8 @@ model OrdenCorteColor {
   ordenCorteId Int        @map("orden_corte_id")
   orden        OrdenCorte @relation(fields: [ordenCorteId], references: [id], onDelete: Cascade)
   posicion     Int
-  color        String     @db.VarChar(80)
+  tela         String?    @db.VarChar(150) // referencia de la tela (una de las telas de la orden)
+  color        String     @db.VarChar(80)  // color de esa tela (de los guardados en Telas)
   tallas       Json
   observacion  String?    @db.VarChar(300)
 

@@ -6,7 +6,14 @@ import { requerirRol } from '@/lib/auth';
 import { erroresPorCampo } from '@/lib/validacion';
 import { TALLAS_CORTE } from '@/lib/corte';
 import { ordenCorteSchema } from './validation';
-import { crearOrdenCorte, actualizarOrdenCorte, eliminarOrdenCorte } from './service';
+import {
+  crearOrdenCorte,
+  actualizarOrdenCorte,
+  eliminarOrdenCorte,
+  iniciarTemporizador,
+  pararTemporizador,
+  reiniciarTemporizador,
+} from './service';
 
 // Quiénes manejan el área de corte.
 const ROLES = ['ADMIN', 'CORTE'];
@@ -69,4 +76,16 @@ export async function eliminarOrdenCorteAction(formData) {
     revalidatePath('/corte/ordenes');
   }
   redirect('/corte/ordenes');
+}
+
+/** Temporizador del corte desde la vista de la orden: 'iniciar', 'parar' o 'reiniciar'. */
+export async function temporizadorAction(id, accion) {
+  await requerirRol(...ROLES);
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) return;
+  if (accion === 'iniciar') await iniciarTemporizador(n);
+  else if (accion === 'parar') await pararTemporizador(n);
+  else if (accion === 'reiniciar') await reiniciarTemporizador(n);
+  revalidatePath(`/corte/ordenes/${n}`);
+  revalidatePath('/corte/ordenes');
 }

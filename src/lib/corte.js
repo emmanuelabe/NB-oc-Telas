@@ -83,6 +83,25 @@ export function leerCodigoRollo(texto) {
   return null;
 }
 
+/** ID único de la orden de corte: OP + referencia (ej. "11954-LICRA"). */
+export const codigoOrdenCorte = (op, referencia) => `${String(op ?? '').trim()}-${String(referencia ?? '').trim()}`;
+
+/** Segundos que lleva el temporizador: lo acumulado + lo que va corriendo desde `desde` (si está corriendo). */
+export function segundosTemporizador(acumulado, desde, ahora = Date.now()) {
+  const extra = desde ? Math.max(0, Math.floor((ahora - new Date(desde).getTime()) / 1000)) : 0;
+  return (Number(acumulado) || 0) + extra;
+}
+
+/** Tiempo mínimo del temporizador para poder guardar una orden de corte (segundos). */
+export const TIEMPO_MINIMO_CORTE = 60;
+
+/** 3725 -> "01:02:05" (horas:minutos:segundos). */
+export function formatoDuracion(segundos) {
+  const s = Math.max(0, Math.floor(Number(segundos) || 0));
+  const dos = (n) => String(n).padStart(2, '0');
+  return `${dos(Math.floor(s / 3600))}:${dos(Math.floor((s % 3600) / 60))}:${dos(s % 60)}`;
+}
+
 /** Texto para sobrante/faltante: "Sobran 16,97 m" / "Faltan 2 m" / "Exacto". */
 export function textoDiferencia(dif, formato = (n) => String(n)) {
   if (dif === null || dif === undefined) return '—';

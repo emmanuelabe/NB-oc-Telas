@@ -14,10 +14,13 @@ import {
   resumenTendido,
   textoDiferencia,
   leerCodigoRollo,
+  codigoOrdenCorte,
+  TIEMPO_MINIMO_CORTE,
 } from '@/lib/corte';
+import Temporizador from '@/components/Temporizador';
 
 const aTexto = (v) => (v === null || v === undefined ? '' : String(v));
-const colorVacio = () => ({ color: '', tallas: {}, observacion: '' });
+const colorVacio = (tela = '') => ({ tela, color: '', tallas: {}, observacion: '' });
 const tendidoVacio = (numTrazos) => ({
   rollos: [],
   nuevoRollo: '',
@@ -38,15 +41,18 @@ function estadoInicial(inicial, hoy) {
     fecha: inicial?.fecha ?? hoy,
     referencia: inicial?.referencia ?? '',
     op: inicial?.op ?? '',
-    tela: inicial?.tela ?? '',
+    telas: inicial?.telas ?? [],
     color: inicial?.color ?? '',
     descripcion: inicial?.descripcion ?? '',
     observaciones: inicial?.observaciones ?? '',
+    tiempoSegundos: inicial?.tiempoSegundos ?? 0,
+    cronometroDesde: inicial?.cronometroDesde ?? null,
     lotesDiferentes: inicial?.lotesDiferentes ?? false,
     autorizadoPor: inicial?.autorizadoPor ?? '',
     cortadorIds: (inicial?.cortadores ?? []).map((c) => c.id),
     colores: inicial?.colores?.length
       ? inicial.colores.map((c) => ({
+          tela: c.tela ?? '',
           color: c.color,
           observacion: c.observacion ?? '',
           tallas: Object.fromEntries(TALLAS_CORTE.map((t) => [t, aTexto(c.tallas?.[t])])),
@@ -100,6 +106,41 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
   const infoRollo = (r) => rollosPorClave.get(`${r.tipo}-${r.id}`) ?? null;
   // Telas (colores) de una referencia, ej. LICRA -> LICRA · Azul, LICRA · Rojo.
   const telasDeRef = (ref) => (opciones.catalogo ?? []).filter((t) => t.referencia === ref);
+  // Telas (referencia + color) de todas las telas escogidas para la orden.
+  const telasDeOrden = (opciones.catalogo ?? []).filter((t) => d.telas.includes(t.referencia));
+  const coloresDe = (ref) => [...new Set(telasDeRef(ref).map((t) => t.color))];
+
+  /**
+   * Cambia las telas de la orden. Al agregar una tela se agrega al tendido una fila por cada color
+   * de esa tela; al quitarla se quitan sus filas del tendido (preguntando si tenían datos) y las
+   * prendas de esa tela quedan sin tela.
+   */
+  const ponerTelas = (nuevas) => {
+    const quitadas = d.telas.filter((t) => !nuevas.includes(t));
+    const agregadas = nuevas.filter((t) => !d.telas.includes(t));
+    const conDatos = d.tendidos.some(
+      (t) => quitadas.includes(t.tela) && (t.rollos.length || t.metros || t.retazo || t.capas.some((c) => String(c).trim())),
+    );
+    if (conDatos && !window.confirm(`Se quitan del tendido las filas de ${quitadas.join(', ')} (con sus rollos y capas). ¿Seguir?`)) return false;
+    setD((x) => {
+      // Filas del tendido: se quitan las de telas quitadas y las vacías sin tela; se agregan las nuevas.
+      const quedan = x.tendidos.filter((t) => !quitadas.includes(t.tela) && (t.tela || t.rollos.length || t.metros));
+      const nuevasFilas = agregadas.flatMap((ref) =>
+        telasDeRef(ref).map((t) => ({ ...tendidoVacio(x.trazos.length), tela: t.referencia, color: t.color })),
+      );
+      const tendidos = [...quedan, ...nuevasFilas];
+      const unica = nuevas.length === 1 ? nuevas[0] : '';
+      return {
+        ...x,
+        telas: nuevas,
+        tendidos: tendidos.length ? tendidos : [tendidoVacio(x.trazos.length)],
+        colores: x.colores.map((c) =>
+          quitadas.includes(c.tela) ? { ...c, tela: unica, color: '' } : !c.tela && unica ? { ...c, tela: unica } : c,
+        ),
+      };
+    });
+    return true;
+  };
   const nombreTela = (tela, color) => (color ? `${tela} · ${color}` : tela);
   const mismaTela = (info, t) => info.tela === t.tela && (info.color || '') === (t.color || '');
   const usados = new Set(d.tendidos.flatMap((t) => t.rollos.map((r) => `${r.tipo}-${r.id}`)));
@@ -175,7 +216,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
     if (columnas <= 1) return;
     const conDatos =
       d.trazos[k].largo || d.trazos[k].espigas || d.tendidos.some((t) => String(t.capas[k] ?? '').trim() !== '');
-    if (conDatos && !window.confirm(`¿Quitar el trazo ${k + 1}? Se borran su largo, sus espigas y sus capas en todas las telas.`)) return;
+    if (conDatos && !window.confirm(`¿Quitar el trazo ${k + 1}? Se borran su largo y sus capas en todas las telas.`)) return;
     setD((x) => ({
       ...x,
       trazos: x.trazos.filter((_, j) => j !== k),
@@ -197,9 +238,21 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
     </span>
   );
 
+  // Para guardar, el temporizador debe estar parado y con al menos 1 minuto.
+  const faltaTemporizador = d.cronometroDesde
+    ? 'Para guardar, primero para el temporizador.'
+    : d.tiempoSegundos < TIEMPO_MINIMO_CORTE
+      ? 'Para guardar, el temporizador debe tener al menos 1 minuto.'
+      : '';
+
   function enviar(e) {
     e.preventDefault();
     setErrores([]);
+    if (faltaTemporizador) {
+      setErrores([faltaTemporizador]);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     const formData = new FormData();
     formData.append('datos', JSON.stringify({ ...d, cortadorIds: d.cortadorIds.filter(Boolean) }));
     iniciar(async () => {
@@ -233,7 +286,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
         <h2 className="paso"><span>1</span> Datos de la orden</h2>
         <div className="rejilla">
           <div className="campo">
-            <label htmlFor="fecha">Fecha *</label>
+            <label htmlFor="fecha">Fecha de la orden de corte *</label>
             <input id="fecha" type="date" value={d.fecha} onChange={(e) => cambiar('fecha', e.target.value)} required />
           </div>
           <div className="campo">
@@ -245,32 +298,9 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
               required
               onChange={(e) => {
                 const ref = e.target.value;
-                const telas = telasDeRef(ref);
-                // Al escoger la referencia se ponen solas sus telas: una fila del tendido por cada tela
-                // (ej. LICRA · Azul y LICRA · Rojo) y el campo Tela de arriba. Si ya había datos de otra
-                // referencia en el tendido, se pregunta antes de cambiarlos.
-                const conDatos = d.tendidos.some(
-                  (t) => t.tela !== ref && (t.rollos.length || t.metros || t.retazo || t.capas.some((c) => String(c).trim())),
-                );
-                if (conDatos && !window.confirm('Al cambiar la referencia se reemplazan las telas del tendido (con sus rollos y capas). ¿Seguir?'))
-                  return;
-                const yaEran = d.tendidos.length > 0 && d.tendidos.every((t) => t.tela === ref);
-                const colores = [...new Set(telas.map((t) => t.color).filter(Boolean))].join(', ').slice(0, 200);
-                setD((x) => ({
-                  ...x,
-                  referencia: ref,
-                  // Tela y Color de arriba se llenan solos (si estaban vacíos o los había llenado esto):
-                  // Tela = la referencia (ej. LICRA) y Color = sus colores (ej. Azul, Rojo).
-                  tela: !x.tela || x.tela === x.telaAuto ? ref : x.tela,
-                  telaAuto: ref,
-                  color: !x.color || x.color === x.colorAuto ? colores : x.color,
-                  colorAuto: colores,
-                  tendidos: yaEran
-                    ? x.tendidos
-                    : telas.length
-                      ? telas.map((t) => ({ ...tendidoVacio(columnas), tela: t.referencia, color: t.color }))
-                      : [tendidoVacio(columnas)],
-                }));
+                // La referencia (para el ID de la orden) también queda como tela de la orden.
+                if (ref && !d.telas.includes(ref) && !ponerTelas([ref, ...d.telas])) return;
+                setD((x) => ({ ...x, referencia: ref }));
               }}
             >
               <option value="">Selecciona la referencia…</option>
@@ -282,20 +312,55 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
             </select>
           </div>
           <div className="campo">
-            <label htmlFor="op">OP (orden de producción) *</label>
-            <input id="op" value={d.op} maxLength={40} required placeholder="Ej.: 11954" onChange={(e) => cambiar('op', e.target.value)} />
+            {/* La OP la asigna el sistema al guardar (número consecutivo). */}
+            <label>OP (orden de producción)</label>
+            <div className="id-orden-corte">{d.op || 'Se asigna al guardar'}</div>
+            <div className="nota">La da el sistema.</div>
           </div>
           <div className="campo">
-            <label htmlFor="tela">Tela</label>
-            <input id="tela" value={d.tela} maxLength={200} list="telas-catalogo" placeholder="Ej.: LICRA"
-              onChange={(e) => cambiar('tela', e.target.value)} />
+            {/* La OP + la referencia forman el ID único de la orden de corte (no se puede repetir). */}
+            <label>ID de la orden</label>
+            <div className="id-orden-corte">
+              {d.referencia ? codigoOrdenCorte(d.op || 'OP', d.referencia) : '—'}
+            </div>
+            <div className="nota">OP + referencia. No se puede repetir.</div>
           </div>
-          <div className="campo">
-            <label htmlFor="colorOrden">Color</label>
-            <input id="colorOrden" value={d.color} maxLength={200} list="colores-catalogo" placeholder="Ej.: Azul, Rojo"
-              onChange={(e) => cambiar('color', e.target.value)} />
-          </div>
+          {inicial?.creadoEn && (
+            <div className="campo">
+              <label>Creada</label>
+              <div className="id-orden-corte">{formatoFechaHora(inicial.creadoEn)}</div>
+              {inicial.creadoPor && <div className="nota">por {inicial.creadoPor}</div>}
+            </div>
+          )}
           <div className="campo" style={{ gridColumn: 'span 2' }}>
+            <label htmlFor="agregarTela">Telas de la orden *</label>
+            <div className="telas-orden">
+              {d.telas.map((t) => (
+                <span key={t} className="chip-tela">
+                  {t}
+                  <span className="nota"> ({coloresDe(t).filter(Boolean).join(', ') || 'sin color'})</span>
+                  <button type="button" className="quitar-trazo" aria-label={`Quitar la tela ${t}`}
+                    onClick={() => ponerTelas(d.telas.filter((x) => x !== t))}>✕</button>
+                </span>
+              ))}
+              <select
+                id="agregarTela"
+                className="celda-select"
+                value=""
+                onChange={(e) => e.target.value && ponerTelas([...d.telas, e.target.value])}
+              >
+                <option value="">{d.telas.length ? '+ Agregar otra tela' : 'Escoge una tela…'}</option>
+                {opciones.telas
+                  .filter((t) => !d.telas.includes(t))
+                  .map((t) => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
+              </select>
+            </div>
+            <div className="nota">Una o más telas. En las prendas y en el tendido solo se escogen estas telas y sus colores.</div>
+          </div>
+
+          <div className="campo">
             <label htmlFor="descripcion">Descripción</label>
             <input id="descripcion" value={d.descripcion} maxLength={300} placeholder="Ej.: Conjunto falda larga + crop top"
               onChange={(e) => cambiar('descripcion', e.target.value)} />
@@ -364,6 +429,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
           <table>
             <thead>
               <tr>
+                <th>Tela</th>
                 <th>Color</th>
                 {TALLAS_CORTE.map((t) => <th key={t} className="num">{t}</th>)}
                 <th className="num">Total</th>
@@ -375,8 +441,25 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
               {d.colores.map((c, i) => (
                 <tr key={i}>
                   <td>
-                    <input className="celda-texto" value={c.color} list="colores-catalogo" maxLength={80} placeholder="Color"
-                      aria-label={`Color ${i + 1}`} onChange={(e) => cambiarFila('colores', i, { color: e.target.value })} />
+                    <select className="celda-select" value={c.tela} aria-label={`Tela de la fila ${i + 1}`} disabled={!d.telas.length}
+                      onChange={(e) => {
+                        // Al cambiar la tela, el color se reinicia (si la tela tiene un solo color, se pone solo).
+                        const cols = coloresDe(e.target.value);
+                        cambiarFila('colores', i, { tela: e.target.value, color: cols.length === 1 ? cols[0] : '' });
+                      }}>
+                      <option value="">{d.telas.length ? 'Tela…' : 'Escoge las telas arriba'}</option>
+                      {d.telas.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </td>
+                  <td>
+                    {/* Solo los colores guardados para esa tela en Telas. */}
+                    <select className="celda-select" value={c.color} aria-label={`Color de la fila ${i + 1}`} disabled={!c.tela}
+                      onChange={(e) => cambiarFila('colores', i, { color: e.target.value })}>
+                      <option value="">{c.tela ? 'Color…' : '—'}</option>
+                      {[...coloresDe(c.tela), ...(c.color && !coloresDe(c.tela).includes(c.color) ? [c.color] : [])].map((col) => (
+                        <option key={col || '(sin color)'} value={col}>{col || '(sin color)'}</option>
+                      ))}
+                    </select>
                   </td>
                   {TALLAS_CORTE.map((t) => (
                     <td key={t}>
@@ -399,7 +482,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
             {d.colores.length > 1 && (
               <tfoot>
                 <tr>
-                  <th>Total</th>
+                  <th colSpan={2}>Total</th>
                   {TALLAS_CORTE.map((t) => <th key={t} className="num">{totales.porTalla[t] || ''}</th>)}
                   <th className="num">{formatoNumero(totales.total)}</th>
                   <th colSpan={2}></th>
@@ -408,7 +491,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
             )}
           </table>
         </div>
-        <button type="button" className="secundario pequeno" onClick={() => cambiar('colores', [...d.colores, colorVacio()])}>
+        <button type="button" className="secundario pequeno" onClick={() => cambiar('colores', [...d.colores, colorVacio(d.telas.length === 1 ? d.telas[0] : '')])}>
           + Agregar color
         </button>
         <span className="nota" style={{ marginLeft: '.75rem' }}>Total de prendas: <strong>{formatoNumero(totales.total)}</strong></span>
@@ -418,8 +501,8 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
       <div className="tarjeta">
         <h2 className="paso"><span>3</span> Trazos</h2>
         <p className="nota" style={{ marginTop: 0 }}>
-          Cada trazo es una columna &quot;CAPAS&quot; de la hoja. Escribe su <strong>largo en metros</strong> (fila TRAZO) y, si quieres,
-          qué lleva en <strong>Espigas</strong> (ej. las tallas: S-M-L). Con la <strong>✕</strong> de cada trazo lo quitas junto con sus capas.
+          Cada trazo es una columna &quot;CAPAS&quot; de la hoja. Escribe su <strong>largo en metros</strong>. Con la{' '}
+          <strong>✕</strong> de cada trazo lo quitas junto con sus capas.
         </p>
         <div className="tabla-hoja">
           <table>
@@ -432,15 +515,6 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <th>Espigas</th>
-                {Array.from({ length: columnas }, (_, k) => (
-                  <td key={k}>
-                    <input className="celda-texto" value={d.trazos[k].espigas} maxLength={80} aria-label={`Espigas del trazo ${k + 1}`}
-                      onChange={(e) => cambiarFila('trazos', k, { espigas: e.target.value })} />
-                  </td>
-                ))}
-              </tr>
               <tr>
                 <th>Trazo (m)</th>
                 {Array.from({ length: columnas }, (_, k) => (
@@ -461,7 +535,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
       <div className="tarjeta">
         <h2 className="paso"><span>4</span> Tendido de la tela</h2>
         <p className="nota" style={{ marginTop: 0 }}>
-          Una fila por cada tela: primero escoge la <strong>tela</strong> (solo salen las de la referencia de la orden); luego en <strong>Rollos</strong> agrega uno
+          Una fila por cada tela: primero escoge la <strong>tela</strong> (solo salen las telas de la orden); luego en <strong>Rollos</strong> agrega uno
           por uno sus rollos (escribe o escanea el ID, ej. R-00012) y sus metros <strong>se van sumando</strong> solos en Metros; después
           llena el resto (color, capas de cada trazo y retazo).
           <strong> Metros extendidos</strong> = capas × largo del trazo. <strong>Sobrante/faltante</strong> = extendidos + retazo − metros
@@ -498,7 +572,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
                       <select
                         className="celda-select"
                         value={t.tela ? `${t.tela}|${t.color}` : ''}
-                        disabled={!d.referencia}
+                        disabled={!d.telas.length}
                         aria-label={`Tela ${i + 1}`}
                         onChange={(e) => {
                           // Tela = referencia + color. Si se cambia, se quitan los rollos que eran de otra tela.
@@ -516,11 +590,11 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
                           });
                         }}
                       >
-                        <option value="">{d.referencia ? 'Selecciona…' : 'Escoge la referencia arriba'}</option>
+                        <option value="">{d.telas.length ? 'Selecciona…' : 'Escoge las telas arriba'}</option>
                         {[
-                          ...telasDeRef(d.referencia),
+                          ...telasDeOrden,
                           // La tela que ya tenía la fila (orden vieja), aunque no esté en la lista.
-                          ...(t.tela && !telasDeRef(d.referencia).some((x) => x.referencia === t.tela && x.color === t.color)
+                          ...(t.tela && !telasDeOrden.some((x) => x.referencia === t.tela && x.color === t.color)
                             ? [{ referencia: t.tela, color: t.color }]
                             : []),
                         ].map((x) => (
@@ -646,7 +720,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
           </table>
         </div>
         <button type="button" className="secundario pequeno" onClick={() => {
-            const unica = telasDeRef(d.referencia).length === 1 ? telasDeRef(d.referencia)[0] : null;
+            const unica = telasDeOrden.length === 1 ? telasDeOrden[0] : null;
             cambiar('tendidos', [...d.tendidos, { ...tendidoVacio(columnas), tela: unica?.referencia ?? '', color: unica?.color ?? '' }]);
           }}>
           + Agregar tela
@@ -655,13 +729,24 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
 
       {/* 5. Observaciones y guardar */}
       <div className="tarjeta">
-        <h2 className="paso"><span>5</span> Observaciones y guardar</h2>
+        <h2 className="paso"><span>5</span> Temporizador, observaciones y guardar</h2>
+        <div className="campo">
+          <label>Tiempo del corte</label>
+          <Temporizador
+            valor={{ tiempoSegundos: d.tiempoSegundos, cronometroDesde: d.cronometroDesde }}
+            onCambio={(v) => setD((x) => ({ ...x, ...v }))}
+          />
+          <div className="nota">Presiona Iniciar al empezar a cortar y Parar al terminar (o en una pausa). Se guarda con la orden.</div>
+        </div>
         <div className="campo">
           <label htmlFor="observaciones">Observaciones</label>
           <textarea id="observaciones" rows={3} maxLength={2000} value={d.observaciones}
             placeholder="Ej.: quedan 4 rollos; sobró tela para 8,10 m…" onChange={(e) => cambiar('observaciones', e.target.value)} />
         </div>
-        <button type="submit" className="grande" disabled={enviando}>{enviando ? 'Guardando…' : textoBoton}</button>
+        {faltaTemporizador && <p className="nota texto-error" style={{ marginBottom: '.5rem' }}>{faltaTemporizador}</p>}
+        <button type="submit" className="grande" disabled={enviando || Boolean(faltaTemporizador)}>
+          {enviando ? 'Guardando…' : textoBoton}
+        </button>
       </div>
       {verRollo && (
         <div className="modal-fondo" onClick={() => setVerRollo(null)} onKeyDown={(e) => e.key === 'Escape' && setVerRollo(null)}>

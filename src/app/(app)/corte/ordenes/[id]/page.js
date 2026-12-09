@@ -2,9 +2,20 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requerirRol } from '@/lib/auth';
 import { formatoNumero, formatoFechaHora } from '@/lib/formato';
-import { TALLAS_CORTE, totalColor, totalesPorTalla, metrosExtendidos, sobranteFaltante, resumenTendido, textoDiferencia } from '@/lib/corte';
+import {
+  TALLAS_CORTE,
+  totalColor,
+  totalesPorTalla,
+  metrosExtendidos,
+  sobranteFaltante,
+  resumenTendido,
+  textoDiferencia,
+  formatoDuracion,
+  segundosTemporizador,
+} from '@/lib/corte';
 import { obtenerOrdenCorte } from '@/modules/ordenes-corte/service';
-import { eliminarOrdenCorteAction } from '@/modules/ordenes-corte/actions';
+import { eliminarOrdenCorteAction, temporizadorAction } from '@/modules/ordenes-corte/actions';
+import TemporizadorOrden from './TemporizadorOrden';
 import BotonesHoja from './BotonesHoja';
 
 export const metadata = { title: 'Orden de corte · Nauty Blue' };
@@ -32,7 +43,7 @@ export default async function OrdenCortePage({ params }) {
   return (
     <>
       <div className="encabezado no-imprimir">
-        <h1>Orden de corte · OP {o.op}</h1>
+        <h1>Orden de corte · {o.codigo}</h1>
         <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <Link href="/corte/ordenes">← Volver</Link>
           <Link href={`/corte/ordenes/${o.id}/editar`} className="boton">Editar</Link>
@@ -43,11 +54,12 @@ export default async function OrdenCortePage({ params }) {
       <div className="tarjeta hoja-impresa">
         <div className="titulo-hoja">Orden de corte</div>
         <div className="encabezado-hoja">
-          <div><span>Fecha</span><strong>{o.fecha}</strong></div>
+          <div><span>ID de la orden</span><strong>{o.codigo}</strong></div>
+          <div><span>Fecha de la orden</span><strong>{o.fecha}</strong></div>
+          <div><span>Creada</span><strong>{formatoFechaHora(o.creadoEn)}</strong></div>
           <div><span>Referencia</span><strong>{o.referencia}</strong></div>
           <div><span>OP</span><strong>{o.op}</strong></div>
-          <div><span>Tela</span><strong>{o.tela || '—'}</strong></div>
-          <div><span>Color</span><strong>{o.color || '—'}</strong></div>
+          <div className="ancho"><span>Telas</span><strong>{o.telas.length ? o.telas.join(', ') : '—'}</strong></div>
           <div className="ancho"><span>Descripción</span><strong>{o.descripcion || '—'}</strong></div>
           <div className="ancho">
             <span>Cortadores</span>
@@ -68,6 +80,7 @@ export default async function OrdenCortePage({ params }) {
           <table>
             <thead>
               <tr>
+                <th>Tela</th>
                 <th>Color</th>
                 {TALLAS_CORTE.map((t) => <th key={t} className="num">{t}</th>)}
                 <th className="num">Total</th>
@@ -76,11 +89,12 @@ export default async function OrdenCortePage({ params }) {
             </thead>
             <tbody>
               {o.colores.length === 0 && (
-                <tr><td colSpan={TALLAS_CORTE.length + 3} className="nota">Sin colores registrados.</td></tr>
+                <tr><td colSpan={TALLAS_CORTE.length + 4} className="nota">Sin colores registrados.</td></tr>
               )}
               {o.colores.map((c, i) => (
                 <tr key={i}>
-                  <td><strong>{c.color}</strong></td>
+                  <td>{c.tela || '—'}</td>
+                  <td><strong>{c.color || '—'}</strong></td>
                   {TALLAS_CORTE.map((t) => <td key={t} className="num">{n(c.tallas[t])}</td>)}
                   <td className="num"><strong>{formatoNumero(totalColor(c.tallas))}</strong></td>
                   <td>{c.observacion}</td>
@@ -90,7 +104,7 @@ export default async function OrdenCortePage({ params }) {
             {o.colores.length > 1 && (
               <tfoot>
                 <tr>
-                  <th>Total</th>
+                  <th colSpan={2}>Total</th>
                   {TALLAS_CORTE.map((t) => <th key={t} className="num">{n(totales.porTalla[t] || '')}</th>)}
                   <th className="num">{formatoNumero(totales.total)}</th>
                   <th></th>
@@ -113,11 +127,6 @@ export default async function OrdenCortePage({ params }) {
                 <th className="num">Retazo</th>
                 <th className="num">Total mts extendidos</th>
                 <th className="num">Sobrantes / faltantes</th>
-              </tr>
-              <tr className="fila-trazo">
-                <th colSpan={4}>Espigas</th>
-                {trazos.map((t, k) => <th key={k} className="num">{t.espigas}</th>)}
-                <th colSpan={3}></th>
               </tr>
               <tr className="fila-trazo">
                 <th colSpan={4}>Trazo (m)</th>
@@ -184,6 +193,20 @@ export default async function OrdenCortePage({ params }) {
             <span className={resumen.diferencia > 0 ? 'texto-error' : ''}><strong>{textoDiferencia(resumen.diferencia, formatoNumero)}</strong></span>
           )}
         </div>
+
+        <h3>Tiempo del corte</h3>
+        <div className="no-imprimir">
+          <TemporizadorOrden
+            id={o.id}
+            valor={{ tiempoSegundos: o.tiempoSegundos, cronometroDesde: o.cronometroDesde }}
+            accion={temporizadorAction}
+          />
+        </div>
+        {/* Al imprimir sale el tiempo como texto. */}
+        <p className="solo-imprimir">
+          {formatoDuracion(segundosTemporizador(o.tiempoSegundos, o.cronometroDesde))}
+          {o.cronometroDesde ? ' (corriendo)' : ''}
+        </p>
 
         <h3>Observaciones</h3>
         <p style={{ whiteSpace: 'pre-wrap', marginTop: 0 }}>{o.observaciones || '—'}</p>

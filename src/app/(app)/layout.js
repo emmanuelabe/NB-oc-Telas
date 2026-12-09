@@ -63,6 +63,7 @@ export default async function AppLayout({ children }) {
           titulo: 'Corte',
           enlaces: [
             { href: '/corte/ordenes', texto: 'Órdenes de corte' },
+            { href: '/corte/ordenes#buscar', texto: 'Buscar órdenes' },
             { href: '/corte/ordenes/nueva', texto: 'Nueva orden' },
           ],
         },
