@@ -13,7 +13,11 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "start:railway": "prisma migrate deploy && next start"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "prisma": {
     "seed": "node prisma/seed.js"

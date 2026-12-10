@@ -3,7 +3,9 @@ import path from 'path';
 import crypto from 'crypto';
 
 // Las fotos se guardan en disco; en la base de datos solo queda la ruta.
-export const UPLOAD_DIR = path.join(process.cwd(), process.env.UPLOAD_DIR || 'uploads');
+// UPLOAD_DIR puede ser relativa al proyecto ("uploads") o absoluta (en Railway: "/data/uploads",
+// el disco permanente del servicio).
+export const UPLOAD_DIR = path.resolve(process.cwd(), process.env.UPLOAD_DIR || 'uploads');
 export const URL_BASE = '/api/uploads/';
 
 const TIPOS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };

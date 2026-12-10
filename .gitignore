@@ -4,4 +4,10 @@ node_modules/
 uploads/
 *.log
 
-certificates
+certificates/
+
+# Nunca subir contraseñas ni copias de la base de datos
+.env*
+!.env.example
+*.dump
+*.sql.gz
