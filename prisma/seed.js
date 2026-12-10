@@ -1,4 +1,6 @@
-// Crea el usuario administrador inicial
+// Crea el usuario administrador inicial. Uso: npm run db:seed
+// Con "--opcional" (lo usa Railway al arrancar): si faltan ADMIN_EMAIL/ADMIN_PASSWORD no falla,
+// solo avisa; y si el administrador ya existe, no hace nada.
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 
@@ -10,6 +12,10 @@ async function main() {
   const nombre = process.env.ADMIN_NOMBRE || 'Administrador';
 
   if (!email || password.length < 8) {
+    if (process.argv.includes('--opcional')) {
+      console.log('No se creó administrador: faltan ADMIN_EMAIL y ADMIN_PASSWORD (mínimo 8 caracteres).');
+      return;
+    }
     throw new Error('Define ADMIN_EMAIL y ADMIN_PASSWORD (mínimo 8 caracteres) en el archivo .env');
   }
 
