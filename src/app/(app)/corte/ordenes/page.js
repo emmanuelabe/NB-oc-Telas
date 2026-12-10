@@ -3,6 +3,7 @@ import { requerirRol } from '@/lib/auth';
 import { listarOrdenesCorte, opcionesBusquedaCorte } from '@/modules/ordenes-corte/service';
 import { formatoNumero } from '@/lib/formato';
 import { textoDiferencia, formatoDuracion, segundosTemporizador } from '@/lib/corte';
+import { contarPorCerrar } from '@/modules/salidas-rollo/service';
 
 export const metadata = { title: 'Órdenes de corte · Nauty Blue' };
 
@@ -21,7 +22,7 @@ export default async function OrdenesCortePage({ searchParams }) {
     cortadorId: Number(texto(sp?.cortador)) || null,
   };
   const hayFiltros = Object.values(filtros).some(Boolean);
-  const [ordenes, opciones] = await Promise.all([listarOrdenesCorte(filtros), opcionesBusquedaCorte()]);
+  const [ordenes, opciones, porCerrar] = await Promise.all([listarOrdenesCorte(filtros), opcionesBusquedaCorte(), contarPorCerrar()]);
   const busqueda = filtros.busqueda;
 
   return (
@@ -29,6 +30,15 @@ export default async function OrdenesCortePage({ searchParams }) {
       <div className="encabezado">
         <h1>Órdenes de corte</h1>
       </div>
+      {porCerrar > 0 && (
+        <div className="alerta aviso alerta-corte" role="status">
+          <p>
+            <strong>{porCerrar === 1 ? 'Hay 1 rollo por cerrar.' : `Hay ${porCerrar} rollos por cerrar.`}</strong> Salieron de bodega y falta
+            anotar cuántos metros se usaron.
+          </p>
+          <Link href="/corte/rollos" className="boton">Cerrar rollos</Link>
+        </div>
+      )}
       <p className="ayuda">
         Cada orden es la hoja de corte: qué se corta por color y talla, los trazos y el tendido de cada tela, con sus metros
         extendidos y sobrantes o faltantes.

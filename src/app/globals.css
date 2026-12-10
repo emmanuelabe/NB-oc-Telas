@@ -365,23 +365,201 @@ tfoot td { font-weight: bold; }
 .devolucion-pedido { border-left: 4px solid var(--error); }
 .devolucion-pedido .cabecera { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: .75rem; }
 
-/* ---------- Login ---------- */
-.login { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
-.login .tarjeta { width: 100%; max-width: 370px; border-top: 4px solid var(--marca); }
-.login .logo-login {
-  display: grid; place-items: center; width: 140px; height: 140px; margin: 0 auto 1rem;
-  border-radius: 18px; background: var(--marca);
+/* ---------- Login: panel de la marca (izquierda) + acceso (derecha) ---------- */
+/* Las fuentes (--fuente-texto, --fuente-titulo, --fuente-mono) vienen de src/lib/fuentes.js. */
+.login {
+  min-height: 100vh; display: flex; flex-wrap: wrap; background: var(--fondo); color: #2b1020;
+  font-family: var(--fuente-texto), system-ui, sans-serif;
 }
-.login .logo-login .logo-animado { width: 88%; height: auto; }
-/* Contraseña con botón para verla */
-.campo-clave { position: relative; }
-.campo-clave input { width: 100%; padding-right: 2.75rem; }
-.campo-clave .ver-clave {
-  position: absolute; right: .3rem; top: 50%; transform: translateY(-50%);
-  background: transparent; color: var(--gris); border: none; padding: .35rem; line-height: 0;
-  border-radius: 8px; box-shadow: none; min-height: 0; width: auto;
+.login-etiqueta {
+  margin: 0 0 1.1rem; font-family: var(--fuente-mono), monospace; font-size: .8rem;
+  letter-spacing: .2em; text-transform: uppercase;
 }
-.campo-clave .ver-clave:hover { color: var(--primario); background: var(--primario-claro); }
+
+/* Panel rosado, como una toma de cine: rollos con la tela blanca cayendo, esquinas de visor,
+   REC y una apertura que aclara desde blanco. Todo en rosa y blanco. */
+.login-panel {
+  position: relative; isolation: isolate; overflow: hidden; flex: 1.4 1 560px; min-height: 100vh;
+  padding: 3rem 4rem; display: flex; flex-direction: column; color: #fff;
+  background:
+    radial-gradient(circle at 76% 22%, rgba(255, 255, 255, .34), rgba(255, 255, 255, 0) 46%),
+    linear-gradient(165deg, #ec008b 0%, #d4007f 58%, #c8007a 100%);
+}
+.login-panel .logo-animado { width: 200px; height: auto; }
+.login-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.login-rec {
+  display: flex; align-items: center; gap: .6rem; margin: 0; font-family: var(--fuente-mono), monospace;
+  font-size: .8rem; letter-spacing: .12em;
+  animation: login-aparecer .8s ease-out .6s both;
+}
+.login-rec-punto {
+  width: 9px; height: 9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, .3);
+  animation: rec-parpadeo 1.6s ease-in-out infinite;
+}
+/* El espacio entre el logo y el texto crece con la pantalla. */
+.login-relleno { flex: 1; min-height: 12rem; pointer-events: none; }
+
+/* Escena: llena el panel, detrás del texto. */
+.login-escena { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; }
+.login-escena .rollo { animation: rollo-entrar 1s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(.35s + var(--i) * 150ms); }
+.login-escena .tela-cortina {
+  transform-box: fill-box; transform-origin: 50% 0;
+  animation: tela-desenrollar 1.7s cubic-bezier(.3, .7, .2, 1) 1.05s both;
+}
+.login-escena .tela-cae, .login-escena .tela-ondea { transform-box: fill-box; transform-origin: 50% 0; }
+.login-escena .tela-ondea { animation: tela-ondear 9s ease-in-out 2.8s infinite; }
+
+/* Esquinas de visor */
+.login-marco span {
+  position: absolute; width: 28px; height: 28px; border: 0 solid rgba(255, 255, 255, .75); pointer-events: none;
+  animation: esquina-entrar .9s cubic-bezier(.2, .8, .2, 1) .45s both;
+}
+.login-marco span:nth-child(1) { top: 24px; left: 24px; border-top-width: 1.5px; border-left-width: 1.5px; transform-origin: 0 0; }
+.login-marco span:nth-child(2) { top: 24px; right: 24px; border-top-width: 1.5px; border-right-width: 1.5px; transform-origin: 100% 0; }
+.login-marco span:nth-child(3) { bottom: 24px; left: 24px; border-bottom-width: 1.5px; border-left-width: 1.5px; transform-origin: 0 100%; }
+.login-marco span:nth-child(4) { bottom: 24px; right: 24px; border-bottom-width: 1.5px; border-right-width: 1.5px; transform-origin: 100% 100%; }
+
+/* Apertura: el panel aclara desde blanco, como cuando arranca la película. */
+.login-panel::after {
+  content: ''; position: absolute; inset: 0; z-index: 3; background: #fff; opacity: 0; pointer-events: none;
+  animation: login-destello 1.5s ease-out both;
+}
+
+/* Efectos con el cursor (solo con mouse). Las variables --mx, --my (de -1 a 1), --luz-x, --luz-y
+   y --luz las pone PanelInteractivo.js; --iman-x / --iman-y, LoginForm.js. */
+.login-panel::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(360px circle at var(--luz-x, 50%) var(--luz-y, 40%), rgba(255, 255, 255, .16), transparent 70%);
+  opacity: var(--luz, 0); transition: opacity .5s;
+}
+.login-panel .logo-animado, .login-escena .escena-rollos, .login-historia { transition: translate .7s cubic-bezier(.2, .8, .2, 1); }
+.login-panel .logo-animado { translate: calc(var(--mx, 0) * 4px) calc(var(--my, 0) * 3px); }
+.login-escena .escena-rollos { translate: calc(var(--mx, 0) * -18px) calc(var(--my, 0) * -12px); }
+.login-historia { translate: calc(var(--mx, 0) * 10px) calc(var(--my, 0) * 6px); }
+/* La tela se mece hacia el lado contrario del cursor, como si le pasara aire. */
+.login-escena .tela-cae { transform: skewX(calc(var(--mx, 0) * -3deg)); transition: transform 1.2s cubic-bezier(.2, .8, .2, 1); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .login-escena .rollo-cuerpo { transition: transform .45s cubic-bezier(.2, .8, .2, 1); }
+  .login-escena .rollo-cuerpo:hover { transform: translateX(-14px); }
+}
+
+.login-historia { max-width: 560px; }
+.login-historia > .login-etiqueta { animation: login-aparecer .8s ease-out .8s both; }
+.login-historia h1 {
+  margin: 0; color: #fff; font-family: var(--fuente-titulo), Georgia, serif; font-style: italic;
+  font-weight: 400; font-size: clamp(2.3rem, 5vw, 4.5rem); line-height: 1.03;
+  text-shadow: 0 2px 18px rgba(165, 0, 101, .22);
+}
+/* El título aparece renglón por renglón, enfocándose. */
+.login-historia .login-renglon { display: block; animation: login-linea 1.1s cubic-bezier(.2, .8, .2, 1) both; }
+.login-historia .login-renglon:nth-child(1) { animation-delay: 1s; }
+.login-historia .login-renglon:nth-child(2) { animation-delay: 1.25s; }
+.login-historia p:last-child {
+  margin: 1.25rem 0 0; max-width: 440px; font-size: 1.1rem; line-height: 1.55; color: #fbe3f0;
+  animation: login-aparecer .9s ease-out 1.55s both;
+}
+.login-pasos {
+  list-style: none; display: flex; flex-wrap: wrap; gap: .75rem 2.25rem; margin: 2.5rem 0 0;
+  padding: 1.25rem 0 0; border-top: 1px solid rgba(255, 255, 255, .45); font-size: .95rem;
+  max-width: 560px; animation: login-aparecer .9s ease-out 1.75s both;
+}
+.login-pasos li { display: flex; gap: .6rem; align-items: baseline; }
+.login-pasos span { font-family: var(--fuente-mono), monospace; font-size: .8rem; }
+
+/* Formulario de acceso */
+.login-acceso { flex: 1 1 440px; padding: 3.5rem 3rem; display: flex; align-items: center; justify-content: center; }
+.login-caja { width: 100%; max-width: 400px; animation: login-subir .8s cubic-bezier(.2, .8, .2, 1) .15s both; }
+.login-caja .login-etiqueta { margin-bottom: .9rem; color: #b00069; }
+.login-caja h2 { margin: 0; font-size: 2.1rem; font-weight: 600; color: #2b1020; }
+.login-intro { margin: .6rem 0 1.9rem; font-size: 1rem; line-height: 1.5; color: #6b5a64; }
+.login-caja .alerta { margin-bottom: 1.25rem; }
+.login-caja .campo { margin-bottom: 1.1rem; }
+.login-caja label { margin-bottom: .5rem; font-size: .9rem; font-weight: 500; color: #2b1020; }
+.login-entrada {
+  display: flex; align-items: center; gap: .6rem; height: 52px; padding: 0 .3rem 0 .9rem;
+  border: 1.5px solid #9b8592; border-radius: 12px; background: #fff; color: #6b5a64;
+  transition: border-color .15s, box-shadow .15s, color .15s;
+}
+.login-entrada:focus-within { border-color: var(--primario); box-shadow: 0 0 0 4px rgba(236, 0, 139, .16); color: var(--primario); }
+.login-entrada > svg { flex: none; }
+.login-entrada input {
+  flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; outline: 0;
+  background: transparent; font-size: 1rem; color: #2b1020;
+}
+.login-entrada input:focus { outline: 0; }
+.login-entrada input::placeholder { color: #8a7480; }
+.login-entrada .ver-clave {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 10px; background: transparent; color: #6b5a64;
+}
+.login-entrada .ver-clave:hover { background: var(--primario-claro); color: var(--primario); }
+.login-mayus { display: flex; align-items: center; gap: .45rem; margin: .5rem 0 0; font-size: .85rem; color: #8a5200; }
+.login-mayus svg { width: 16px; height: 16px; }
+.login-ingresar {
+  display: flex; align-items: center; justify-content: center; gap: .6rem; width: 100%; height: 54px;
+  margin-top: 1.5rem; border: 0; border-radius: 12px; font-size: 1.05rem; font-weight: 600;
+  box-shadow: 0 12px 26px rgba(200, 0, 122, .25);
+  translate: var(--iman-x, 0) var(--iman-y, 0);
+  transition: transform .15s, background .15s, translate .35s cubic-bezier(.2, .8, .2, 1);
+}
+.login-ingresar:hover:not(:disabled) { transform: translateY(-1px); }
+.login-ingresar svg { transition: transform .15s; }
+.login-ingresar:hover svg { transform: translateX(3px); }
+.login-notas {
+  display: grid; gap: .6rem; margin-top: 1.6rem; padding-top: 1.25rem; border-top: 1px solid var(--borde);
+  font-size: .9rem; line-height: 1.5; color: #6b5a64;
+}
+.login-notas p { margin: 0; }
+
+@keyframes rollo-entrar { from { opacity: 0; transform: translateX(70px); } to { opacity: 1; transform: none; } }
+@keyframes login-subir { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@keyframes login-aparecer { from { opacity: 0; } to { opacity: 1; } }
+@keyframes login-linea { from { opacity: 0; transform: translateY(.35em); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes login-destello { from { opacity: .8; } to { opacity: 0; } }
+@keyframes tela-desenrollar { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes tela-ondear { 0%, 100% { transform: none; } 30% { transform: skewX(-1.1deg); } 70% { transform: skewX(1.1deg); } }
+@keyframes esquina-entrar { from { opacity: 0; transform: scale(1.8); } to { opacity: 1; transform: none; } }
+@keyframes rec-parpadeo { 50% { opacity: .25; } }
+
+/* Computador pequeño: el panel es angosto, así que la escena se achica arriba a la derecha y la
+   tela se desvanece antes de llegar al texto. */
+@media (min-width: 901px) and (max-width: 1299px) {
+  .login-escena {
+    inset: 3.5rem 0 auto auto; width: 78%; height: auto; aspect-ratio: 823 / 900;
+    -webkit-mask-image: linear-gradient(#000 55%, transparent 95%); mask-image: linear-gradient(#000 55%, transparent 95%);
+  }
+}
+
+/* Tableta y celular: el panel queda arriba, más bajo, y el formulario debajo */
+@media (max-width: 900px) {
+  .login-panel { min-height: auto; padding: 1.75rem 1.5rem 1.5rem; }
+  .login-panel .logo-animado { width: 160px; }
+  .login-relleno { flex: none; min-height: 7.5rem; }
+  /* En pantallas chicas la escena va arriba a la derecha y la tela se desvanece hacia abajo,
+     para que no quede detrás del texto. */
+  .login-escena {
+    inset: 0 -4% auto auto; width: min(62%, 340px); height: auto; aspect-ratio: 823 / 900;
+    -webkit-mask-image: linear-gradient(#000 50%, transparent 90%); mask-image: linear-gradient(#000 50%, transparent 90%);
+  }
+  .login-rec { display: none; }
+  .login-marco span { width: 18px; height: 18px; }
+  .login-marco span:nth-child(1), .login-marco span:nth-child(2) { top: 12px; }
+  .login-marco span:nth-child(3), .login-marco span:nth-child(4) { bottom: 12px; }
+  .login-marco span:nth-child(1), .login-marco span:nth-child(3) { left: 12px; }
+  .login-marco span:nth-child(2), .login-marco span:nth-child(4) { right: 12px; }
+  .login-historia p:last-child { margin-top: .75rem; font-size: 1rem; }
+  .login-pasos { display: none; }
+  .login-acceso { padding: 2rem 1.5rem 3rem; align-items: flex-start; }
+  .login-caja > .login-etiqueta { display: none; }
+  .login-caja h2 { font-size: 1.7rem; }
+  .login-intro { margin-bottom: 1.4rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-escena .rollo, .login-escena .tela-cortina, .login-escena .tela-ondea, .login-historia > *,
+  .login-historia .login-renglon, .login-pasos, .login-caja, .login-marco span, .login-rec, .login-rec-punto { animation: none; }
+  .login-panel::after { display: none; }
+  .login-escena .tela-cae { transform: none; }
+}
 
 .cambiar-foto { display: flex; flex-direction: column; gap: .4rem; }
 .cambiar-foto img { width: 100%; height: 110px; object-fit: cover; border-radius: 8px; border: 2px dashed var(--rosa-medio); }
@@ -471,7 +649,6 @@ tfoot td { font-weight: bold; }
   .galeria { grid-template-columns: repeat(2, 1fr); gap: .6rem; }
   .galeria img, .galeria .sin-foto { height: 110px; }
   .acciones-usuario { justify-content: flex-start; }
-  .login .logo-login { width: 110px; height: 110px; }
 }
 
 /* Celulares muy angostos */

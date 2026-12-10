@@ -96,11 +96,11 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
   const quitarFila = (lista, i) => setD((x) => ({ ...x, [lista]: x[lista].filter((_, j) => j !== i) }));
 
   // Rollos del inventario por clave "R-12" / "SOC-3" (incluye los que ya tenía esta orden).
+  // Primero los rollos que ya tiene la orden (con los metros que tenían para ella), luego el inventario.
   const rollosPorClave = useMemo(() => {
     const mapa = new Map();
-    for (const r of opciones.rollos ?? []) mapa.set(`${r.tipo}-${r.id}`, r);
-    for (const t of inicial?.tendidos ?? [])
-      for (const r of t.rollos ?? []) if (!mapa.has(`${r.tipo}-${r.id}`)) mapa.set(`${r.tipo}-${r.id}`, r);
+    for (const t of inicial?.tendidos ?? []) for (const r of t.rollos ?? []) mapa.set(`${r.tipo}-${r.id}`, r);
+    for (const r of opciones.rollos ?? []) if (!mapa.has(`${r.tipo}-${r.id}`)) mapa.set(`${r.tipo}-${r.id}`, r);
     return mapa;
   }, [opciones.rollos, inicial]);
   const infoRollo = (r) => rollosPorClave.get(`${r.tipo}-${r.id}`) ?? null;
@@ -757,7 +757,13 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
             </div>
             <dl className="datos-ficha">
               <div><dt>Tela</dt><dd>{verRollo.tela}{verRollo.color ? ` · ${verRollo.color}` : ''}</dd></div>
-              <div><dt>Metros</dt><dd>{verRollo.metros !== null ? `${formatoNumero(verRollo.metros)} m` : '—'}</dd></div>
+              <div>
+                <dt>Metros</dt>
+                <dd>
+                  {verRollo.metros !== null ? `${formatoNumero(verRollo.metros)} m` : '—'}
+                  {verRollo.llegoCon != null && verRollo.metros !== verRollo.llegoCon && ` (llegó con ${formatoNumero(verRollo.llegoCon)} m)`}
+                </dd>
+              </div>
               {verRollo.pedido ? (
                 <>
                   <div><dt>Pedido (OC)</dt><dd>{verRollo.pedido}</dd></div>

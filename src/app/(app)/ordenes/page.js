@@ -131,9 +131,9 @@ export default async function OrdenesPage({ searchParams }) {
             <tbody>
               {ordenes.map((o) => (
                 <tr key={o.id}>
-                  <td><strong>{o.numero}</strong></td>
-                  <td>{o.fecha}</td>
-                  <td>{o.fechaProgramada ?? '—'}</td>
+                  <td className="codigo-oc"><strong>{o.numero}</strong></td>
+                  <td className="sin-corte">{o.fecha}</td>
+                  <td className="sin-corte">{o.fechaProgramada ?? '—'}</td>
                   <td>{o.proveedor.nombre}</td>
                   <td>{o.detalles.map((d) => d.referencia).join(', ')}</td>
                   <td className="num">{formatoMoneda(o.valorTotal)}</td>

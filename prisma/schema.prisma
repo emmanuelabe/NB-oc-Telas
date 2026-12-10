@@ -54,6 +54,8 @@ model Usuario {
   escaneos     EscaneoRollo[]
   rollosSinOc  RolloSinOc[]
   ordenesCorte OrdenCorte[]
+  salidasSacadas  SalidaRollo[] @relation("SalidaSacadaPor")
+  salidasCerradas SalidaRollo[] @relation("SalidaCerradaPor")
 
   @@map("usuarios")
 }
@@ -93,6 +95,7 @@ model OrdenCorte {
   colores         OrdenCorteColor[]
   trazos          OrdenCorteTrazo[]
   tendidos        OrdenCorteTendido[]
+  salidasRollo    SalidaRollo[]       // rollos que se sacaron de bodega para esta orden
 
   // Temporizador del corte: tiempo acumulado (segundos) y, si está corriendo, desde cuándo.
   tiempoSegundos  Int                 @default(0) @map("tiempo_segundos")
@@ -295,6 +298,7 @@ model RecepcionRollo {
   detalle            RecepcionDetalle @relation(fields: [recepcionDetalleId], references: [id], onDelete: Cascade)
   registro           EscaneoRollo?    // escaneo con el que el rollo quedó registrado (uno solo)
   tendidosCorte      OrdenCorteTendidoRollo[] // órdenes de corte en las que se tendió
+  salidas            SalidaRollo[]    // veces que se sacó de bodega para corte (con lo que se usó)
 
   @@unique([recepcionDetalleId, numero])
   @@map("recepciones_rollos")
@@ -356,8 +360,39 @@ model RolloSinOc {
   solicitadoPor   Usuario       @relation(fields: [solicitadoPorId], references: [id])
   registro        EscaneoRollo?
   tendidosCorte   OrdenCorteTendidoRollo[]
+  salidas         SalidaRollo[] // veces que se sacó de bodega para corte
 
   @@index([telaId])
   @@index([solicitadoPorId])
   @@map("rollos_sin_oc")
+}
+
+// Salida de un rollo de la bodega para una orden de corte: el cortador líder escanea su QR al sacarlo.
+// Queda "por cerrar" (cerradoEn = null) hasta que se anota cuánto se usó o que se gastó todo.
+// El saldo del rollo es metrosQuedan de su última salida cerrada (o su metraje si nunca ha salido);
+// si quedan metros, el rollo vuelve a bodega con el mismo QR. Un rollo solo puede tener una salida abierta.
+model SalidaRollo {
+  id               Int             @id @default(autoincrement())
+  recepcionRolloId Int?            @map("recepcion_rollo_id") // rollo de un pedido…
+  rolloSinOcId     Int?            @map("rollo_sin_oc_id")    // …o rollo sin orden de compra (uno de los dos)
+  ordenCorteId     Int             @map("orden_corte_id")
+  metrosAntes      Decimal?        @map("metros_antes") @db.Decimal(12, 2) // saldo al sacarlo (null si el rollo no tenía metros)
+  sacadoPorId      Int             @map("sacado_por_id")
+  sacadoEn         DateTime        @default(now()) @map("sacado_en")
+  gastoTodo        Boolean         @default(false) @map("gasto_todo")
+  metrosUsados     Decimal?        @map("metros_usados") @db.Decimal(12, 2)
+  metrosQuedan     Decimal?        @map("metros_quedan") @db.Decimal(12, 2) // saldo nuevo del rollo (0 = agotado)
+  cerradoPorId     Int?            @map("cerrado_por_id")
+  cerradoEn        DateTime?       @map("cerrado_en")
+  recepcionRollo   RecepcionRollo? @relation(fields: [recepcionRolloId], references: [id], onDelete: Restrict)
+  rolloSinOc       RolloSinOc?     @relation(fields: [rolloSinOcId], references: [id], onDelete: Restrict)
+  ordenCorte       OrdenCorte      @relation(fields: [ordenCorteId], references: [id])
+  sacadoPor        Usuario         @relation("SalidaSacadaPor", fields: [sacadoPorId], references: [id])
+  cerradoPor       Usuario?        @relation("SalidaCerradaPor", fields: [cerradoPorId], references: [id])
+
+  @@index([recepcionRolloId])
+  @@index([rolloSinOcId])
+  @@index([ordenCorteId])
+  @@index([cerradoEn])
+  @@map("salidas_rollo")
 }

@@ -14,6 +14,7 @@ import {
   segundosTemporizador,
 } from '@/lib/corte';
 import { obtenerOrdenCorte } from '@/modules/ordenes-corte/service';
+import { salidasDeOrden } from '@/modules/salidas-rollo/service';
 import { eliminarOrdenCorteAction, temporizadorAction } from '@/modules/ordenes-corte/actions';
 import TemporizadorOrden from './TemporizadorOrden';
 import BotonesHoja from './BotonesHoja';
@@ -23,12 +24,17 @@ export const metadata = { title: 'Orden de corte · Nauty Blue' };
 const n = (v) => (v === null || v === undefined || v === '' ? '' : formatoNumero(v));
 
 /** Vista de la orden de corte con el mismo orden de la hoja de papel (se puede imprimir). */
-export default async function OrdenCortePage({ params }) {
+export default async function OrdenCortePage({ params, searchParams }) {
   await requerirRol('ADMIN', 'CORTE');
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
-  const o = await obtenerOrdenCorte(id);
+  const [o, salidas] = await Promise.all([obtenerOrdenCorte(id), salidasDeOrden(id)]);
   if (!o) notFound();
+  const noSeElimino = (await searchParams)?.aviso === 'no-eliminar';
+  const porCerrar = salidas.filter((s) => !s.cerradoEn).length;
+  // Lo que manda es lo que anota el cortador al cerrar cada rollo (incluye retazos y espiga).
+  const cerradas = salidas.filter((s) => s.cerradoEn);
+  const usadoCortador = Math.round(cerradas.reduce((a, s) => a + (s.metrosUsados ?? 0), 0) * 100) / 100;
 
   const totales = totalesPorTalla(o.colores);
   const resumen = resumenTendido(o.tendidos, o.trazos);
@@ -50,6 +56,63 @@ export default async function OrdenCortePage({ params }) {
           <BotonesHoja id={o.id} eliminar={eliminarOrdenCorteAction} />
         </div>
       </div>
+
+      {noSeElimino && (
+        <div className="alerta error no-imprimir" role="alert">
+          Esta orden no se puede eliminar porque ya se sacaron rollos de bodega para ella.
+        </div>
+      )}
+
+      <section className="panel rollos-orden no-imprimir" aria-labelledby="titulo-rollos-orden">
+        <div className="panel-cabeza">
+          <h2 id="titulo-rollos-orden">
+            Rollos sacados de bodega {porCerrar > 0 && <span className="chip-aviso">{porCerrar} por cerrar</span>}
+          </h2>
+          <Link href={`/corte/rollos?orden=${o.id}`} className="boton">Sacar rollo para esta orden</Link>
+        </div>
+        {cerradas.length > 0 && (
+          <p className="nota uso-real">
+            Según lo que anotó el cortador, se usaron <strong>{formatoNumero(usadoCortador)} m</strong> de{" "}
+            {cerradas.length === 1 ? "1 rollo cerrado" : `${cerradas.length} rollos cerrados`}. Ese es el dato que vale, aunque
+            la hoja de tendido diga otra cosa.
+          </p>
+        )}
+        {salidas.length === 0 ? (
+          <p className="vacio-panel">Todavía no se ha sacado ningún rollo para esta orden.</p>
+        ) : (
+          <ul className="lista-salidas">
+            {salidas.map((s) => (
+              <li key={s.id} className="salida">
+                <div className="salida-cabeza">
+                  <span>
+                    <span className="codigo-rollo">{s.rollo.codigo}</span> · <strong>{s.rollo.tela}</strong>
+                    {s.rollo.color && ` · ${s.rollo.color}`}
+                  </span>
+                  {s.cerradoEn ? (
+                    s.metrosQuedan > 0 ? (
+                      <span className="chip-rol rol-USUARIO">Volvió a bodega</span>
+                    ) : (
+                      <span className="chip-rol rol-inactivo">Agotado</span>
+                    )
+                  ) : (
+                    <Link href="/corte/rollos" className="chip-rol rol-VERIFICADOR">En corte · cerrar</Link>
+                  )}
+                </div>
+                <dl className="salida-datos">
+                  <div><dt>Salió con</dt><dd>{s.metrosAntes === null ? '—' : `${formatoNumero(s.metrosAntes)} m`}</dd></div>
+                  {s.cerradoEn && (
+                    <>
+                      <div><dt>Se usó</dt><dd>{s.metrosUsados === null ? 'Todo' : `${formatoNumero(s.metrosUsados)} m`}</dd></div>
+                      <div><dt>Quedó</dt><dd>{formatoNumero(s.metrosQuedan ?? 0)} m</dd></div>
+                    </>
+                  )}
+                  <div><dt>Lo sacó</dt><dd>{s.sacadoPor} · {formatoFechaHora(s.sacadoEn)}</dd></div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="tarjeta hoja-impresa">
         <div className="titulo-hoja">Orden de corte</div>

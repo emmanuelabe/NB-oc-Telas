@@ -314,11 +314,20 @@ export async function rollosRegistrados(telaIds, limite = 300) {
       usuario: { select: { nombre: true } },
       tela: { select: { referencia: true, color: true } },
       ordenDetalle: { select: { orden: { select: { id: true, numero: true } } } },
-      rollo: { select: { id: true, numero: true, metraje: true, detalle: { select: { _count: { select: { rollos: true } } } } } },
-      rolloSinOc: { select: { id: true, metraje: true } },
+      rollo: {
+        select: {
+          id: true,
+          numero: true,
+          metraje: true,
+          detalle: { select: { _count: { select: { rollos: true } } } },
+          salidas: { orderBy: { id: 'desc' }, take: 1, select: SELECT_ULTIMA_SALIDA },
+        },
+      },
+      rolloSinOc: { select: { id: true, metraje: true, salidas: { orderBy: { id: 'desc' }, take: 1, select: SELECT_ULTIMA_SALIDA } } },
     },
   });
   return registros.map((e) => ({
+    ...estadoEnBodega(e.rollo ?? e.rolloSinOc),
     id: e.id,
     codigo: e.rollo ? idRollo(e.rollo.id) : idRolloSinOc(e.rolloSinOc.id),
     sinOc: !e.rollo,
@@ -332,6 +341,19 @@ export async function rollosRegistrados(telaIds, limite = 300) {
     fecha: e.escaneadoEn.toISOString(),
     usuario: e.usuario.nombre,
   }));
+}
+
+// Última salida a corte de un rollo (salidas_rollo): de ahí salen su saldo y si está en bodega.
+const SELECT_ULTIMA_SALIDA = { cerradoEn: true, metrosAntes: true, metrosQuedan: true };
+
+/** Estado del rollo en bodega: "bodega", "corte" (salió y falta cerrarlo) o "agotado", con su saldo en metros. */
+function estadoEnBodega(r) {
+  const metraje = r.metraje === null ? null : Number(r.metraje);
+  const s = r.salidas?.[0];
+  if (!s) return { estado: 'bodega', saldo: metraje };
+  if (!s.cerradoEn) return { estado: 'corte', saldo: s.metrosAntes === null ? null : Number(s.metrosAntes) };
+  const saldo = Number(s.metrosQuedan ?? 0);
+  return { estado: saldo > 0 ? 'bodega' : 'agotado', saldo };
 }
 
 /** Crea rollos con QR solicitado sin orden de compra. Devuelve sus ids. */

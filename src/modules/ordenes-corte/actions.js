@@ -6,6 +6,7 @@ import { requerirRol } from '@/lib/auth';
 import { erroresPorCampo } from '@/lib/validacion';
 import { TALLAS_CORTE } from '@/lib/corte';
 import { ordenCorteSchema } from './validation';
+import { contarSalidasDeOrden } from '@/modules/salidas-rollo/service';
 import {
   crearOrdenCorte,
   actualizarOrdenCorte,
@@ -72,6 +73,8 @@ export async function eliminarOrdenCorteAction(formData) {
   await requerirRol(...ROLES);
   const id = Number(formData.get('id'));
   if (Number.isInteger(id) && id > 0) {
+    // Si ya se sacaron rollos para la orden, no se borra (perdería lo que se usó de cada rollo).
+    if (await contarSalidasDeOrden(id)) redirect(`/corte/ordenes/${id}?aviso=no-eliminar`);
     await eliminarOrdenCorte(id);
     revalidatePath('/corte/ordenes');
   }

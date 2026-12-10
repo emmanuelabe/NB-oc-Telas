@@ -18,7 +18,7 @@ export default async function EscanearInventarioPage() {
     <>
       <div className="encabezado">
         <h1>Escáner</h1>
-        <Link href="/telas">← Telas</Link>
+        <Link href="/telas">← Inventario Telas</Link>
       </div>
       <p className="ayuda">
         Escanea con la <strong>cámara</strong> o con la <strong>pistola</strong>. El QR de un <strong>rollo</strong> (etiquetas

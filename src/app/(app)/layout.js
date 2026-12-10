@@ -1,11 +1,13 @@
-import Link from 'next/link';
 import { requerirSesion } from '@/lib/auth';
 import { logoutAction } from '@/modules/usuarios/actions';
 import { Suspense } from 'react';
-import MenuPrincipal from '@/components/MenuPrincipal';
-import LogoAnimado from '@/components/LogoAnimado';
+import MenuPrincipal, { Migas } from '@/components/MenuPrincipal';
 import AvisoClaveCambiada from '@/components/AvisoClaveCambiada';
 import VisorFotos from '@/components/VisorFotos';
+import { ROLES } from '@/lib/formato';
+import { clasesFuentes } from '@/lib/fuentes';
+import { contarPorCerrar } from '@/modules/salidas-rollo/service';
+import './interior.css';
 
 // Los datos siempre se leen en vivo desde la base de datos.
 export const dynamic = 'force-dynamic';
@@ -26,6 +28,7 @@ export default async function AppLayout({ children }) {
         { href: '/pedidos', texto: 'Pedidos' },
         { href: '/ordenes', texto: 'Órdenes de compra' },
         { href: '/ordenes/nueva', texto: 'Nueva OC' },
+        { href: '/reportes/llegadas', texto: 'Reporte de llegadas' },
       ],
     });
   }
@@ -35,7 +38,7 @@ export default async function AppLayout({ children }) {
       ...(rol === 'VERIFICADOR' || rol === 'ADMIN' ? [{ href: '/recepcion', texto: 'Pedidos por llegar' }] : []),
       { href: '/devoluciones', texto: 'Devoluciones' },
       // El verificador no ve Catálogos: aquí consulta las telas y usa el escáner.
-      ...(rol === 'VERIFICADOR' ? [{ href: '/telas', texto: 'Inventario telas' }] : []),
+      ...(rol === 'VERIFICADOR' ? [{ href: '/telas', texto: 'Inventario Telas' }] : []),
     ],
   });
   if (rol !== 'VERIFICADOR' && rol !== 'CORTE') {
@@ -43,7 +46,7 @@ export default async function AppLayout({ children }) {
       titulo: 'Catálogos',
       enlaces: [
         { href: '/proveedores', texto: 'Proveedores' },
-        { href: '/telas', texto: 'Inventario telas' },
+        { href: '/telas', texto: 'Inventario Telas' },
       ],
     });
   }
@@ -53,6 +56,8 @@ export default async function AppLayout({ children }) {
   const secciones = [];
   if (grupos.length) secciones.push({ clave: 'entrada', titulo: 'Entrada de telas', inicio: grupos[0].enlaces[0].href, grupos });
   if (rol === 'ADMIN' || rol === 'CORTE') {
+    // Rollos que salieron de bodega y falta anotar cuánto se usó: se avisan en el menú.
+    const porCerrar = conMenu ? await contarPorCerrar() : 0;
     secciones.push({
       clave: 'corte',
       titulo: 'Corte',
@@ -63,6 +68,7 @@ export default async function AppLayout({ children }) {
           titulo: 'Corte',
           enlaces: [
             { href: '/corte/ordenes', texto: 'Órdenes de corte' },
+            { href: '/corte/rollos', texto: 'Rollos en corte', aviso: porCerrar },
             { href: '/corte/ordenes/nueva', texto: 'Nueva orden' },
           ],
         },
@@ -72,30 +78,24 @@ export default async function AppLayout({ children }) {
   }
 
   return (
-    <>
-      <header className="barra">
-        {/* Fila 1: logo y usuario */}
-        <div className="barra-fila">
-          <Link href="/" className="marca" aria-label="Inicio">
-            <LogoAnimado />
-          </Link>
-          <div className="usuario">
-            <span>Hola, <strong>{sesion.nombre}</strong></span>
-            <form action={logoutAction}>
-              <button type="submit" className="pequeno">Salir</button>
-            </form>
-          </div>
+    <div className={`app ${clasesFuentes}`}>
+      {/* Barra rosada a la izquierda (en el celular, franja arriba y menú que se desliza) */}
+      <MenuPrincipal
+        secciones={secciones}
+        conMenu={conMenu}
+        usuario={{ nombre: sesion.nombre, rol: ROLES[rol] ?? rol }}
+        accionSalir={logoutAction}
+      />
+      <main className="app-principal">
+        <div className="app-pagina">
+          {conMenu && <Migas secciones={secciones} />}
+          <Suspense fallback={null}>
+            <AvisoClaveCambiada />
+          </Suspense>
+          {children}
         </div>
-        {/* Fila 2: menú por grupos */}
-        {conMenu && <MenuPrincipal secciones={secciones} />}
-      </header>
-      <main>
-        <Suspense fallback={null}>
-          <AvisoClaveCambiada />
-        </Suspense>
-        {children}
         <VisorFotos />
       </main>
-    </>
+    </div>
   );
 }
