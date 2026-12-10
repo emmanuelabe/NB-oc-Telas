@@ -56,7 +56,7 @@ export default async function AppLayout({ children }) {
   const secciones = [];
   if (grupos.length) secciones.push({ clave: 'entrada', titulo: 'Entrada de telas', inicio: grupos[0].enlaces[0].href, grupos });
   if (rol === 'ADMIN' || rol === 'CORTE') {
-    // Rollos que salieron de bodega y falta anotar cuánto se usó: se avisan en el menú.
+    // Rollos que están en corte y falta anotar cuánto se usó: se avisan en el menú, en Órdenes de corte.
     const porCerrar = conMenu ? await contarPorCerrar() : 0;
     secciones.push({
       clave: 'corte',
@@ -67,8 +67,7 @@ export default async function AppLayout({ children }) {
         {
           titulo: 'Corte',
           enlaces: [
-            { href: '/corte/ordenes', texto: 'Órdenes de corte' },
-            { href: '/corte/rollos', texto: 'Rollos en corte', aviso: porCerrar },
+            { href: '/corte/ordenes', texto: 'Órdenes de corte', aviso: porCerrar },
             { href: '/corte/ordenes/nueva', texto: 'Nueva orden' },
           ],
         },

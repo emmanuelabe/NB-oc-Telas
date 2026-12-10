@@ -21,10 +21,6 @@ export default function LoginPage() {
         </div>
         <div className="login-cabeza">
           <LogoAnimado />
-          <p className="login-rec" aria-hidden="true">
-            <span className="login-rec-punto" />
-            REC
-          </p>
         </div>
         {/* Espacio flexible entre el logo y el texto, a la medida de la pantalla. */}
         <div className="login-relleno" />

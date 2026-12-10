@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatoNumero, formatoFechaHora } from '@/lib/formato';
 import {
@@ -18,6 +18,7 @@ import {
   TIEMPO_MINIMO_CORTE,
 } from '@/lib/corte';
 import Temporizador from '@/components/Temporizador';
+import { calcularUso } from '@/modules/salidas-rollo/saldo';
 
 const aTexto = (v) => (v === null || v === undefined ? '' : String(v));
 const colorVacio = (tela = '') => ({ tela, color: '', tallas: {}, observacion: '' });
@@ -32,6 +33,21 @@ const tendidoVacio = (numTrazos) => ({
   retazo: '',
 });
 const trazoVacio = () => ({ largo: '', espigas: '' });
+// Lo anotado de un rollo en el formulario: metros usados, "se gastó todo" o (sin metros) cuántos quedaron.
+const usoVacio = { usados: '', gastoTodo: false, quedan: '' };
+const usoInicial = (uso) =>
+  !uso || uso.abierto
+    ? usoVacio
+    : uso.gastoTodo
+      ? { ...usoVacio, gastoTodo: true }
+      : { usados: aTexto(uso.usados), gastoTodo: false, quedan: aTexto(uso.quedan) };
+// "" -> null; "12,5" -> 12.5
+const leerMetros = (v) => {
+  const t = String(v ?? '').trim().replace(',', '.');
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+};
 
 /** Estado inicial del formulario (vacío o a partir de una orden guardada). */
 function estadoInicial(inicial, hoy) {
@@ -64,7 +80,7 @@ function estadoInicial(inicial, hoy) {
     })),
     tendidos: inicial?.tendidos?.length
       ? inicial.tendidos.map((t) => ({
-          rollos: (t.rollos ?? []).map((x) => ({ tipo: x.tipo, id: x.id })),
+          rollos: (t.rollos ?? []).map((x) => ({ tipo: x.tipo, id: x.id, ...usoInicial(x.uso) })),
           nuevoRollo: '',
           errorRollo: '',
           tela: t.tela,
@@ -89,6 +105,11 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
   // Rollo cuya información se está viendo (doble clic en un rollo del tendido).
   const [verRollo, setVerRollo] = useState(null);
   const [d, setD] = useState(() => estadoInicial(inicial, hoy));
+
+  // Desde "Anotar lo usado" (vista de la orden) se llega directo a la tabla de cuánto se usó.
+  useEffect(() => {
+    if (window.location.hash === '#uso-rollos') document.getElementById('uso-rollos')?.scrollIntoView({ block: 'start' });
+  }, []);
 
   const cambiar = (campo, valor) => setD((x) => ({ ...x, [campo]: valor }));
   const cambiarFila = (lista, i, cambios) =>
@@ -155,6 +176,8 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
 
   // Agrega un rollo a una tela (escrito, escogido de la lista o escaneado con la pistola).
   const agregarRollo = (i, texto) => {
+    // El Enter que manda la pistola después de un código ya agregado llega vacío: no borra el aviso.
+    if (!String(texto ?? '').trim()) return false;
     const t = d.tendidos[i];
     // Primero se escoge la tela (referencia) de la fila; sin ella no se agregan rollos.
     if (!t.tela.trim()) {
@@ -179,7 +202,12 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
       cambiarFila('tendidos', i, { nuevoRollo: '', errorRollo: `${info.codigo} ya está en el tendido` });
       return true;
     }
-    const rollos = [...t.rollos, { tipo: info.tipo, id: info.id }];
+    // Un rollo en corte en otra orden no se puede usar hasta que allá anoten cuánto se usó.
+    if (info.enCorte) {
+      cambiarFila('tendidos', i, { nuevoRollo: '', errorRollo: `${info.codigo} está en corte en la orden ${info.enCorte}: primero anoten allá cuánto se usó` });
+      return true;
+    }
+    const rollos = [...t.rollos, { tipo: info.tipo, id: info.id, ...usoVacio }];
     cambiarFila('tendidos', i, {
       rollos,
       nuevoRollo: '',
@@ -195,10 +223,33 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
   };
   // Rollos que se ofrecen para una tela: los de esa tela (si coincide alguno) que no estén ya en el tendido.
   const rollosParaTela = (t) => {
-    const libres = (opciones.rollos ?? []).filter((r) => !usados.has(`${r.tipo}-${r.id}`));
+    const libres = (opciones.rollos ?? []).filter((r) => !usados.has(`${r.tipo}-${r.id}`) && !r.enCorte);
     if (!t.tela) return [];
     // Solo los rollos de esa tela exacta (referencia + color).
     return libres.filter((r) => mismaTela(r, t));
+  };
+
+  // Lo que se usó de cada rollo: todos los rollos del tendido, con lo que queda según lo anotado.
+  const cambiarRollo = (i, k, cambios) =>
+    setD((x) => ({
+      ...x,
+      tendidos: x.tendidos.map((t, j) => (j === i ? { ...t, rollos: t.rollos.map((r, m) => (m === k ? { ...r, ...cambios } : r)) } : t)),
+    }));
+  const usoRollos = d.tendidos.flatMap((t, i) =>
+    t.rollos.map((r, k) => {
+      const info = infoRollo(r);
+      const tenia = info?.metros ?? null;
+      const codigo = info?.codigo ?? String(r.id);
+      const uso = calcularUso(tenia, { usados: leerMetros(r.usados), gastoTodo: r.gastoTodo, quedan: leerMetros(r.quedan) }, codigo);
+      return { i, k, r, info, tenia, codigo, uso };
+    }),
+  );
+  const sumaUso = (f) => Math.round(usoRollos.reduce((s, x) => s + (f(x) ?? 0), 0) * 100) / 100;
+  const totalUso = {
+    tenia: sumaUso((x) => x.tenia),
+    usados: sumaUso((x) => (x.uso.abierto || x.uso.error ? 0 : x.uso.metrosUsados)),
+    quedan: sumaUso((x) => (x.uso.abierto || x.uso.error ? 0 : x.uso.metrosQuedan)),
+    sinAnotar: usoRollos.filter((x) => x.uso.abierto).length,
   };
 
   const totales = totalesPorTalla(d.colores);
@@ -250,6 +301,12 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
     setErrores([]);
     if (faltaTemporizador) {
       setErrores([faltaTemporizador]);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const malUso = usoRollos.filter((x) => x.uso.error).map((x) => x.uso.error);
+    if (malUso.length) {
+      setErrores(malUso);
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -536,8 +593,8 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
         <h2 className="paso"><span>4</span> Tendido de la tela</h2>
         <p className="nota" style={{ marginTop: 0 }}>
           Una fila por cada tela: primero escoge la <strong>tela</strong> (solo salen las telas de la orden); luego en <strong>Rollos</strong> agrega uno
-          por uno sus rollos (escribe o escanea el ID, ej. R-00012) y sus metros <strong>se van sumando</strong> solos en Metros; después
-          llena el resto (color, capas de cada trazo y retazo).
+          por uno sus rollos (escribe o escanea el QR, ej. R-00012) y sus metros <strong>se van sumando</strong> solos en Metros; después
+          llena el resto (color, capas de cada trazo y retazo). Abajo anotas <strong>cuánto se usó de cada rollo</strong>.
           <strong> Metros extendidos</strong> = capas × largo del trazo. <strong>Sobrante/faltante</strong> = extendidos + retazo − metros
           (negativo: sobró tela; positivo: faltó).
         </p>
@@ -725,6 +782,103 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
           }}>
           + Agregar tela
         </button>
+
+        {usoRollos.length > 0 && (
+          <div className="uso-rollos" id="uso-rollos">
+            <h3>¿Cuánto se usó de cada rollo?</h3>
+            <p className="nota" style={{ marginTop: 0 }}>
+              Escribe los metros que se usaron de cada rollo, o marca <strong>Se gastó todo</strong>. Al guardar, lo que sobró vuelve a
+              bodega con el mismo QR. Si lo dejas en blanco, el rollo queda <strong>en corte</strong> hasta que lo anotes.
+            </p>
+            <div className="tabla-hoja">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Rollo</th>
+                    <th>Tela</th>
+                    <th className="num">Tenía</th>
+                    <th className="num">Se usó</th>
+                    <th>Se gastó todo</th>
+                    <th>Queda</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {usoRollos.map(({ i, k, r, info, tenia, codigo, uso }) => {
+                    const sinMetros = tenia === null;
+                    return (
+                      <tr key={`${r.tipo}-${r.id}`}>
+                        <td>
+                          <strong className="codigo-rollo">{codigo}</strong>
+                          <div className="nota">{info?.pedido ? `OC ${info.pedido} · ${info.numero} de ${info.total}` : 'sin OC'}</div>
+                        </td>
+                        <td>{info ? nombreTela(info.tela, info.color) : '—'}</td>
+                        <td className="num">{sinMetros ? <span className="nota">sin metros</span> : `${formatoNumero(tenia)} m`}</td>
+                        <td>
+                          {info?.bloqueado ? (
+                            <span className="nota">Ya se usó después en la orden {info.bloqueado}; no se puede cambiar.</span>
+                          ) : (
+                            <label className="uso-metros">
+                              <input
+                                className="celda-num ancha"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                inputMode="decimal"
+                                disabled={r.gastoTodo}
+                                value={r.gastoTodo ? '' : sinMetros ? r.quedan : r.usados}
+                                placeholder={sinMetros ? 'quedaron' : 'm'}
+                                aria-label={sinMetros ? `Metros que quedaron del rollo ${codigo}` : `Metros que se usaron del rollo ${codigo}`}
+                                onChange={(e) => cambiarRollo(i, k, sinMetros ? { quedan: e.target.value } : { usados: e.target.value })}
+                              />
+                              {sinMetros && <span className="nota">quedaron</span>}
+                            </label>
+                          )}
+                        </td>
+                        <td>
+                          <label className="check-linea">
+                            <input
+                              type="checkbox"
+                              checked={r.gastoTodo}
+                              disabled={Boolean(info?.bloqueado)}
+                              aria-label={`Se gastó todo el rollo ${codigo}`}
+                              onChange={(e) => cambiarRollo(i, k, { gastoTodo: e.target.checked })}
+                            />
+                            Todo
+                          </label>
+                        </td>
+                        <td>
+                          {uso.error ? (
+                            <span className="texto-error">Más de lo que tenía</span>
+                          ) : uso.abierto ? (
+                            <span className="texto-aviso">Falta anotar · queda en corte</span>
+                          ) : uso.metrosQuedan === 0 ? (
+                            <span className="etiqueta ANULADA">Agotado</span>
+                          ) : (
+                            <span><strong>{formatoNumero(uso.metrosQuedan)} m</strong> vuelven a bodega</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                {usoRollos.length > 1 && (
+                  <tfoot>
+                    <tr>
+                      <th colSpan={2}>Total ({usoRollos.length} rollos)</th>
+                      <th className="num">{formatoNumero(totalUso.tenia)} m</th>
+                      <th className="num">{formatoNumero(totalUso.usados)} m</th>
+                      <th></th>
+                      <th>
+                        {formatoNumero(totalUso.quedan)} m vuelven a bodega
+                        {totalUso.sinAnotar > 0 && <div className="nota texto-aviso">{totalUso.sinAnotar} sin anotar</div>}
+                      </th>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 5. Observaciones y guardar */}

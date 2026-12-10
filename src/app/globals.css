@@ -381,8 +381,8 @@ tfoot td { font-weight: bold; }
   letter-spacing: .2em; text-transform: uppercase;
 }
 
-/* Panel rosado, como una toma de cine: rollos con la tela blanca cayendo, esquinas de visor,
-   REC y una apertura que aclara desde blanco. Todo en rosa y blanco. */
+/* Panel rosado, como una toma de cine: rollos con la tela blanca cayendo, esquinas de visor
+   y una apertura que aclara desde blanco. Todo en rosa y blanco. */
 .login-panel {
   position: relative; isolation: isolate; overflow: hidden; flex: 1.4 1 560px; min-height: 100vh;
   padding: 3rem 4rem; display: flex; flex-direction: column; color: #fff;
@@ -392,15 +392,6 @@ tfoot td { font-weight: bold; }
 }
 .login-panel .logo-animado { width: 200px; height: auto; }
 .login-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
-.login-rec {
-  display: flex; align-items: center; gap: .6rem; margin: 0; font-family: var(--fuente-mono), monospace;
-  font-size: .8rem; letter-spacing: .12em;
-  animation: login-aparecer .8s ease-out .6s both;
-}
-.login-rec-punto {
-  width: 9px; height: 9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, .3);
-  animation: rec-parpadeo 1.6s ease-in-out infinite;
-}
 /* El espacio entre el logo y el texto crece con la pantalla. */
 .login-relleno { flex: 1; min-height: 12rem; pointer-events: none; }
 
@@ -524,7 +515,6 @@ tfoot td { font-weight: bold; }
 @keyframes tela-desenrollar { from { transform: scaleY(0); } to { transform: none; } }
 @keyframes tela-ondear { 0%, 100% { transform: none; } 30% { transform: skewX(-1.1deg); } 70% { transform: skewX(1.1deg); } }
 @keyframes esquina-entrar { from { opacity: 0; transform: scale(1.8); } to { opacity: 1; transform: none; } }
-@keyframes rec-parpadeo { 50% { opacity: .25; } }
 
 /* Computador pequeño: el panel es angosto, así que la escena se achica arriba a la derecha y la
    tela se desvanece antes de llegar al texto. */
@@ -546,7 +536,6 @@ tfoot td { font-weight: bold; }
     inset: 0 -4% auto auto; width: min(62%, 340px); height: auto; aspect-ratio: 823 / 900;
     -webkit-mask-image: linear-gradient(#000 50%, transparent 90%); mask-image: linear-gradient(#000 50%, transparent 90%);
   }
-  .login-rec { display: none; }
   .login-marco span { width: 18px; height: 18px; }
   .login-marco span:nth-child(1), .login-marco span:nth-child(2) { top: 12px; }
   .login-marco span:nth-child(3), .login-marco span:nth-child(4) { bottom: 12px; }
@@ -561,7 +550,7 @@ tfoot td { font-weight: bold; }
 }
 @media (prefers-reduced-motion: reduce) {
   .login-escena .rollo, .login-escena .tela-cortina, .login-escena .tela-ondea, .login-historia > *,
-  .login-historia .login-renglon, .login-pasos, .login-caja, .login-marco span, .login-rec, .login-rec-punto { animation: none; }
+  .login-historia .login-renglon, .login-pasos, .login-caja, .login-marco span { animation: none; }
   .login-panel::after { display: none; }
   .login-escena .tela-cae { transform: none; }
 }

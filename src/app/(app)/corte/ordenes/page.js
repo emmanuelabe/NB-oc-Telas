@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { requerirRol } from '@/lib/auth';
 import { listarOrdenesCorte, opcionesBusquedaCorte } from '@/modules/ordenes-corte/service';
 import { formatoNumero } from '@/lib/formato';
@@ -12,81 +13,87 @@ export default async function OrdenesCortePage({ searchParams }) {
   const sp = await searchParams;
   const texto = (v) => (typeof v === 'string' ? v.trim() : '');
   // Filtros de la búsqueda (van en la dirección, así se puede compartir o volver a la búsqueda).
+  // La casilla principal busca por ID (OP-REFERENCIA), OP, referencia, tela, color o descripción.
   const filtros = {
     busqueda: texto(sp?.q),
-    codigo: texto(sp?.id),
     referencia: texto(sp?.ref),
     color: texto(sp?.color),
     desde: texto(sp?.desde),
     hasta: texto(sp?.hasta),
     cortadorId: Number(texto(sp?.cortador)) || null,
+    pendientes: texto(sp?.pendientes) === '1',
   };
   const hayFiltros = Object.values(filtros).some(Boolean);
+  const masFiltros = Boolean(filtros.referencia || filtros.color || filtros.desde || filtros.hasta || filtros.cortadorId);
   const [ordenes, opciones, porCerrar] = await Promise.all([listarOrdenesCorte(filtros), opcionesBusquedaCorte(), contarPorCerrar()]);
   const busqueda = filtros.busqueda;
+  // Si se buscó solo con la casilla principal y hay una sola orden, se abre de una con todos sus detalles.
+  if (busqueda && !masFiltros && !filtros.pendientes && ordenes.length === 1) redirect(`/corte/ordenes/${ordenes[0].id}`);
 
   return (
     <>
       <div className="encabezado">
         <h1>Órdenes de corte</h1>
       </div>
-      {porCerrar > 0 && (
+      {porCerrar > 0 && !filtros.pendientes && (
         <div className="alerta aviso alerta-corte" role="status">
           <p>
-            <strong>{porCerrar === 1 ? 'Hay 1 rollo por cerrar.' : `Hay ${porCerrar} rollos por cerrar.`}</strong> Salieron de bodega y falta
-            anotar cuántos metros se usaron.
+            <strong>{porCerrar === 1 ? 'Hay 1 rollo en corte' : `Hay ${porCerrar} rollos en corte`}</strong> sin anotar cuántos metros se
+            usaron. Hasta que se anote, no vuelven a bodega.
           </p>
-          <Link href="/corte/rollos" className="boton">Cerrar rollos</Link>
+          <Link href="/corte/ordenes?pendientes=1" className="boton">Ver esas órdenes</Link>
         </div>
       )}
       <p className="ayuda">
-        Cada orden es la hoja de corte: qué se corta por color y talla, los trazos y el tendido de cada tela, con sus metros
-        extendidos y sobrantes o faltantes.
+        Busca una orden por su ID, OP o referencia y ábrela para ver todo lo que se cortó: prendas por color y talla, trazos, tendido,
+        rollos usados y tiempo. Desde ahí puedes imprimir el reporte.
       </p>
 
       <form className="tarjeta buscar-corte" role="search" id="buscar">
         <h2 style={{ marginTop: 0 }}>🔎 Buscar órdenes de corte</h2>
-        <div className="rejilla">
-          <div className="campo">
-            <label htmlFor="f-id">ID u OP</label>
-            <input id="f-id" name="id" defaultValue={filtros.codigo} placeholder="Ej.: 11955-LICRA o 11955" autoComplete="off" />
-          </div>
-          <div className="campo">
-            <label htmlFor="f-ref">Referencia (tela)</label>
-            <select id="f-ref" name="ref" defaultValue={filtros.referencia}>
-              <option value="">Todas</option>
-              {opciones.referencias.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
-          </div>
-          <div className="campo">
-            <label htmlFor="f-color">Color</label>
-            <input id="f-color" name="color" defaultValue={filtros.color} list="f-colores" placeholder="Ej.: Azul" autoComplete="off" />
-            <datalist id="f-colores">{opciones.colores.map((c) => <option key={c} value={c} />)}</datalist>
-          </div>
-          <div className="campo">
-            <label htmlFor="f-desde">Fecha desde</label>
-            <input id="f-desde" name="desde" type="date" defaultValue={filtros.desde} />
-          </div>
-          <div className="campo">
-            <label htmlFor="f-hasta">Fecha hasta</label>
-            <input id="f-hasta" name="hasta" type="date" defaultValue={filtros.hasta} />
-          </div>
-          <div className="campo">
-            <label htmlFor="f-cortador">Cortador</label>
-            <select id="f-cortador" name="cortador" defaultValue={filtros.cortadorId ?? ''}>
-              <option value="">Todos</option>
-              {opciones.cortadores.map((c) => (
-                <option key={c.id} value={c.id}>{c.nombre}{c.activo ? '' : ' (inactivo)'}</option>
-              ))}
-            </select>
-          </div>
-          <div className="campo" style={{ gridColumn: 'span 2' }}>
-            <label htmlFor="f-q">Texto libre</label>
-            <input id="f-q" type="search" name="q" defaultValue={busqueda} placeholder="Tela, descripción, OP…" autoComplete="off" />
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="buscar-principal">
+          <label htmlFor="f-q" className="sr-only">OP o referencia</label>
+          <input id="f-q" type="search" name="q" defaultValue={busqueda} placeholder="OP o referencia. Ej.: 11955-LICRA, 11955 o LICRA"
+            autoComplete="off" autoFocus={!hayFiltros} />
           <button type="submit">Buscar</button>
+        </div>
+        {filtros.pendientes && <input type="hidden" name="pendientes" value="1" />}
+        <details className="mas-filtros" open={masFiltros}>
+          <summary>Más filtros (referencia, color, fechas, cortador)</summary>
+          <div className="rejilla">
+            <div className="campo">
+              <label htmlFor="f-ref">Referencia (tela)</label>
+              <select id="f-ref" name="ref" defaultValue={filtros.referencia}>
+                <option value="">Todas</option>
+                {opciones.referencias.map((r) => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </div>
+            <div className="campo">
+              <label htmlFor="f-color">Color</label>
+              <input id="f-color" name="color" defaultValue={filtros.color} list="f-colores" placeholder="Ej.: Azul" autoComplete="off" />
+              <datalist id="f-colores">{opciones.colores.map((c) => <option key={c} value={c} />)}</datalist>
+            </div>
+            <div className="campo">
+              <label htmlFor="f-desde">Fecha desde</label>
+              <input id="f-desde" name="desde" type="date" defaultValue={filtros.desde} />
+            </div>
+            <div className="campo">
+              <label htmlFor="f-hasta">Fecha hasta</label>
+              <input id="f-hasta" name="hasta" type="date" defaultValue={filtros.hasta} />
+            </div>
+            <div className="campo">
+              <label htmlFor="f-cortador">Cortador</label>
+              <select id="f-cortador" name="cortador" defaultValue={filtros.cortadorId ?? ''}>
+                <option value="">Todos</option>
+                {opciones.cortadores.map((c) => (
+                  <option key={c.id} value={c.id}>{c.nombre}{c.activo ? '' : ' (inactivo)'}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </details>
+        <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          {filtros.pendientes && <span className="etiqueta PENDIENTE">Solo órdenes con rollos sin anotar</span>}
           {hayFiltros && <Link href="/corte/ordenes">Limpiar filtros</Link>}
           <span className="nota">
             {hayFiltros
@@ -100,7 +107,11 @@ export default async function OrdenesCortePage({ searchParams }) {
       <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
         {ordenes.length === 0 ? (
           <p className="vacio">
-            {hayFiltros ? 'Ninguna orden coincide con la búsqueda.' : 'Aún no hay órdenes de corte. Crea la primera en Corte → Nueva orden.'}
+            {filtros.pendientes && !busqueda && !masFiltros
+              ? 'No hay rollos en corte sin anotar. Todo lo que se usó ya está anotado.'
+              : hayFiltros
+                ? 'Ninguna orden coincide con la búsqueda.'
+                : 'Aún no hay órdenes de corte. Crea la primera en Corte → Nueva orden.'}
           </p>
         ) : (
           <table>
@@ -120,7 +131,12 @@ export default async function OrdenesCortePage({ searchParams }) {
             <tbody>
               {ordenes.map((o) => (
                 <tr key={o.id}>
-                  <td data-label="ID" className="celda-titulo"><Link href={`/corte/ordenes/${o.id}`}><strong>{o.codigo}</strong></Link></td>
+                  <td data-label="ID" className="celda-titulo">
+                    <Link href={`/corte/ordenes/${o.id}`}><strong>{o.codigo}</strong></Link>
+                    {o.porAnotar > 0 && (
+                      <div className="nota texto-aviso">{o.porAnotar === 1 ? '1 rollo sin anotar' : `${o.porAnotar} rollos sin anotar`}</div>
+                    )}
+                  </td>
                   <td data-label="Fecha">{o.fecha}</td>
                   <td data-label="Descripción">
                     {o.descripcion || '—'}

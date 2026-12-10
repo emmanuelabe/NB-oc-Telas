@@ -32,9 +32,19 @@ const trazoSchema = z.object({
 });
 
 const tendidoSchema = z.object({
-  // Rollos del inventario de esta tela (opcional): [{ tipo: 'R' (de pedido) | 'SOC' (sin OC), id }].
+  // Rollos del inventario de esta tela (opcional): [{ tipo: 'R' (de pedido) | 'SOC' (sin OC), id }],
+  // con lo que se usó de cada uno: metros usados, o que se gastó todo, o (si el rollo no tenía metros
+  // anotados) cuántos quedaron. Sin nada anotado, el rollo queda en corte.
   rollos: z
-    .array(z.object({ tipo: z.enum(['R', 'SOC']), id: z.number().int().positive() }))
+    .array(
+      z.object({
+        tipo: z.enum(['R', 'SOC']),
+        id: z.number().int().positive(),
+        usados: numOpc('Metros usados no válidos', 99999999),
+        gastoTodo: z.boolean().optional().default(false),
+        quedan: numOpc('Metros que quedaron no válidos', 99999999),
+      }),
+    )
     .max(300, 'Máximo 300 rollos por tela')
     .optional()
     .default([]),

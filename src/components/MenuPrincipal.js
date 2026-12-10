@@ -185,7 +185,6 @@ const ICONOS = {
   '/usuarios': 'personas',
   '/reportes/llegadas': 'reporte',
   '/corte/ordenes': 'tijeras',
-  '/corte/rollos': 'rollo',
   '/corte/ordenes#buscar': 'lupa',
   '/corte/ordenes/nueva': 'mas',
   '/corte/cortadores': 'persona',

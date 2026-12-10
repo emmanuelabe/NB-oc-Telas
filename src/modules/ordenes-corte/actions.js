@@ -6,7 +6,6 @@ import { requerirRol } from '@/lib/auth';
 import { erroresPorCampo } from '@/lib/validacion';
 import { TALLAS_CORTE } from '@/lib/corte';
 import { ordenCorteSchema } from './validation';
-import { contarSalidasDeOrden } from '@/modules/salidas-rollo/service';
 import {
   crearOrdenCorte,
   actualizarOrdenCorte,
@@ -54,10 +53,12 @@ async function guardar(id, formData) {
   if (!datos) return { ok: false, errores: ['No se pudieron leer los datos del formulario'] };
   const resultado = ordenCorteSchema.safeParse(datos);
   if (!resultado.success) return { ok: false, errores: [...new Set(mensajes(resultado.error))] };
-  const respuesta = id ? await actualizarOrdenCorte(id, resultado.data) : await crearOrdenCorte(sesion.id, resultado.data);
+  const respuesta = id ? await actualizarOrdenCorte(id, resultado.data, sesion.id) : await crearOrdenCorte(sesion.id, resultado.data);
   if (!respuesta.ok) return { ok: false, errores: Object.values(respuesta.errores) };
   revalidatePath('/corte/ordenes');
   revalidatePath(`/corte/ordenes/${respuesta.id}`);
+  // Los rollos que se usaron cambian sus metros en el inventario.
+  revalidatePath('/telas');
   return { ok: true, id: respuesta.id };
 }
 
@@ -73,10 +74,11 @@ export async function eliminarOrdenCorteAction(formData) {
   await requerirRol(...ROLES);
   const id = Number(formData.get('id'));
   if (Number.isInteger(id) && id > 0) {
-    // Si ya se sacaron rollos para la orden, no se borra (perdería lo que se usó de cada rollo).
-    if (await contarSalidasDeOrden(id)) redirect(`/corte/ordenes/${id}?aviso=no-eliminar`);
-    await eliminarOrdenCorte(id);
+    // Los rollos de la orden vuelven a bodega como estaban; si alguno ya se usó en otra orden, no se borra.
+    const r = await eliminarOrdenCorte(id);
+    if (!r.ok) redirect(`/corte/ordenes/${id}?aviso=no-eliminar`);
     revalidatePath('/corte/ordenes');
+    revalidatePath('/telas');
   }
   redirect('/corte/ordenes');
 }

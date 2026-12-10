@@ -3,8 +3,47 @@ import { prisma } from '@/lib/prisma';
 import { aFechaDB, deFechaDB, idRollo, idRolloSinOc } from '@/lib/formato';
 import { totalesPorTalla, resumenTendido, codigoOrdenCorte } from '@/lib/corte';
 import { SALIDAS_PARA_SALDO, metrosParaOrden } from '@/modules/salidas-rollo/saldo';
+import { revisarSalidasOrden, guardarSalidasOrden, liberarSalidasOrden, ErrorSalidas } from '@/modules/salidas-rollo/service';
 
 const numero = (v) => (v === null || v === undefined ? null : Number(v));
+
+// Salidas a corte de cada rollo: de ahí salen los metros que le quedan, si está en corte en otra orden
+// y lo que se anotó que se usó en esta.
+const SALIDAS_ROLLO = {
+  ...SALIDAS_PARA_SALDO,
+  select: {
+    ...SALIDAS_PARA_SALDO.select,
+    id: true,
+    metrosUsados: true,
+    gastoTodo: true,
+    ordenCorte: { select: { op: true, referencia: true } },
+  },
+};
+
+/**
+ * Estado del rollo frente a la orden `ordenId` según sus salidas:
+ * - enCorte: código de otra orden en la que está en corte sin anotar lo usado (no se puede usar aquí);
+ * - uso: lo que se anotó en esta orden ({ abierto } si sigue en corte, o usados / gastoTodo / quedan);
+ * - bloqueado: código de la orden en la que se usó después (lo de esta orden ya no se puede cambiar).
+ */
+function estadoEnOrden(salidas, ordenId) {
+  const lista = salidas ?? [];
+  const ultima = lista[lista.length - 1] ?? null;
+  const propia = ordenId ? lista.findLast((s) => s.ordenCorteId === ordenId) : null;
+  const codigo = (s) => codigoOrdenCorte(s.ordenCorte.op, s.ordenCorte.referencia);
+  return {
+    enCorte: ultima && !ultima.cerradoEn && ultima.ordenCorteId !== ordenId ? codigo(ultima) : null,
+    uso: propia
+      ? {
+          abierto: !propia.cerradoEn,
+          usados: numero(propia.metrosUsados),
+          gastoTodo: propia.gastoTodo,
+          quedan: numero(propia.metrosQuedan),
+        }
+      : null,
+    bloqueado: propia && propia !== ultima ? codigo(ultima) : null,
+  };
+}
 
 // Datos de un rollo que se piden para el tendido (de pedido y sin OC).
 const SELECT_ROLLO = {
@@ -28,8 +67,8 @@ const SELECT_ROLLO = {
   },
   // Órdenes de corte en las que ya se usó (rollo -> fila del tendido -> orden).
   tendidosCorte: { select: { tendido: { select: { orden: { select: { id: true, op: true } } } } } },
-  // Salidas a corte: de ahí salen los metros que le quedan.
-  salidas: SALIDAS_PARA_SALDO,
+  // Salidas a corte: metros que le quedan y lo que se usó en cada orden.
+  salidas: SALIDAS_ROLLO,
 };
 const SELECT_SIN_OC = {
   id: true,
@@ -40,8 +79,8 @@ const SELECT_SIN_OC = {
   tela: { select: { referencia: true, color: true } },
   // Órdenes de corte en las que ya se usó (rollo -> fila del tendido -> orden).
   tendidosCorte: { select: { tendido: { select: { orden: { select: { id: true, op: true } } } } } },
-  // Salidas a corte: de ahí salen los metros que le quedan.
-  salidas: SALIDAS_PARA_SALDO,
+  // Salidas a corte: metros que le quedan y lo que se usó en cada orden.
+  salidas: SALIDAS_ROLLO,
 };
 
 /**
@@ -64,6 +103,7 @@ const rolloPedido = (r, ordenId = null) => ({
   llegada: r.detalle.recepcion ? deFechaDB(r.detalle.recepcion.fechaLlegada) : null,
   registradoEn: r.registro?.escaneadoEn?.toISOString() ?? null,
   usadoEn: r.tendidosCorte.map((t) => t.tendido.orden),
+  ...estadoEnOrden(r.salidas, ordenId),
 });
 const rolloSinOc = (r, ordenId = null) => ({
   tipo: 'SOC',
@@ -81,6 +121,7 @@ const rolloSinOc = (r, ordenId = null) => ({
   observacion: r.observacion ?? null,
   registradoEn: r.registro?.escaneadoEn?.toISOString() ?? null,
   usadoEn: r.tendidosCorte.map((t) => t.tendido.orden),
+  ...estadoEnOrden(r.salidas, ordenId),
 });
 
 /** Convierte una orden de la base de datos al formato que usan las pantallas y los cálculos. */
@@ -159,8 +200,18 @@ const INCLUIR = {
  * - color: color de la orden, de sus prendas o de sus telas del tendido (contiene)
  * - desde / hasta: fecha de la orden de corte (AAAA-MM-DD)
  * - cortadorId: órdenes en las que trabajó ese cortador
+ * - pendientes: solo las que tienen rollos en corte sin anotar cuánto se usó
  */
-export async function listarOrdenesCorte({ busqueda = '', codigo = '', referencia = '', color = '', desde = '', hasta = '', cortadorId = null } = {}) {
+export async function listarOrdenesCorte({
+  busqueda = '',
+  codigo = '',
+  referencia = '',
+  color = '',
+  desde = '',
+  hasta = '',
+  cortadorId = null,
+  pendientes = false,
+} = {}) {
   const contiene = (v) => ({ contains: v, mode: 'insensitive' });
   // El ID único "OP-REFERENCIA": se prueba cada guion como separador.
   const porId = (texto) => {
@@ -204,12 +255,14 @@ export async function listarOrdenesCorte({ busqueda = '', codigo = '', referenci
   const fHasta = aFechaDB(hasta);
   if (fDesde || fHasta) filtros.push({ fecha: { ...(fDesde ? { gte: fDesde } : {}), ...(fHasta ? { lte: fHasta } : {}) } });
   if (cortadorId) filtros.push({ cortadores: { some: { cortadorId } } });
+  if (pendientes) filtros.push({ salidasRollo: { some: { cerradoEn: null } } });
 
   const ordenes = await prisma.ordenCorte.findMany({
     where: filtros.length ? { AND: filtros } : undefined,
     orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
     take: 300,
-    include: INCLUIR,
+    // Con cuántos rollos siguen en corte sin anotar lo que se usó.
+    include: { ...INCLUIR, _count: { select: { salidasRollo: { where: { cerradoEn: null } } } } },
   });
   return ordenes.map((o) => {
     const p = aPlano(o);
@@ -217,6 +270,7 @@ export async function listarOrdenesCorte({ busqueda = '', codigo = '', referenci
       ...p,
       prendas: totalesPorTalla(p.colores).total,
       resumen: resumenTendido(p.tendidos, p.trazos),
+      porAnotar: o._count.salidasRollo,
     };
   });
 }
@@ -350,35 +404,61 @@ async function referenciaValida(referencia, actual = null) {
   return Boolean(await prisma.tela.findFirst({ where: { referencia }, select: { id: true } }));
 }
 
+// Rollos del tendido con lo que se anotó que se usó de cada uno.
+const rollosDe = (datos) => datos.tendidos.flatMap((t) => t.rollos);
+// Guardar una orden con muchos rollos puede tomar varios segundos (la base está en la nube).
+const OPCIONES_TX = { maxWait: 10_000, timeout: 60_000 };
+const erroresRollos = (lista) => Object.fromEntries(lista.map((m, k) => [`rollo${k}`, m]));
+
 export async function crearOrdenCorte(usuarioId, datos) {
   if (!(await referenciaValida(datos.referencia))) return { ok: false, errores: { referencia: 'Esa referencia no es una tela del catálogo' } };
   if (!(await cortadoresValidos(datos.cortadorIds))) return { ok: false, errores: { cortadorIds: 'Algún cortador no existe' } };
   const malos = await revisarRollos(datos.tendidos);
-  if (malos.length) return { ok: false, errores: Object.fromEntries(malos.map((m, k) => [`rollo${k}`, m])) };
+  if (malos.length) return { ok: false, errores: erroresRollos(malos) };
   const telasMal = await revisarTelas(datos);
   if (telasMal) return { ok: false, errores: telasMal };
+  // Los rollos salen de bodega con la orden: se revisan antes de tomar la OP.
+  const rollos = rollosDe(datos);
+  const usoMal = await revisarSalidasOrden({ rollos });
+  if (usoMal.length) return { ok: false, errores: erroresRollos(usoMal) };
   // La OP la asigna el sistema: el siguiente número de la secuencia (11955, 11956…).
   // Si por alguna razón ese número ya estaba usado con esa referencia, se toma el siguiente.
   for (let intento = 0; intento < 5; intento++) {
     const [{ n }] = await prisma.$queryRaw`SELECT nextval('ordenes_corte_op_seq')::text AS n`;
     try {
-      const orden = await prisma.ordenCorte.create({
-        data: { ...encabezado(datos), op: n, creadoPorId: usuarioId, ...datosHijos(datos) },
-      });
+      const orden = await prisma.$transaction(async (tx) => {
+        const o = await tx.ordenCorte.create({
+          data: { ...encabezado(datos), op: n, creadoPorId: usuarioId, ...datosHijos(datos) },
+        });
+        await guardarSalidasOrden(tx, { ordenCorteId: o.id, usuarioId, rollos });
+        return o;
+      }, OPCIONES_TX);
       return { ok: true, id: orden.id, op: n };
     } catch (e) {
+      if (e instanceof ErrorSalidas) return { ok: false, errores: erroresRollos(e.errores) };
       if (!esIdRepetido(e)) throw e;
     }
   }
   return { ok: false, errores: { op: 'No se pudo asignar la OP. Intenta guardar otra vez.' } };
 }
 
-/** Actualiza la orden: el encabezado y reemplaza todas sus filas (colores, trazos y tendido). */
-export async function actualizarOrdenCorte(id, datos) {
+/**
+ * Actualiza la orden: el encabezado, reemplaza todas sus filas (colores, trazos y tendido) y guarda
+ * lo que se usó de cada rollo (los rollos nuevos salen de bodega; los que se quitan vuelven).
+ */
+export async function actualizarOrdenCorte(id, datos, usuarioId) {
   if (!(await cortadoresValidos(datos.cortadorIds))) return { ok: false, errores: { cortadorIds: 'Algún cortador no existe' } };
   const malos = await revisarRollos(datos.tendidos, id);
-  if (malos.length) return { ok: false, errores: Object.fromEntries(malos.map((m, k) => [`rollo${k}`, m])) };
-  const existe = await prisma.ordenCorte.findUnique({ where: { id }, select: { id: true, referencia: true, op: true } });
+  if (malos.length) return { ok: false, errores: erroresRollos(malos) };
+  const existe = await prisma.ordenCorte.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      referencia: true,
+      op: true,
+      tendidos: { select: { rollos: { select: { recepcionRolloId: true, rolloSinOcId: true } } } },
+    },
+  });
   if (!existe) return { ok: false, errores: { general: 'La orden de corte no existe' } };
   if (!(await referenciaValida(datos.referencia, existe.referencia)))
     return { ok: false, errores: { referencia: 'Esa referencia no es una tela del catálogo' } };
@@ -387,23 +467,28 @@ export async function actualizarOrdenCorte(id, datos) {
   // La OP no cambia al editar (la asignó el sistema); el ID único es OP + referencia.
   const repetido = await idRepetido(existe.op, datos.referencia, id);
   if (repetido) return { ok: false, errores: repetido };
+  // Rollos que la orden ya tenía en el tendido (si se quitan, vuelven a bodega como estaban).
+  const previos = existe.tendidos.flatMap((t) =>
+    t.rollos.map((x) => (x.recepcionRolloId ? { tipo: 'R', id: x.recepcionRolloId } : { tipo: 'SOC', id: x.rolloSinOcId })),
+  );
+  const rollos = rollosDe(datos);
+  const usoMal = await revisarSalidasOrden({ ordenCorteId: id, rollos, previos });
+  if (usoMal.length) return { ok: false, errores: erroresRollos(usoMal) };
   try {
-    await guardarCambios(id, datos);
+    await prisma.$transaction(async (tx) => {
+      await tx.ordenCorteCortador.deleteMany({ where: { ordenCorteId: id } });
+      await tx.ordenCorteColor.deleteMany({ where: { ordenCorteId: id } });
+      await tx.ordenCorteTrazo.deleteMany({ where: { ordenCorteId: id } });
+      await tx.ordenCorteTendido.deleteMany({ where: { ordenCorteId: id } });
+      await tx.ordenCorte.update({ where: { id }, data: { ...encabezado(datos), ...datosHijos(datos) } });
+      await guardarSalidasOrden(tx, { ordenCorteId: id, usuarioId, rollos, previos });
+    }, OPCIONES_TX);
   } catch (e) {
+    if (e instanceof ErrorSalidas) return { ok: false, errores: erroresRollos(e.errores) };
     if (esIdRepetido(e)) return { ok: false, errores: mensajeIdRepetido({ op: existe.op, referencia: datos.referencia }) };
     throw e;
   }
   return { ok: true, id };
-}
-
-function guardarCambios(id, datos) {
-  return prisma.$transaction([
-    prisma.ordenCorteCortador.deleteMany({ where: { ordenCorteId: id } }),
-    prisma.ordenCorteColor.deleteMany({ where: { ordenCorteId: id } }),
-    prisma.ordenCorteTrazo.deleteMany({ where: { ordenCorteId: id } }),
-    prisma.ordenCorteTendido.deleteMany({ where: { ordenCorteId: id } }),
-    prisma.ordenCorte.update({ where: { id }, data: { ...encabezado(datos), ...datosHijos(datos) } }),
-  ]);
 }
 
 /** Inicia el temporizador del corte (si ya estaba corriendo, no hace nada). */
@@ -430,8 +515,17 @@ export async function reiniciarTemporizador(id) {
   await prisma.ordenCorte.update({ where: { id }, data: { cronometroDesde: null, tiempoSegundos: 0 } });
 }
 
-export function eliminarOrdenCorte(id) {
-  return prisma.ordenCorte.delete({ where: { id } });
+/**
+ * Elimina la orden de corte. Sus rollos vuelven a bodega como estaban antes de la orden, salvo que
+ * alguno se haya usado después en otra orden: entonces no se elimina. -> { ok, errores? }
+ */
+export async function eliminarOrdenCorte(id) {
+  return prisma.$transaction(async (tx) => {
+    const errores = await liberarSalidasOrden(tx, id);
+    if (errores.length) return { ok: false, errores };
+    await tx.ordenCorte.delete({ where: { id } });
+    return { ok: true };
+  }, OPCIONES_TX);
 }
 
 /** Opciones para los filtros de búsqueda: referencias, colores y cortadores (también inactivos). */
@@ -479,6 +573,7 @@ export async function opcionesOrdenCorte() {
     catalogo: telas.map((t) => ({ referencia: t.referencia, color: t.color ?? '' })),
     colores: [...new Set(telas.map((t) => t.color).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
     // Con los metros que le quedan a cada rollo; los que ya se gastaron todos no se ofrecen.
+    // Los que están en corte en otra orden sí van (marcados con enCorte), para avisar al escanearlos.
     rollos: [...rollos.map((r) => rolloPedido(r)), ...sinOc.map((r) => rolloSinOc(r))].filter((r) => r.metros === null || r.metros > 0),
   };
 }

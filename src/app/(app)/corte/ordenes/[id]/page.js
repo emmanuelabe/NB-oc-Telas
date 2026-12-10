@@ -22,6 +22,48 @@ import BotonesHoja from './BotonesHoja';
 export const metadata = { title: 'Orden de corte · Nauty Blue' };
 
 const n = (v) => (v === null || v === undefined || v === '' ? '' : formatoNumero(v));
+const m = (v) => (v === null || v === undefined ? '—' : `${formatoNumero(v)} m`);
+
+/**
+ * Rollos de la orden con lo que se usó de cada uno: sus salidas de bodega y, si hay, los rollos del
+ * tendido que nunca salieron (órdenes de antes del cambio), como "sin anotar".
+ */
+function rollosUsados(o, salidas) {
+  const conSalida = new Set(salidas.map((s) => `${s.rollo.tipo}-${s.rollo.id}`));
+  const filas = salidas.map((s) => ({
+    clave: `s${s.id}`,
+    codigo: s.rollo.codigo,
+    tela: s.rollo.color ? `${s.rollo.tela} · ${s.rollo.color}` : s.rollo.tela,
+    origen: s.rollo.pedido ? `OC ${s.rollo.pedido} · ${s.rollo.numero} de ${s.rollo.total}` : 'Sin OC',
+    tenia: s.metrosAntes,
+    usados: s.cerradoEn ? (s.gastoTodo && s.metrosUsados === null ? 'Todo' : m(s.metrosUsados)) : '',
+    quedan: s.cerradoEn ? s.metrosQuedan ?? 0 : null,
+    estado: !s.cerradoEn ? 'corte' : (s.metrosQuedan ?? 0) > 0 ? 'bodega' : 'agotado',
+  }));
+  for (const t of o.tendidos) {
+    for (const x of t.rollos) {
+      if (conSalida.has(`${x.tipo}-${x.id}`)) continue;
+      filas.push({
+        clave: `t${x.tipo}${x.id}`,
+        codigo: x.codigo,
+        tela: x.color ? `${x.tela} · ${x.color}` : x.tela,
+        origen: x.pedido ? `OC ${x.pedido} · ${x.numero} de ${x.total}` : 'Sin OC',
+        tenia: x.metros,
+        usados: '',
+        quedan: null,
+        estado: 'sin-anotar',
+      });
+    }
+  }
+  return filas;
+}
+
+const ESTADO_ROLLO = {
+  bodega: <span className="etiqueta RECIBIDA">Volvió a bodega</span>,
+  agotado: <span className="etiqueta ANULADA">Agotado</span>,
+  corte: <span className="etiqueta PENDIENTE">En corte · falta anotar</span>,
+  'sin-anotar': <span className="etiqueta PENDIENTE">Falta anotar</span>,
+};
 
 /** Vista de la orden de corte con el mismo orden de la hoja de papel (se puede imprimir). */
 export default async function OrdenCortePage({ params, searchParams }) {
@@ -31,10 +73,16 @@ export default async function OrdenCortePage({ params, searchParams }) {
   const [o, salidas] = await Promise.all([obtenerOrdenCorte(id), salidasDeOrden(id)]);
   if (!o) notFound();
   const noSeElimino = (await searchParams)?.aviso === 'no-eliminar';
-  const porCerrar = salidas.filter((s) => !s.cerradoEn).length;
-  // Lo que manda es lo que anota el cortador al cerrar cada rollo (incluye retazos y espiga).
+  // Lo que se usó de cada rollo, según lo que anotaron los operarios en la orden.
+  const rollos = rollosUsados(o, salidas);
+  const porAnotar = rollos.filter((r) => r.estado === 'corte' || r.estado === 'sin-anotar').length;
   const cerradas = salidas.filter((s) => s.cerradoEn);
-  const usadoCortador = Math.round(cerradas.reduce((a, s) => a + (s.metrosUsados ?? 0), 0) * 100) / 100;
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const usoTotal = {
+    tenia: r2(rollos.reduce((a, r) => a + (r.tenia ?? 0), 0)),
+    usados: r2(cerradas.reduce((a, s) => a + (s.metrosUsados ?? 0), 0)),
+    quedan: r2(cerradas.reduce((a, s) => a + (s.metrosQuedan ?? 0), 0)),
+  };
 
   const totales = totalesPorTalla(o.colores);
   const resumen = resumenTendido(o.tendidos, o.trazos);
@@ -59,62 +107,37 @@ export default async function OrdenCortePage({ params, searchParams }) {
 
       {noSeElimino && (
         <div className="alerta error no-imprimir" role="alert">
-          Esta orden no se puede eliminar porque ya se sacaron rollos de bodega para ella.
+          Esta orden no se puede eliminar porque algún rollo de esta orden ya se usó después en otra orden.
         </div>
       )}
 
-      <section className="panel rollos-orden no-imprimir" aria-labelledby="titulo-rollos-orden">
-        <div className="panel-cabeza">
-          <h2 id="titulo-rollos-orden">
-            Rollos sacados de bodega {porCerrar > 0 && <span className="chip-aviso">{porCerrar} por cerrar</span>}
-          </h2>
-          <Link href={`/corte/rollos?orden=${o.id}`} className="boton">Sacar rollo para esta orden</Link>
-        </div>
-        {cerradas.length > 0 && (
-          <p className="nota uso-real">
-            Según lo que anotó el cortador, se usaron <strong>{formatoNumero(usadoCortador)} m</strong> de{" "}
-            {cerradas.length === 1 ? "1 rollo cerrado" : `${cerradas.length} rollos cerrados`}. Ese es el dato que vale, aunque
-            la hoja de tendido diga otra cosa.
+      {porAnotar > 0 && (
+        <div className="alerta aviso alerta-corte no-imprimir" role="status">
+          <p>
+            <strong>{porAnotar === 1 ? '1 rollo sigue en corte.' : `${porAnotar} rollos siguen en corte.`}</strong> Falta anotar cuánto se usó: hasta
+            entonces no vuelven a bodega.
           </p>
-        )}
-        {salidas.length === 0 ? (
-          <p className="vacio-panel">Todavía no se ha sacado ningún rollo para esta orden.</p>
-        ) : (
-          <ul className="lista-salidas">
-            {salidas.map((s) => (
-              <li key={s.id} className="salida">
-                <div className="salida-cabeza">
-                  <span>
-                    <span className="codigo-rollo">{s.rollo.codigo}</span> · <strong>{s.rollo.tela}</strong>
-                    {s.rollo.color && ` · ${s.rollo.color}`}
-                  </span>
-                  {s.cerradoEn ? (
-                    s.metrosQuedan > 0 ? (
-                      <span className="chip-rol rol-USUARIO">Volvió a bodega</span>
-                    ) : (
-                      <span className="chip-rol rol-inactivo">Agotado</span>
-                    )
-                  ) : (
-                    <Link href="/corte/rollos" className="chip-rol rol-VERIFICADOR">En corte · cerrar</Link>
-                  )}
-                </div>
-                <dl className="salida-datos">
-                  <div><dt>Salió con</dt><dd>{s.metrosAntes === null ? '—' : `${formatoNumero(s.metrosAntes)} m`}</dd></div>
-                  {s.cerradoEn && (
-                    <>
-                      <div><dt>Se usó</dt><dd>{s.metrosUsados === null ? 'Todo' : `${formatoNumero(s.metrosUsados)} m`}</dd></div>
-                      <div><dt>Quedó</dt><dd>{formatoNumero(s.metrosQuedan ?? 0)} m</dd></div>
-                    </>
-                  )}
-                  <div><dt>Lo sacó</dt><dd>{s.sacadoPor} · {formatoFechaHora(s.sacadoEn)}</dd></div>
-                </dl>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+          <Link href={`/corte/ordenes/${o.id}/editar#uso-rollos`} className="boton">Anotar lo usado</Link>
+        </div>
+      )}
 
       <div className="tarjeta hoja-impresa">
+        {/* Encabezado del reporte impreso: datos de Dumesa y la orden. */}
+        <div className="solo-imprimir">
+          <div className="reporte-empresa">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/marca/logo.png" alt="Nauty Blue" />
+            <div>
+              <strong>DUMESA S.A.</strong>
+              <span>NIT 800.178.040 · Confección de ropa para niñas · Marca Nauty Blue</span>
+            </div>
+            <div className="reporte-titulo">
+              <strong>Reporte de orden de corte</strong>
+              <span className="reporte-codigo">{o.codigo}</span>
+              <span>Impreso el {formatoFechaHora(new Date())}</span>
+            </div>
+          </div>
+        </div>
         <div className="titulo-hoja">Orden de corte</div>
         <div className="encabezado-hoja">
           <div><span>ID de la orden</span><strong>{o.codigo}</strong></div>
@@ -257,6 +280,59 @@ export default async function OrdenCortePage({ params, searchParams }) {
           )}
         </div>
 
+        <h3>Rollos usados</h3>
+        {rollos.length === 0 ? (
+          <p className="nota">No se usaron rollos del inventario en esta orden.</p>
+        ) : (
+          <>
+            <div className="tabla-hoja">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Rollo</th>
+                    <th>Tela</th>
+                    <th>Origen</th>
+                    <th className="num">Tenía</th>
+                    <th className="num">Se usó</th>
+                    <th className="num">Quedó</th>
+                    <th>Estado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rollos.map((r) => (
+                    <tr key={r.clave}>
+                      <td><strong>{r.codigo}</strong></td>
+                      <td>{r.tela}</td>
+                      <td>{r.origen}</td>
+                      <td className="num">{m(r.tenia)}</td>
+                      <td className="num">{r.usados || '—'}</td>
+                      <td className="num">{r.quedan === null ? '—' : m(r.quedan)}</td>
+                      <td>{ESTADO_ROLLO[r.estado]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                {rollos.length > 1 && (
+                  <tfoot>
+                    <tr>
+                      <th colSpan={3}>Total ({rollos.length} rollos)</th>
+                      <th className="num">{m(usoTotal.tenia)}</th>
+                      <th className="num">{m(usoTotal.usados)}</th>
+                      <th className="num">{m(usoTotal.quedan)}</th>
+                      <th>{porAnotar > 0 ? `${porAnotar} sin anotar` : ''}</th>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+            {cerradas.length > 0 && (
+              <p className="nota">
+                Según lo que anotaron los operarios, se usaron <strong>{m(usoTotal.usados)}</strong> y volvieron a bodega{' '}
+                <strong>{m(usoTotal.quedan)}</strong>. Ese es el dato que vale, aunque el tendido diga otra cosa.
+              </p>
+            )}
+          </>
+        )}
+
         <h3>Tiempo del corte</h3>
         <div className="no-imprimir">
           <TemporizadorOrden
@@ -276,7 +352,7 @@ export default async function OrdenCortePage({ params, searchParams }) {
 
         <p className="nota">
           Registrada por {o.creadoPor ?? '—'} el {formatoFechaHora(o.creadoEn)}
-          {o.actualizadoEn - o.creadoEn > 1000 ? ` · última modificación ${formatoFechaHora(o.actualizadoEn)}` : ''}.
+          {o.actualizadoEn - o.creadoEn > 1000 ? ` · última modificación ${formatoFechaHora(o.actualizadoEn)}` : ''}
         </p>
       </div>
     </>

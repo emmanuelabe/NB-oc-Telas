@@ -353,3 +353,34 @@
 .atajos-periodo a:hover { border-color: var(--rosa-medio); color: var(--primario); }
 .atajos-periodo a[aria-current='true'] { background: var(--primario-claro); border-color: var(--primario-claro); color: var(--primario); font-weight: 600; }
 .tabla-llegadas td:nth-child(-n + 2) { white-space: nowrap; }
+
+/* Corte: cuánto se usó de cada rollo (formulario de la orden). */
+.uso-rollos { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px dashed var(--borde); scroll-margin-top: 1rem; }
+.uso-rollos h3 { margin: 0 0 .35rem; }
+.uso-metros { display: flex; align-items: center; gap: .4rem; margin: 0; font-weight: 400; }
+.uso-rollos .check-linea { margin-top: 0; }
+.texto-aviso { color: var(--aviso); font-weight: 500; }
+
+/* Encabezado del reporte impreso de la orden de corte: datos de Dumesa y la orden. */
+.reporte-empresa { display: flex; align-items: center; gap: 1rem; padding-bottom: .6rem; margin-bottom: .9rem; border-bottom: 2px solid #ec008b; }
+.reporte-empresa img { width: 150px; height: auto; }
+.reporte-empresa > div { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
+.reporte-empresa strong { font-size: 1.1rem; color: #2b1020; }
+.reporte-empresa span { font-size: .8rem; color: #555; }
+.reporte-empresa .reporte-titulo { margin-left: auto; text-align: right; }
+.reporte-empresa .reporte-titulo { flex: none; max-width: 45%; }
+.reporte-empresa .reporte-titulo strong { color: #c8007a; }
+.reporte-empresa .reporte-codigo { font-size: 1.05rem; font-weight: 700; color: #2b1020; }
+@media print {
+  /* Las filas no se parten entre hojas y el total sale una sola vez, al final. */
+  .hoja-impresa tr { break-inside: avoid; }
+  .hoja-impresa tfoot { display: table-row-group; }
+  .hoja-impresa h3 { break-after: avoid; }
+}
+
+/* Órdenes de corte: casilla principal de búsqueda y filtros extra plegables. */
+.buscar-principal { display: flex; gap: .6rem; align-items: stretch; margin-bottom: .9rem; }
+.buscar-principal input { flex: 1; min-width: 0; height: 48px; font-size: 1.05rem; }
+.mas-filtros { margin-bottom: .9rem; }
+.mas-filtros summary { cursor: pointer; color: var(--primario); font-weight: 500; font-size: .9rem; }
+.mas-filtros[open] summary { margin-bottom: .75rem; }
