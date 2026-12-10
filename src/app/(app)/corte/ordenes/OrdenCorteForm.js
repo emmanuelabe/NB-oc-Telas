@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatoNumero, formatoFechaHora } from '@/lib/formato';
 import {
@@ -19,6 +19,8 @@ import {
 } from '@/lib/corte';
 import Temporizador from '@/components/Temporizador';
 import { calcularUso } from '@/modules/salidas-rollo/saldo';
+// La misma cámara del escáner de Telas (lee el QR con la cámara del celular o del computador).
+import { Camara, avisar } from '@/app/(app)/telas/escanear/EscanerInventario';
 
 const aTexto = (v) => (v === null || v === undefined ? '' : String(v));
 const colorVacio = (tela = '') => ({ tela, color: '', tallas: {}, observacion: '' });
@@ -106,6 +108,9 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
   const [verRollo, setVerRollo] = useState(null);
   // Campo de escaneo del QR en "Datos de la orden": lo escrito, el aviso de error y el de éxito.
   const [escaneo, setEscaneo] = useState({ texto: '', error: '', ok: '' });
+  // Cámara para escanear el QR del rollo (se prende con el botón) y su pausa tras cada lectura.
+  const [camaraAbierta, setCamaraAbierta] = useState(false);
+  const [pausaCamara, setPausaCamara] = useState(false);
   const [d, setD] = useState(() => estadoInicial(inicial, hoy));
 
   // Desde "Anotar lo usado" (vista de la orden) se llega directo a la tabla de cuánto se usó.
@@ -230,25 +235,25 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
    * anota lo cortado y eso se descuenta del inventario.
    */
   const escanearRollo = (texto) => {
-    if (!String(texto ?? '').trim()) return;
+    if (!String(texto ?? '').trim()) return false;
     const leido = leerCodigoRollo(texto);
     const info = leido ? rollosPorClave.get(`${leido.tipo}-${leido.id}`) : null;
     if (!info) {
       setEscaneo({ texto: '', error: `${String(texto).trim()} no está en el inventario de telas`, ok: '' });
-      return;
+      return false;
     }
     if (usados.has(`${info.tipo}-${info.id}`)) {
       setEscaneo({ texto: '', error: `${info.codigo} ya está registrado en esta orden`, ok: '' });
-      return;
+      return false;
     }
     if (info.enCorte) {
       setEscaneo({ texto: '', error: `${info.codigo} está en corte en la orden ${info.enCorte}: primero anoten allá cuánto se usó`, ok: '' });
-      return;
+      return false;
     }
     // La tela del rollo pasa a ser tela de la orden (con sus filas en el tendido).
     if (!d.telas.includes(info.tela) && !ponerTelas([...d.telas, info.tela])) {
       setEscaneo({ texto: '', error: '', ok: '' });
-      return;
+      return false;
     }
     setD((x) => {
       let tendidos = x.tendidos;
@@ -268,7 +273,21 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
     });
     const metros = info.metros === null || info.metros === undefined ? 'sin metros' : `${formatoNumero(info.metros)} m`;
     setEscaneo({ texto: '', error: '', ok: `${info.codigo} registrado: ${nombreTela(info.tela, info.color)} · ${metros}` });
+    return true;
   };
+  // Lectura con la cámara: pita (bien o mal) y espera un momento para no leer dos veces el mismo QR.
+  const escanearRef = useRef(escanearRollo);
+  escanearRef.current = escanearRollo;
+  const ultimaLectura = useRef({ texto: '', hora: 0 });
+  const onLeerCamara = useCallback((texto) => {
+    const ahora = Date.now();
+    const previa = ultimaLectura.current;
+    if (texto === previa.texto && ahora - previa.hora < 5000) return;
+    ultimaLectura.current = { texto, hora: ahora };
+    avisar(escanearRef.current(texto));
+    setPausaCamara(true);
+    setTimeout(() => setPausaCamara(false), 1500);
+  }, []);
   // Rollos que se ofrecen para una tela: los de esa tela (si coincide alguno) que no estén ya en el tendido.
   const rollosParaTela = (t) => {
     const libres = (opciones.rollos ?? []).filter((r) => !usados.has(`${r.tipo}-${r.id}`) && !r.enCorte);
@@ -515,6 +534,11 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
                 }
               }}
             />
+            <button type="button" className={`boton-escanear ${camaraAbierta ? 'secundario' : ''}`} style={{ marginTop: '.4rem' }}
+              onClick={() => setCamaraAbierta((c) => !c)}>
+              {camaraAbierta ? 'Cerrar cámara' : '📷 Escanear con la cámara'}
+            </button>
+            {camaraAbierta && <Camara onLeer={onLeerCamara} pausado={pausaCamara} />}
             {escaneo.error && <div className="texto-error">{escaneo.error}</div>}
             {!escaneo.error && escaneo.ok && <div className="nota">✓ {escaneo.ok}</div>}
           </div>
