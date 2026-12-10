@@ -11,7 +11,7 @@ import BotonActivaTela from './BotonActivaTela';
 import { qrColorSvg } from '@/lib/qr';
 import { rollosRegistrados } from '@/modules/escaneos/service';
 
-export const metadata = { title: 'Telas · Nauty Blue' };
+export const metadata = { title: 'Inventario telas · Nauty Blue' };
 
 const texto = (v) => (typeof v === 'string' ? v : '');
 const rollosTxt = (n) => `${n} rollo${n === 1 ? '' : 's'}`;
@@ -55,7 +55,7 @@ export default async function TelasPage({ searchParams }) {
   return (
     <>
       <div className="encabezado">
-        <h1>Telas</h1>
+        <h1>Inventario telas</h1>
         <Link href="/telas/escanear" className="boton">📷 Escáner</Link>
       </div>
       <p className="ayuda">

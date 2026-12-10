@@ -35,7 +35,7 @@ export default async function AppLayout({ children }) {
       ...(rol === 'VERIFICADOR' || rol === 'ADMIN' ? [{ href: '/recepcion', texto: 'Pedidos por llegar' }] : []),
       { href: '/devoluciones', texto: 'Devoluciones' },
       // El verificador no ve Catálogos: aquí consulta las telas y usa el escáner.
-      ...(rol === 'VERIFICADOR' ? [{ href: '/telas', texto: 'Telas' }] : []),
+      ...(rol === 'VERIFICADOR' ? [{ href: '/telas', texto: 'Inventario telas' }] : []),
     ],
   });
   if (rol !== 'VERIFICADOR' && rol !== 'CORTE') {
@@ -43,7 +43,7 @@ export default async function AppLayout({ children }) {
       titulo: 'Catálogos',
       enlaces: [
         { href: '/proveedores', texto: 'Proveedores' },
-        { href: '/telas', texto: 'Telas' },
+        { href: '/telas', texto: 'Inventario telas' },
       ],
     });
   }
@@ -63,7 +63,6 @@ export default async function AppLayout({ children }) {
           titulo: 'Corte',
           enlaces: [
             { href: '/corte/ordenes', texto: 'Órdenes de corte' },
-            { href: '/corte/ordenes#buscar', texto: 'Buscar órdenes' },
             { href: '/corte/ordenes/nueva', texto: 'Nueva orden' },
           ],
         },
