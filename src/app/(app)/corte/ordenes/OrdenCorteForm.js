@@ -1025,11 +1025,6 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
       <div className="tarjeta">
         <h2 className="paso"><span>6</span> Observaciones y guardar</h2>
         <div className="campo">
-          <label>Cronómetro del corte</label>
-          {cronometro}
-          <div className="nota">Es el mismo de arriba. Al terminar el corte presionen Parar; el tiempo sale en el reporte de la orden.</div>
-        </div>
-        <div className="campo">
           <label htmlFor="observaciones">Observaciones</label>
           <textarea id="observaciones" rows={3} maxLength={2000} value={d.observaciones}
             placeholder="Ej.: quedan 4 rollos; sobró tela para 8,10 m…" onChange={(e) => cambiar('observaciones', e.target.value)} />
