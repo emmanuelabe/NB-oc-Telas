@@ -1,11 +1,12 @@
 import { requerirRol } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { formatoMoneda, formatoNumero } from '@/lib/formato';
-import { leerPeriodo, reporteLlegadas } from '@/modules/reportes/llegadas';
+import Link from 'next/link';
+import { atajosPeriodo, leerPeriodo, reporteLlegadas } from '@/modules/reportes/llegadas';
 
 export const metadata = { title: 'Reporte de llegadas · Nauty Blue' };
 
-/** Reporte de los pedidos que llegaron en una semana, un mes o un rango de fechas; se descarga en Excel. */
+/** Reporte de los pedidos que llegaron entre dos fechas (con atajos de semana y mes); se descarga en Excel. */
 export default async function ReporteLlegadasPage({ searchParams }) {
   await requerirRol('ADMIN', 'USUARIO');
   const sp = await searchParams;
@@ -13,13 +14,9 @@ export default async function ReporteLlegadasPage({ searchParams }) {
   const proveedores = await prisma.proveedor.findMany({ orderBy: { nombre: 'asc' }, select: { id: true, nombre: true } });
   const proveedorId = proveedores.find((p) => String(p.id) === sp.proveedor)?.id ?? null;
   const { telas, rollos, totales } = await reporteLlegadas(periodo, { proveedorId });
-  const consulta = new URLSearchParams({
-    tipo: periodo.tipo,
-    ...(periodo.tipo === 'semana' ? { fecha: periodo.fecha } : {}),
-    ...(periodo.tipo === 'mes' ? { mes: periodo.mes } : {}),
-    ...(periodo.tipo === 'rango' ? { desde: periodo.desde, hasta: periodo.hasta } : {}),
-    ...(proveedorId ? { proveedor: String(proveedorId) } : {}),
-  }).toString();
+  const consultaDe = (desde, hasta) =>
+    new URLSearchParams({ desde, hasta, ...(proveedorId ? { proveedor: String(proveedorId) } : {}) }).toString();
+  const consulta = consultaDe(periodo.desde, periodo.hasta);
 
   return (
     <>
@@ -27,45 +24,41 @@ export default async function ReporteLlegadasPage({ searchParams }) {
         <div>
           <h1>Reporte de llegadas</h1>
           <p className="ayuda" style={{ margin: 0 }}>
-            Los pedidos que llegaron, rollo por rollo, con su precio y cómo están hoy. Escoge el periodo y descárgalo en Excel.
+            Los pedidos que llegaron, rollo por rollo, con su precio y cómo están hoy. Escoge las fechas y descárgalo en Excel.
           </p>
         </div>
         <a href={`/reportes/llegadas/descargar?${consulta}`} className="boton" download>⬇ Descargar Excel</a>
       </div>
 
-      <form className="tarjeta filtros filtros-reporte" method="get">
-        <div className="campo">
-          <label htmlFor="r-tipo">Periodo</label>
-          <select id="r-tipo" name="tipo" defaultValue={periodo.tipo}>
-            <option value="semana">Semana</option>
-            <option value="mes">Mes</option>
-            <option value="rango">Rango de fechas</option>
-          </select>
+      <form className="tarjeta filtros-reporte" method="get">
+        <div className="filtros">
+          <div className="campo">
+            <label htmlFor="r-desde">Desde</label>
+            <input id="r-desde" type="date" name="desde" defaultValue={periodo.desde} required />
+          </div>
+          <div className="campo">
+            <label htmlFor="r-hasta">Hasta</label>
+            <input id="r-hasta" type="date" name="hasta" defaultValue={periodo.hasta} required />
+          </div>
+          <div className="campo">
+            <label htmlFor="r-prov">Proveedor</label>
+            <select id="r-prov" name="proveedor" defaultValue={proveedorId ? String(proveedorId) : ''}>
+              <option value="">Todos</option>
+              {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+            </select>
+          </div>
+          <button type="submit">Ver</button>
         </div>
-        <div className="campo solo-semana">
-          <label htmlFor="r-fecha">Semana (un día de ella)</label>
-          <input id="r-fecha" type="date" name="fecha" defaultValue={periodo.fecha} />
-        </div>
-        <div className="campo solo-mes">
-          <label htmlFor="r-mes">Mes</label>
-          <input id="r-mes" type="month" name="mes" defaultValue={periodo.mes} />
-        </div>
-        <div className="campo solo-rango">
-          <label htmlFor="r-desde">Desde</label>
-          <input id="r-desde" type="date" name="desde" defaultValue={periodo.desde} />
-        </div>
-        <div className="campo solo-rango">
-          <label htmlFor="r-hasta">Hasta</label>
-          <input id="r-hasta" type="date" name="hasta" defaultValue={periodo.hasta} />
-        </div>
-        <div className="campo">
-          <label htmlFor="r-prov">Proveedor</label>
-          <select id="r-prov" name="proveedor" defaultValue={proveedorId ? String(proveedorId) : ''}>
-            <option value="">Todos</option>
-            {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-          </select>
-        </div>
-        <button type="submit">Ver</button>
+        <nav className="atajos-periodo" aria-label="Periodos rápidos">
+          {atajosPeriodo().map((a) => {
+            const activo = a.desde === periodo.desde && a.hasta === periodo.hasta;
+            return (
+              <Link key={a.texto} href={`/reportes/llegadas?${consultaDe(a.desde, a.hasta)}`} aria-current={activo ? 'true' : undefined}>
+                {a.texto}
+              </Link>
+            );
+          })}
+        </nav>
       </form>
 
       <section className="panel" aria-labelledby="titulo-reporte" style={{ marginTop: '1rem' }}>

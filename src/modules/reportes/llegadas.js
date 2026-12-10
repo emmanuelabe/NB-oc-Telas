@@ -12,10 +12,6 @@ import { SALIDAS_PARA_SALDO, saldoDe } from '@/modules/salidas-rollo/saldo';
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const dia = (texto) => new Date(`${texto}T00:00:00.000Z`);
 const sumarDias = (texto, n) => deFechaDB(new Date(dia(texto).getTime() + n * 86400000));
-const fechaCorta = (texto) => {
-  const [a, m, d] = texto.split('-');
-  return `${Number(d)}/${Number(m)}/${a}`;
-};
 const fechaLarga = (texto) => {
   const [a, m, d] = texto.split('-').map(Number);
   return `${d} de ${MESES[m - 1]} de ${a}`;
@@ -29,42 +25,61 @@ export function semanaDelAno(texto) {
   return Math.ceil(((jueves - inicio) / 86400000 + 1) / 7);
 }
 
+const lunesDe = (texto) => sumarDias(texto, -((dia(texto).getUTCDay() + 6) % 7));
+const ultimoDiaDelMes = (mes) => {
+  const [a, m] = mes.split('-').map(Number);
+  return deFechaDB(new Date(Date.UTC(a, m, 0)));
+};
+const nombreMes = (mes) => {
+  const [a, m] = mes.split('-').map(Number);
+  return `${MESES[m - 1][0].toUpperCase()}${MESES[m - 1].slice(1)} de ${a}`;
+};
+
 /**
- * Periodo del reporte a partir de los filtros de la página:
- * - tipo "semana" + fecha (cualquier día de esa semana): de lunes a domingo
- * - tipo "mes" + mes ("AAAA-MM")
- * - tipo "rango" + desde / hasta ("AAAA-MM-DD")
- * Devuelve { tipo, desde, hasta, titulo, fecha, mes } con valores válidos (por defecto, esta semana).
+ * Periodo del reporte: fecha de llegada desde / hasta ("AAAA-MM-DD"). Por defecto, esta semana
+ * (de lunes a domingo). También acepta tipo=semana&fecha=… y tipo=mes&mes=AAAA-MM.
+ * Devuelve { desde, hasta, tipo, titulo }: tipo es "semana" o "mes" si las fechas son justo una
+ * semana (de lunes a domingo) o un mes completo, y "rango" si no.
  */
 export function leerPeriodo(params = {}) {
   const texto = (v) => (typeof v === 'string' ? v.trim() : '');
   const hoy = fechaHoy();
-  const tipo = ['semana', 'mes', 'rango'].includes(texto(params.tipo)) ? texto(params.tipo) : 'semana';
-  if (tipo === 'mes') {
-    const mes = /^\d{4}-(0[1-9]|1[0-2])$/.test(texto(params.mes)) ? texto(params.mes) : hoy.slice(0, 7);
-    const desde = `${mes}-01`;
-    const [a, m] = mes.split('-').map(Number);
-    const hasta = deFechaDB(new Date(Date.UTC(a, m, 0)));
-    const titulo = `${MESES[m - 1][0].toUpperCase()}${MESES[m - 1].slice(1)} de ${a}`;
-    return { tipo, desde, hasta, titulo, mes, fecha: desde };
-  }
-  if (tipo === 'rango') {
-    let desde = esFechaValida(texto(params.desde)) ? texto(params.desde) : sumarDias(hoy, -30);
-    let hasta = esFechaValida(texto(params.hasta)) ? texto(params.hasta) : hoy;
+  let desde;
+  let hasta;
+  if (esFechaValida(texto(params.desde)) || esFechaValida(texto(params.hasta))) {
+    desde = esFechaValida(texto(params.desde)) ? texto(params.desde) : texto(params.hasta);
+    hasta = esFechaValida(texto(params.hasta)) ? texto(params.hasta) : texto(params.desde);
     if (desde > hasta) [desde, hasta] = [hasta, desde];
-    return { tipo, desde, hasta, titulo: `Del ${fechaCorta(desde)} al ${fechaCorta(hasta)}`, fecha: desde, mes: desde.slice(0, 7) };
+  } else if (texto(params.tipo) === 'mes' && /^\d{4}-(0[1-9]|1[0-2])$/.test(texto(params.mes))) {
+    desde = `${texto(params.mes)}-01`;
+    hasta = ultimoDiaDelMes(texto(params.mes));
+  } else {
+    desde = lunesDe(esFechaValida(texto(params.fecha)) ? texto(params.fecha) : hoy);
+    hasta = sumarDias(desde, 6);
   }
-  const fecha = esFechaValida(texto(params.fecha)) ? texto(params.fecha) : hoy;
-  const desde = sumarDias(fecha, -((dia(fecha).getUTCDay() + 6) % 7)); // lunes
-  const hasta = sumarDias(desde, 6); // domingo
-  return {
-    tipo,
-    desde,
-    hasta,
-    titulo: `Semana ${semanaDelAno(desde)}: del ${fechaLarga(desde)} al ${fechaLarga(hasta)}`,
-    fecha,
-    mes: fecha.slice(0, 7),
-  };
+  const rango = `del ${fechaLarga(desde)} al ${fechaLarga(hasta)}`;
+  if (lunesDe(desde) === desde && sumarDias(desde, 6) === hasta) {
+    return { desde, hasta, tipo: 'semana', titulo: `Semana ${semanaDelAno(desde)}: ${rango}` };
+  }
+  if (desde.endsWith('-01') && hasta === ultimoDiaDelMes(desde.slice(0, 7))) {
+    return { desde, hasta, tipo: 'mes', titulo: nombreMes(desde.slice(0, 7)) };
+  }
+  return { desde, hasta, tipo: 'rango', titulo: `${rango[0].toUpperCase()}${rango.slice(1)}` };
+}
+
+/** Atajos de fechas para el reporte: esta semana, la pasada, este mes y el pasado. */
+export function atajosPeriodo() {
+  const hoy = fechaHoy();
+  const lunes = lunesDe(hoy);
+  const mes = hoy.slice(0, 7);
+  const [a, m] = mes.split('-').map(Number);
+  const mesPasado = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`;
+  return [
+    { texto: 'Esta semana', desde: lunes, hasta: sumarDias(lunes, 6) },
+    { texto: 'Semana pasada', desde: sumarDias(lunes, -7), hasta: sumarDias(lunes, -1) },
+    { texto: 'Este mes', desde: `${mes}-01`, hasta: ultimoDiaDelMes(mes) },
+    { texto: 'Mes pasado', desde: `${mesPasado}-01`, hasta: ultimoDiaDelMes(mesPasado) },
+  ];
 }
 
 /** Estado de un rollo hoy: devuelto, por escanear, en bodega, en corte o agotado, con sus metros. */

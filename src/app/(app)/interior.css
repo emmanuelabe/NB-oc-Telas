@@ -347,8 +347,9 @@
   .app-pagina { max-width: none; }
 }
 
-/* Reporte de llegadas: solo se ven las fechas del periodo escogido (semana, mes o rango). */
-.filtros-reporte:has(select[name='tipo'] option[value='semana']:checked) :is(.solo-mes, .solo-rango),
-.filtros-reporte:has(select[name='tipo'] option[value='mes']:checked) :is(.solo-semana, .solo-rango),
-.filtros-reporte:has(select[name='tipo'] option[value='rango']:checked) :is(.solo-semana, .solo-mes) { display: none; }
+/* Reporte de llegadas: fechas desde / hasta y atajos de semana y mes. */
+.atajos-periodo { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .9rem; }
+.atajos-periodo a { padding: .3rem .8rem; border: 1px solid var(--borde); border-radius: 999px; font-size: .8125rem; color: var(--gris); text-decoration: none; }
+.atajos-periodo a:hover { border-color: var(--rosa-medio); color: var(--primario); }
+.atajos-periodo a[aria-current='true'] { background: var(--primario-claro); border-color: var(--primario-claro); color: var(--primario); font-weight: 600; }
 .tabla-llegadas td:nth-child(-n + 2) { white-space: nowrap; }
