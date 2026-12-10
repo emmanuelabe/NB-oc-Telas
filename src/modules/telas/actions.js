@@ -17,7 +17,12 @@ export async function cambiarFotoTelaAction(id, _estadoPrevio, formData) {
   const error = validarImagen(archivo);
   if (error) return { ok: false, error };
 
-  const nuevaUrl = await guardarImagen(archivo);
+  let nuevaUrl;
+  try {
+    nuevaUrl = await guardarImagen(archivo);
+  } catch {
+    return { ok: false, error: 'No se pudo guardar la foto en el servidor. Revisa la carpeta de fotos.' };
+  }
   try {
     const respuesta = await cambiarFotoTela(Number(id), nuevaUrl);
     if (!respuesta.ok) {
@@ -65,7 +70,11 @@ export async function crearTelaAction(_estadoPrevio, formData) {
   if (esArchivo(archivo)) {
     const error = validarImagen(archivo);
     if (error) return { ok: false, errores: { foto: error }, valores };
-    fotoUrl = await guardarImagen(archivo);
+    try {
+      fotoUrl = await guardarImagen(archivo);
+    } catch {
+      return { ok: false, errores: { foto: 'No se pudo guardar la foto en el servidor. Revisa la carpeta de fotos.' }, valores };
+    }
   }
 
   try {

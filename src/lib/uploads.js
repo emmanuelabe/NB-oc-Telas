@@ -5,7 +5,9 @@ import crypto from 'crypto';
 // Las fotos se guardan en disco; en la base de datos solo queda la ruta.
 // UPLOAD_DIR puede ser relativa al proyecto ("uploads") o absoluta (en Railway: "/data/uploads",
 // el disco permanente del servicio).
-export const UPLOAD_DIR = path.resolve(process.cwd(), process.env.UPLOAD_DIR || 'uploads');
+// Se limpian espacios y comillas por si la variable se escribió como `UPLOAD_DIR = "/data/uploads"`.
+const carpetaConfigurada = (process.env.UPLOAD_DIR || '').trim().replace(/^["']|["']$/g, '').trim();
+export const UPLOAD_DIR = path.resolve(process.cwd(), carpetaConfigurada || 'uploads');
 export const URL_BASE = '/api/uploads/';
 
 const TIPOS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -25,8 +27,14 @@ export function validarImagen(archivo) {
 
 export async function guardarImagen(archivo) {
   const nombre = `${crypto.randomUUID()}.${TIPOS[archivo.type]}`;
-  await mkdir(UPLOAD_DIR, { recursive: true });
-  await writeFile(path.join(UPLOAD_DIR, nombre), Buffer.from(await archivo.arrayBuffer()));
+  try {
+    await mkdir(UPLOAD_DIR, { recursive: true });
+    await writeFile(path.join(UPLOAD_DIR, nombre), Buffer.from(await archivo.arrayBuffer()));
+  } catch (e) {
+    // Queda en los logs del servidor (en Railway: Deploy Logs) con la carpeta exacta.
+    console.error(`No se pudo guardar la foto en "${UPLOAD_DIR}":`, e?.code || '', e?.message || e);
+    throw new Error('No se pudo guardar la foto en el servidor.');
+  }
   return URL_BASE + nombre;
 }
 
