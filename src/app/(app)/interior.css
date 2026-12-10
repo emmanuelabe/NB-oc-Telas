@@ -384,3 +384,28 @@
 .mas-filtros { margin-bottom: .9rem; }
 .mas-filtros summary { cursor: pointer; color: var(--primario); font-weight: 500; font-size: .9rem; }
 .mas-filtros[open] summary { margin-bottom: .75rem; }
+
+/* Orden de corte: el cronómetro es obligatorio y va primero; lo demás se bloquea hasta iniciarlo. */
+.tarjeta-cronometro { border-left: 5px solid var(--lateral); }
+.tarjeta-cronometro.sin-iniciar { background: #fff3f9; }
+.tarjeta-cronometro .nota { margin: .55rem 0 0; }
+.etiqueta-obligatorio { padding: .12rem .55rem; border-radius: 999px; background: var(--lateral); color: #fff;
+  font-size: .68rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.orden-bloqueable { border: 0; margin: 0; padding: 0; min-width: 0; }
+.orden-bloqueable:disabled > * { opacity: .45; filter: grayscale(.35); }
+
+/* Detalle y reporte de la orden: tiempo del corte y personas que cortaron. */
+.resumen-corte { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: .6rem 1.2rem; margin: .9rem 0 .2rem;
+  padding: .7rem .9rem; border: 1px solid var(--borde); border-radius: 12px; background: var(--fondo-tabla); }
+.resumen-corte > div > span { display: block; margin-bottom: .3rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--gris); }
+.resumen-corte ul { display: flex; flex-wrap: wrap; gap: .25rem 1.6rem; margin: 0; padding-left: 1.1rem; }
+.resumen-corte .resumen-tiempo { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) { .resumen-corte { grid-template-columns: 1fr; } }
+/* Las tablas de la hoja de corte llevan cuadrícula completa: su última fila sí tiene borde abajo. */
+.tabla-hoja tbody tr:last-child td, .tabla-hoja tbody tr:last-child th { border-bottom: 1px solid var(--borde, #ddd); }
+@media print { .tabla-hoja tbody tr:last-child td, .tabla-hoja tbody tr:last-child th { border-bottom-color: #888; } }
+@media print { .resumen-corte { break-inside: avoid; border-color: #888; background: none; } }
+/* Códigos de rollo y su origen no se parten en dos líneas (la hoja se imprime vertical). */
+.tabla-hoja .sin-partir { white-space: nowrap; }
+/* Botones para descargar un reporte en PDF o en Excel. */
+.botones-descarga { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }

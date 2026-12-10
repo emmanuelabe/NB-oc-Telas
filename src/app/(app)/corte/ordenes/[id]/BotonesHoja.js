@@ -1,10 +1,12 @@
 'use client';
 
-/** Botones de la hoja: imprimir el reporte y eliminar (con confirmación). */
+/** Botones de la hoja: imprimir el reporte, descargarlo en PDF o en Excel, y eliminar (con confirmación). */
 export default function BotonesHoja({ id, eliminar }) {
   return (
     <div className="no-imprimir" style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
       <button type="button" className="secundario" onClick={() => window.print()}>🖨 Imprimir reporte</button>
+      <a href={`/corte/ordenes/${id}/descargar?formato=pdf`} className="boton secundario" download>⬇ Descargar PDF</a>
+      <a href={`/corte/ordenes/${id}/descargar?formato=excel`} className="boton secundario" download>⬇ Descargar Excel</a>
       <form
         action={eliminar}
         onSubmit={(e) => {

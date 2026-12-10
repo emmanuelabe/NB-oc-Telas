@@ -15,6 +15,7 @@ import {
 } from '@/lib/corte';
 import { obtenerOrdenCorte } from '@/modules/ordenes-corte/service';
 import { salidasDeOrden } from '@/modules/salidas-rollo/service';
+import { rollosUsados, resumenUso, trazosUsados } from '@/modules/ordenes-corte/reporte';
 import { eliminarOrdenCorteAction, temporizadorAction } from '@/modules/ordenes-corte/actions';
 import TemporizadorOrden from './TemporizadorOrden';
 import BotonesHoja from './BotonesHoja';
@@ -23,40 +24,6 @@ export const metadata = { title: 'Orden de corte · Nauty Blue' };
 
 const n = (v) => (v === null || v === undefined || v === '' ? '' : formatoNumero(v));
 const m = (v) => (v === null || v === undefined ? '—' : `${formatoNumero(v)} m`);
-
-/**
- * Rollos de la orden con lo que se usó de cada uno: sus salidas de bodega y, si hay, los rollos del
- * tendido que nunca salieron (órdenes de antes del cambio), como "sin anotar".
- */
-function rollosUsados(o, salidas) {
-  const conSalida = new Set(salidas.map((s) => `${s.rollo.tipo}-${s.rollo.id}`));
-  const filas = salidas.map((s) => ({
-    clave: `s${s.id}`,
-    codigo: s.rollo.codigo,
-    tela: s.rollo.color ? `${s.rollo.tela} · ${s.rollo.color}` : s.rollo.tela,
-    origen: s.rollo.pedido ? `OC ${s.rollo.pedido} · ${s.rollo.numero} de ${s.rollo.total}` : 'Sin OC',
-    tenia: s.metrosAntes,
-    usados: s.cerradoEn ? (s.gastoTodo && s.metrosUsados === null ? 'Todo' : m(s.metrosUsados)) : '',
-    quedan: s.cerradoEn ? s.metrosQuedan ?? 0 : null,
-    estado: !s.cerradoEn ? 'corte' : (s.metrosQuedan ?? 0) > 0 ? 'bodega' : 'agotado',
-  }));
-  for (const t of o.tendidos) {
-    for (const x of t.rollos) {
-      if (conSalida.has(`${x.tipo}-${x.id}`)) continue;
-      filas.push({
-        clave: `t${x.tipo}${x.id}`,
-        codigo: x.codigo,
-        tela: x.color ? `${x.tela} · ${x.color}` : x.tela,
-        origen: x.pedido ? `OC ${x.pedido} · ${x.numero} de ${x.total}` : 'Sin OC',
-        tenia: x.metros,
-        usados: '',
-        quedan: null,
-        estado: 'sin-anotar',
-      });
-    }
-  }
-  return filas;
-}
 
 const ESTADO_ROLLO = {
   bodega: <span className="etiqueta RECIBIDA">Volvió a bodega</span>,
@@ -75,24 +42,12 @@ export default async function OrdenCortePage({ params, searchParams }) {
   const noSeElimino = (await searchParams)?.aviso === 'no-eliminar';
   // Lo que se usó de cada rollo, según lo que anotaron los operarios en la orden.
   const rollos = rollosUsados(o, salidas);
-  const porAnotar = rollos.filter((r) => r.estado === 'corte' || r.estado === 'sin-anotar').length;
-  const cerradas = salidas.filter((s) => s.cerradoEn);
-  const r2 = (v) => Math.round(v * 100) / 100;
-  const usoTotal = {
-    tenia: r2(rollos.reduce((a, r) => a + (r.tenia ?? 0), 0)),
-    usados: r2(cerradas.reduce((a, s) => a + (s.metrosUsados ?? 0), 0)),
-    quedan: r2(cerradas.reduce((a, s) => a + (s.metrosQuedan ?? 0), 0)),
-  };
+  const { porAnotar, cerradas, usoTotal } = resumenUso(rollos, salidas);
 
   const totales = totalesPorTalla(o.colores);
   const resumen = resumenTendido(o.tendidos, o.trazos);
   // Columnas de trazos que se usan.
-  const usados = Math.max(
-    1,
-    ...o.trazos.map((t, i) => (t.largo || t.espigas ? i + 1 : 0)),
-    ...o.tendidos.map((t) => Math.max(0, ...t.capas.map((c, i) => (c ? i + 1 : 0)))),
-  );
-  const trazos = o.trazos.slice(0, usados);
+  const trazos = trazosUsados(o);
 
   return (
     <>
@@ -147,9 +102,36 @@ export default async function OrdenCortePage({ params, searchParams }) {
           <div><span>OP</span><strong>{o.op}</strong></div>
           <div className="ancho"><span>Telas</span><strong>{o.telas.length ? o.telas.join(', ') : '—'}</strong></div>
           <div className="ancho"><span>Descripción</span><strong>{o.descripcion || '—'}</strong></div>
-          <div className="ancho">
-            <span>Cortadores</span>
-            <strong>{o.cortadores.length ? o.cortadores.map((c) => `${c.nombre} (${c.cargo})`).join(', ') : '—'}</strong>
+        </div>
+
+        {/* Cuánto se demoró el corte (cronómetro) y quiénes cortaron. */}
+        <div className="resumen-corte">
+          <div>
+            <span>Tiempo del corte</span>
+            <div className="no-imprimir">
+              <TemporizadorOrden
+                id={o.id}
+                valor={{ tiempoSegundos: o.tiempoSegundos, cronometroDesde: o.cronometroDesde }}
+                accion={temporizadorAction}
+              />
+            </div>
+            {/* Al imprimir sale el tiempo como texto. */}
+            <strong className="solo-imprimir resumen-tiempo">
+              {formatoDuracion(segundosTemporizador(o.tiempoSegundos, o.cronometroDesde))}
+              {o.cronometroDesde ? ' (corriendo)' : ''}
+            </strong>
+          </div>
+          <div>
+            <span>Personas que cortaron</span>
+            {o.cortadores.length ? (
+              <ul>
+                {o.cortadores.map((c) => (
+                  <li key={c.id}><strong>{c.nombre}</strong>{c.cargo ? ` · ${c.cargo}` : ''}</li>
+                ))}
+              </ul>
+            ) : (
+              <strong>No se anotaron cortadores</strong>
+            )}
           </div>
         </div>
         <div className="nota-hoja">
@@ -301,9 +283,9 @@ export default async function OrdenCortePage({ params, searchParams }) {
                 <tbody>
                   {rollos.map((r) => (
                     <tr key={r.clave}>
-                      <td><strong>{r.codigo}</strong></td>
+                      <td className="sin-partir"><strong>{r.codigo}</strong></td>
                       <td>{r.tela}</td>
-                      <td>{r.origen}</td>
+                      <td className="sin-partir">{r.origen}</td>
                       <td className="num">{m(r.tenia)}</td>
                       <td className="num">{r.usados || '—'}</td>
                       <td className="num">{r.quedan === null ? '—' : m(r.quedan)}</td>
@@ -332,20 +314,6 @@ export default async function OrdenCortePage({ params, searchParams }) {
             )}
           </>
         )}
-
-        <h3>Tiempo del corte</h3>
-        <div className="no-imprimir">
-          <TemporizadorOrden
-            id={o.id}
-            valor={{ tiempoSegundos: o.tiempoSegundos, cronometroDesde: o.cronometroDesde }}
-            accion={temporizadorAction}
-          />
-        </div>
-        {/* Al imprimir sale el tiempo como texto. */}
-        <p className="solo-imprimir">
-          {formatoDuracion(segundosTemporizador(o.tiempoSegundos, o.cronometroDesde))}
-          {o.cronometroDesde ? ' (corriendo)' : ''}
-        </p>
 
         <h3>Observaciones</h3>
         <p style={{ whiteSpace: 'pre-wrap', marginTop: 0 }}>{o.observaciones || '—'}</p>

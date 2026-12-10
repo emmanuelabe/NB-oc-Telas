@@ -112,9 +112,9 @@ export const ordenCorteSchema = z
     });
     // Para guardar: el temporizador debe estar parado y tener al menos 1 minuto.
     if (d.cronometroDesde) {
-      ctx.addIssue({ code: 'custom', path: ['cronometroDesde'], message: 'Para guardar, primero para el temporizador' });
+      ctx.addIssue({ code: 'custom', path: ['cronometroDesde'], message: 'Para guardar, primero paren el cronómetro (botón Parar)' });
     } else if (d.tiempoSegundos < TIEMPO_MINIMO_CORTE) {
-      ctx.addIssue({ code: 'custom', path: ['tiempoSegundos'], message: 'El temporizador debe tener al menos 1 minuto para guardar la orden' });
+      ctx.addIssue({ code: 'custom', path: ['tiempoSegundos'], message: 'El cronómetro debe tener al menos 1 minuto para guardar la orden' });
     }
     if (d.lotesDiferentes && !d.autorizadoPor) {
       ctx.addIssue({ code: 'custom', path: ['autorizadoPor'], message: 'Los lotes son diferentes: escribe quién autorizó el corte' });

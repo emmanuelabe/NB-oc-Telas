@@ -6,7 +6,7 @@ import { atajosPeriodo, leerPeriodo, reporteLlegadas } from '@/modules/reportes/
 
 export const metadata = { title: 'Reporte de llegadas · Nauty Blue' };
 
-/** Reporte de los pedidos que llegaron entre dos fechas (con atajos de semana y mes); se descarga en Excel. */
+/** Reporte de los pedidos que llegaron entre dos fechas (con atajos de semana y mes); se descarga en PDF o en Excel. */
 export default async function ReporteLlegadasPage({ searchParams }) {
   await requerirRol('ADMIN', 'USUARIO');
   const sp = await searchParams;
@@ -24,10 +24,13 @@ export default async function ReporteLlegadasPage({ searchParams }) {
         <div>
           <h1>Reporte de llegadas</h1>
           <p className="ayuda" style={{ margin: 0 }}>
-            Los pedidos que llegaron, rollo por rollo, con su precio y cómo están hoy. Escoge las fechas y descárgalo en Excel.
+            Los pedidos que llegaron, rollo por rollo, con su precio y cómo están hoy. Escoge las fechas y descárgalo en PDF o en Excel.
           </p>
         </div>
-        <a href={`/reportes/llegadas/descargar?${consulta}`} className="boton" download>⬇ Descargar Excel</a>
+        <div className="botones-descarga">
+          <a href={`/reportes/llegadas/descargar?${consulta}&formato=pdf`} className="boton" download>⬇ Descargar PDF</a>
+          <a href={`/reportes/llegadas/descargar?${consulta}`} className="boton" download>⬇ Descargar Excel</a>
+        </div>
       </div>
 
       <form className="tarjeta filtros-reporte" method="get">

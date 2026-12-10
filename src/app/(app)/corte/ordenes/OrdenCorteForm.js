@@ -289,12 +289,20 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
     </span>
   );
 
-  // Para guardar, el temporizador debe estar parado y con al menos 1 minuto.
+  // El cronómetro es obligatorio: en una orden nueva no se llena nada hasta iniciarlo,
+  // y para guardar debe estar parado y con al menos 1 minuto.
+  const sinIniciar = !inicial && !d.cronometroDesde && d.tiempoSegundos === 0;
   const faltaTemporizador = d.cronometroDesde
-    ? 'Para guardar, primero para el temporizador.'
+    ? 'Para guardar, primero paren el cronómetro (botón Parar).'
     : d.tiempoSegundos < TIEMPO_MINIMO_CORTE
-      ? 'Para guardar, el temporizador debe tener al menos 1 minuto.'
+      ? 'Para guardar, el cronómetro debe tener al menos 1 minuto.'
       : '';
+  const cronometro = (
+    <Temporizador
+      valor={{ tiempoSegundos: d.tiempoSegundos, cronometroDesde: d.cronometroDesde }}
+      onCambio={(v) => setD((x) => ({ ...x, ...v }))}
+    />
+  );
 
   function enviar(e) {
     e.preventDefault();
@@ -338,9 +346,26 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
         {opciones.colores.map((c) => <option key={c} value={c} />)}
       </datalist>
 
-      {/* 1. Encabezado */}
+      {/* 1. Cronómetro: obligatorio y lo primero que se hace. Mide cuánto se demora el corte. */}
+      <div className={`tarjeta tarjeta-cronometro${sinIniciar ? ' sin-iniciar' : ''}`}>
+        <h2 className="paso">
+          <span>1</span> Cronómetro del corte <small className="etiqueta-obligatorio">Obligatorio</small>
+        </h2>
+        {cronometro}
+        <p className="nota">
+          {sinIniciar
+            ? 'Presiona Iniciar al empezar a cortar. Hasta entonces el resto de la orden está bloqueado.'
+            : d.cronometroDesde
+              ? 'Corriendo. Al terminar el corte presiona Parar: sin pararlo no se puede guardar la orden.'
+              : 'En pausa. Si siguen cortando, presiona Continuar.'}
+        </p>
+      </div>
+
+      {/* Todo lo demás queda bloqueado hasta que inicien el cronómetro. */}
+      <fieldset className="orden-bloqueable" disabled={sinIniciar}>
+      {/* 2. Encabezado */}
       <div className="tarjeta">
-        <h2 className="paso"><span>1</span> Datos de la orden</h2>
+        <h2 className="paso"><span>2</span> Datos de la orden</h2>
         <div className="rejilla">
           <div className="campo">
             <label htmlFor="fecha">Fecha de la orden de corte *</label>
@@ -481,7 +506,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
 
       {/* 2. Prendas por color y talla */}
       <div className="tarjeta">
-        <h2 className="paso"><span>2</span> Prendas a cortar por color y talla</h2>
+        <h2 className="paso"><span>3</span> Prendas a cortar por color y talla</h2>
         <div className="tabla-hoja">
           <table>
             <thead>
@@ -556,7 +581,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
 
       {/* 3. Trazos */}
       <div className="tarjeta">
-        <h2 className="paso"><span>3</span> Trazos</h2>
+        <h2 className="paso"><span>4</span> Trazos</h2>
         <p className="nota" style={{ marginTop: 0 }}>
           Cada trazo es una columna &quot;CAPAS&quot; de la hoja. Escribe su <strong>largo en metros</strong>. Con la{' '}
           <strong>✕</strong> de cada trazo lo quitas junto con sus capas.
@@ -590,7 +615,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
 
       {/* 4. Tendido */}
       <div className="tarjeta">
-        <h2 className="paso"><span>4</span> Tendido de la tela</h2>
+        <h2 className="paso"><span>5</span> Tendido de la tela</h2>
         <p className="nota" style={{ marginTop: 0 }}>
           Una fila por cada tela: primero escoge la <strong>tela</strong> (solo salen las telas de la orden); luego en <strong>Rollos</strong> agrega uno
           por uno sus rollos (escribe o escanea el QR, ej. R-00012) y sus metros <strong>se van sumando</strong> solos en Metros; después
@@ -881,16 +906,13 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
         )}
       </div>
 
-      {/* 5. Observaciones y guardar */}
+      {/* 6. Observaciones y guardar */}
       <div className="tarjeta">
-        <h2 className="paso"><span>5</span> Temporizador, observaciones y guardar</h2>
+        <h2 className="paso"><span>6</span> Observaciones y guardar</h2>
         <div className="campo">
-          <label>Tiempo del corte</label>
-          <Temporizador
-            valor={{ tiempoSegundos: d.tiempoSegundos, cronometroDesde: d.cronometroDesde }}
-            onCambio={(v) => setD((x) => ({ ...x, ...v }))}
-          />
-          <div className="nota">Presiona Iniciar al empezar a cortar y Parar al terminar (o en una pausa). Se guarda con la orden.</div>
+          <label>Cronómetro del corte</label>
+          {cronometro}
+          <div className="nota">Es el mismo de arriba. Al terminar el corte presionen Parar; el tiempo sale en el reporte de la orden.</div>
         </div>
         <div className="campo">
           <label htmlFor="observaciones">Observaciones</label>
@@ -902,6 +924,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
           {enviando ? 'Guardando…' : textoBoton}
         </button>
       </div>
+      </fieldset>
       {verRollo && (
         <div className="modal-fondo" onClick={() => setVerRollo(null)} onKeyDown={(e) => e.key === 'Escape' && setVerRollo(null)}>
           <div className="modal-rollo" role="dialog" aria-modal="true" aria-label={`Rollo ${verRollo.codigo}`} onClick={(e) => e.stopPropagation()}>

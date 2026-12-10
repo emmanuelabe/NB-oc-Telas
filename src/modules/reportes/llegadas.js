@@ -1,13 +1,13 @@
 // Reporte de llegadas de telas: los rollos que llegaron en una semana, un mes o un rango de fechas
 // (según la fecha de llegada de la verificación), con su pedido, proveedor, tela, precio y cómo
-// están hoy (en bodega, en corte o agotados). Se ve en pantalla y se descarga en Excel.
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import ExcelJS from 'exceljs';
+// están hoy (en bodega, en corte o agotados). Se ve en pantalla y se descarga en Excel o en PDF.
 import { prisma } from '@/lib/prisma';
 import { aFechaDB, deFechaDB, esFechaValida, fechaHoy, formatoFechaHora, idRollo, MOTIVOS_DEVOLUCION, ESTADOS_ORDEN } from '@/lib/formato';
 import { redondear } from '@/lib/reglas';
 import { SALIDAS_PARA_SALDO, saldoDe } from '@/modules/salidas-rollo/saldo';
+import { lineas, MONEDA, METROS, ENTERO, FECHA } from './comun';
+import { nuevoLibro, agregarHoja, bufferDeLibro } from './excel';
+import { encabezadoPdf, tablaPdf, generarPdf } from './pdf';
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const dia = (texto) => new Date(`${texto}T00:00:00.000Z`);
@@ -220,170 +220,111 @@ export async function reporteLlegadas(periodo, { proveedorId = null } = {}) {
   return { periodo, rollos, telas, totales };
 }
 
-// ---------- Excel ----------
+// ---------- Descargas: Excel y PDF ----------
 
-const ROSA = 'FFEC008B';
-const GRIS = 'FF6B6B6B';
-const MONEDA = '"$"#,##0';
-const METROS = '#,##0.00';
-// Datos de la empresa que van arriba de cada hoja.
-const EMPRESA = { nombre: 'DUMESA S.A.', nit: 'NIT 800.178.040', marca: 'Confección de ropa para niñas · Marca Nauty Blue' };
-const FILA_ENCABEZADO = 8; // fila de los títulos de las columnas (arriba va el encabezado de la empresa)
+const NOMBRE_REPORTE = 'Reporte de llegadas de telas';
 
 /**
- * Hoja con el encabezado de la empresa (logo, nombre, NIT, título del reporte y periodo),
- * los títulos de las columnas con filtro, las filas y una fila de totales. Lista para imprimir.
+ * Lo que traen las dos partes del reporte, con las mismas columnas en Excel y en PDF:
+ * los rollos que llegaron (uno por fila) y el resumen por pedido y tela.
  */
-function agregarHoja(libro, { nombre, logo, titulo, periodoTxt, detalleTxt, columnas, filas, totales }) {
-  const hoja = libro.addWorksheet(nombre, {
-    views: [{ state: 'frozen', ySplit: FILA_ENCABEZADO, showGridLines: false }],
-    pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.6, header: 0.3, footer: 0.3 } },
-    headerFooter: { oddFooter: `&L&8${EMPRESA.nombre} · ${titulo}&R&8Página &P de &N` },
-  });
-  hoja.pageSetup.printTitlesRow = `${FILA_ENCABEZADO}:${FILA_ENCABEZADO}`;
-  // Ancho de cada columna: el que se pidió, o más si el texto (o una palabra del título) es más largo.
-  const ancho = (c) => {
-    const textos = filas.map((f) => f[c.clave]).filter((v) => typeof v === 'string').map((v) => v.length + 2);
-    const palabras = c.titulo.split(' ').map((p) => p.length + 4); // + el botón del filtro
-    return Math.min(42, Math.max(c.ancho ?? 14, ...textos, ...palabras));
-  };
-  hoja.columns = columnas.map((c) => ({ key: c.clave, width: ancho(c), style: c.formato ? { numFmt: c.formato } : {} }));
+function partesLlegadas({ periodo, rollos, telas, totales }, proveedor = '') {
+  const rango = `del ${fechaLarga(periodo.desde)} al ${fechaLarga(periodo.hasta)}`;
+  const datosTxt =
+    periodo.tipo === 'semana'
+      ? `Periodo: semana ${semanaDelAno(periodo.desde)} del año, ${rango}`
+      : periodo.tipo === 'mes'
+        ? `Periodo: mes de ${periodo.titulo.toLowerCase()}`
+        : `Periodo: ${rango}`;
+  const notaTxt = [`Proveedor: ${proveedor || 'todos'}`, `Generado el ${formatoFechaHora(new Date())}`].join('  ·  ');
+  const comoFecha = (f) => ({ ...f, fecha: dia(f.fecha) });
+  const conMetros = (v) => (v === null || v === undefined ? '' : `${String(v).replace('.', ',')} m`);
+  // Detalle de la tela en una celda: referencia y color; abajo composición y ancho.
+  const celdaTela = (f) => lineas(f.color ? `${f.referencia} · ${f.color}` : f.referencia, [f.composicion, f.ancho ? `ancho ${conMetros(f.ancho)}` : ''].filter(Boolean).join(' · '));
+  const celdaPedido = (f, ...mas) => lineas(f.pedido, f.proveedor, ...mas);
 
-  // Encabezado: logo de Nauty Blue, datos de Dumesa, título y periodo del reporte.
-  hoja.getRow(1).height = 40;
-  if (logo !== undefined) hoja.addImage(logo, { tl: { col: 0, row: 0.15 }, ext: { width: 170, height: 40 }, editAs: 'absolute' });
-  const ultima = columnas.length;
-  const linea = (fila, valor, font, alto) => {
-    hoja.mergeCells(fila, 1, fila, ultima);
-    const celda = hoja.getCell(fila, 1);
-    celda.value = valor;
-    celda.font = font;
-    celda.alignment = { vertical: 'middle' };
-    if (alto) hoja.getRow(fila).height = alto;
-  };
-  linea(2, EMPRESA.nombre, { bold: true, size: 16, color: { argb: ROSA } }, 22);
-  linea(3, `${EMPRESA.nit} · ${EMPRESA.marca}`, { size: 10, color: { argb: GRIS } });
-  linea(5, `Reporte de llegadas ${periodoTxt}`, { bold: true, size: 13 }, 20);
-  linea(6, detalleTxt, { size: 10, color: { argb: GRIS } });
-  for (let c = 1; c <= ultima; c++) hoja.getCell(4, c).border = { bottom: { style: 'medium', color: { argb: ROSA } } };
-
-  const encabezado = hoja.getRow(FILA_ENCABEZADO);
-  encabezado.values = columnas.map((c) => c.titulo);
-  encabezado.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  encabezado.alignment = { vertical: 'middle', wrapText: true };
-  encabezado.height = 32;
-  encabezado.eachCell((celda) => {
-    celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ROSA } };
-  });
-  const borde = { bottom: { style: 'hair', color: { argb: 'FFE0E0E0' } } };
-  filas.forEach((f, i) => {
-    const fila = hoja.addRow(columnas.map((c) => f[c.clave] ?? null));
-    fila.eachCell({ includeEmpty: true }, (celda) => {
-      celda.border = borde;
-      if (i % 2) celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDF0F7' } };
-    });
-    if (f.resultado === 'Devuelto' || f.resultado === 'Devuelta') fila.font = { color: { argb: 'FFB3261E' } };
-  });
-  if (filas.length) {
-    hoja.autoFilter = { from: { row: FILA_ENCABEZADO, column: 1 }, to: { row: FILA_ENCABEZADO + filas.length, column: ultima } };
-    const fila = hoja.addRow(columnas.map((c, i) => (i === 0 ? 'Total' : totales[c.clave] ?? null)));
-    fila.font = { bold: true };
-    fila.eachCell({ includeEmpty: true }, (celda) => {
-      celda.border = { top: { style: 'thin', color: { argb: ROSA } } };
-    });
-  } else {
-    hoja.addRow(['No llegaron pedidos en este periodo.']);
-  }
-  return hoja;
+  const partes = [
+    {
+      nombre: 'Rollos',
+      titulo: 'Rollos que llegaron',
+      contenidoTxt: 'Hoja 1 de 2 · Rollos de tela que llegaron, uno por fila',
+      columnas: [
+        { clave: 'fecha', titulo: 'Llegó', ancho: 10.5, formato: FECHA },
+        { clave: 'pedido', titulo: 'Pedido (OC) · proveedor · recibió', ancho: 19, valor: (f) => celdaPedido(f, `Recibió: ${f.recibio}`) },
+        { clave: 'referencia', titulo: 'Tela', ancho: 20, valor: celdaTela },
+        { clave: 'codigo', titulo: 'Rollo', ancho: 9, fijo: true, valor: (f) => lineas(f.codigo, f.rollo) },
+        { clave: 'metros', titulo: 'Metros', ancho: 8, formato: METROS },
+        { clave: 'precio', titulo: 'Precio por metro', ancho: 9, formato: MONEDA },
+        { clave: 'valor', titulo: 'Valor del rollo', ancho: 10.5, formato: MONEDA },
+        { clave: 'resultado', titulo: 'Resultado', ancho: 11, valor: (f) => lineas(f.resultado, f.motivo) },
+        { clave: 'estado', titulo: 'Cómo está hoy', ancho: 10 },
+        { clave: 'metrosHoy', titulo: 'Metros hoy', ancho: 8, formato: METROS },
+      ],
+      filas: rollos.map(comoFecha),
+      rojo: (f) => f.resultado === 'Devuelto',
+      totales: {
+        metros: redondear(rollos.reduce((s, r) => s + r.metros, 0)),
+        valor: redondear(rollos.reduce((s, r) => s + r.valor, 0)),
+        metrosHoy: redondear(rollos.reduce((s, r) => s + (r.metrosHoy ?? 0), 0)),
+      },
+    },
+    {
+      nombre: 'Resumen por pedido',
+      titulo: 'Resumen por pedido y tela',
+      contenidoTxt: 'Hoja 2 de 2 · Resumen por pedido (OC) y tela: lo pedido contra lo recibido',
+      columnas: [
+        { clave: 'fecha', titulo: 'Llegó', ancho: 10.5, formato: FECHA },
+        { clave: 'pedido', titulo: 'Pedido (OC) · proveedor · estado', ancho: 19, valor: (f) => celdaPedido(f, f.estadoPedido, `Recibió: ${f.recibio}`) },
+        { clave: 'referencia', titulo: 'Tela', ancho: 19, valor: celdaTela },
+        { clave: 'precio', titulo: 'Precio por metro', ancho: 8.5, formato: MONEDA },
+        { clave: 'metrosPedidos', titulo: 'Metros pedidos', ancho: 8, formato: METROS },
+        { clave: 'metrosAceptados', titulo: 'Metros recibidos', ancho: 8, formato: METROS },
+        { clave: 'aceptados', titulo: 'Rollos aceptados', ancho: 9, formato: ENTERO },
+        { clave: 'devueltos', titulo: 'Rollos devueltos', ancho: 9, formato: ENTERO },
+        { clave: 'valorPedido', titulo: 'Valor pedido', ancho: 10.5, formato: MONEDA },
+        { clave: 'valorRecibido', titulo: 'Valor recibido', ancho: 10.5, formato: MONEDA },
+        { clave: 'resultado', titulo: 'Resultado', ancho: 12, valor: (f) => lineas(f.resultado, f.motivo) },
+      ],
+      filas: telas.map(comoFecha),
+      rojo: (f) => f.resultado === 'Devuelta',
+      totales: {
+        metrosPedidos: totales.metrosPedidos,
+        metrosAceptados: totales.metrosAceptados,
+        aceptados: totales.rollosAceptados,
+        devueltos: totales.rollosDevueltos,
+        valorPedido: totales.valorPedido,
+        valorRecibido: totales.valorRecibido,
+      },
+    },
+  ];
+  return { asunto: `Telas que llegaron del ${periodo.desde} al ${periodo.hasta}`, datosTxt, notaTxt, partes };
 }
+
+const VACIO = 'No llegaron pedidos en este periodo.';
 
 /** Libro de Excel del reporte (Buffer): hoja 'Rollos' (uno por fila) y 'Resumen por pedido'. */
-export async function excelLlegadas({ periodo, rollos, telas, totales }, proveedor = '') {
-  const libro = new ExcelJS.Workbook();
-  libro.creator = EMPRESA.nombre;
-  libro.created = new Date();
-  let logo;
-  try {
-    logo = libro.addImage({ buffer: await readFile(path.join(process.cwd(), 'public', 'marca', 'logo.png')), extension: 'png' });
-  } catch {
-    logo = undefined; // sin logo, el reporte sale igual
-  }
-  const periodoTxt = `del ${fechaLarga(periodo.desde)} al ${fechaLarga(periodo.hasta)}`;
-  const tipoTxt = periodo.tipo === 'semana' ? `Semana ${semanaDelAno(periodo.desde)} del año` : periodo.tipo === 'mes' ? periodo.titulo : 'Rango de fechas';
-  const detalle = (hoja) => [hoja, tipoTxt, `Proveedor: ${proveedor || 'todos'}`, `Generado el ${formatoFechaHora(new Date())}`].join('  ·  ');
-  const comun = { logo, periodoTxt };
-  const comoFecha = (f) => ({ ...f, fecha: dia(f.fecha) });
-
-  agregarHoja(libro, {
-    nombre: 'Rollos',
-    titulo: 'Rollos que llegaron',
-    detalleTxt: detalle('Rollos que llegaron'),
-    ...comun,
-    columnas: [
-      { clave: 'fecha', titulo: 'Fecha de llegada', ancho: 12, formato: 'dd/mm/yyyy' },
-      { clave: 'semana', titulo: 'Semana', ancho: 8 },
-      { clave: 'pedido', titulo: 'Pedido (OC)', ancho: 12 },
-      { clave: 'proveedor', titulo: 'Proveedor', ancho: 20 },
-      { clave: 'referencia', titulo: 'Referencia', ancho: 14 },
-      { clave: 'tela', titulo: 'Tela', ancho: 16 },
-      { clave: 'color', titulo: 'Color', ancho: 12 },
-      { clave: 'composicion', titulo: 'Composición', ancho: 16 },
-      { clave: 'ancho', titulo: 'Ancho (m)', ancho: 9, formato: METROS },
-      { clave: 'codigo', titulo: 'ID rollo', ancho: 10 },
-      { clave: 'rollo', titulo: 'Rollo', ancho: 9 },
-      { clave: 'metros', titulo: 'Metros', ancho: 10, formato: METROS },
-      { clave: 'precio', titulo: 'Precio por metro', ancho: 13, formato: MONEDA },
-      { clave: 'valor', titulo: 'Valor del rollo', ancho: 14, formato: MONEDA },
-      { clave: 'resultado', titulo: 'Resultado', ancho: 11 },
-      { clave: 'motivo', titulo: 'Motivo de devolución', ancho: 22 },
-      { clave: 'recibio', titulo: 'Recibió', ancho: 16 },
-      { clave: 'estado', titulo: 'Estado hoy', ancho: 16 },
-      { clave: 'metrosHoy', titulo: 'Metros hoy', ancho: 10, formato: METROS },
-    ],
-    filas: rollos.map(comoFecha),
-    totales: {
-      metros: redondear(rollos.reduce((s, r) => s + r.metros, 0)),
-      valor: redondear(rollos.reduce((s, r) => s + r.valor, 0)),
-      metrosHoy: redondear(rollos.reduce((s, r) => s + (r.metrosHoy ?? 0), 0)),
-    },
-  });
-
-  agregarHoja(libro, {
-    nombre: 'Resumen por pedido',
-    titulo: 'Resumen por pedido y tela',
-    detalleTxt: detalle('Resumen por pedido y tela'),
-    ...comun,
-    columnas: [
-      { clave: 'fecha', titulo: 'Fecha de llegada', ancho: 12, formato: 'dd/mm/yyyy' },
-      { clave: 'pedido', titulo: 'Pedido (OC)', ancho: 12 },
-      { clave: 'proveedor', titulo: 'Proveedor', ancho: 20 },
-      { clave: 'estadoPedido', titulo: 'Estado del pedido', ancho: 16 },
-      { clave: 'referencia', titulo: 'Referencia', ancho: 14 },
-      { clave: 'color', titulo: 'Color', ancho: 12 },
-      { clave: 'precio', titulo: 'Precio por metro', ancho: 13, formato: MONEDA },
-      { clave: 'metrosPedidos', titulo: 'Metros pedidos', ancho: 11, formato: METROS },
-      { clave: 'metrosAceptados', titulo: 'Metros recibidos', ancho: 11, formato: METROS },
-      { clave: 'aceptados', titulo: 'Rollos aceptados', ancho: 10 },
-      { clave: 'devueltos', titulo: 'Rollos devueltos', ancho: 10 },
-      { clave: 'valorPedido', titulo: 'Valor pedido', ancho: 14, formato: MONEDA },
-      { clave: 'valorRecibido', titulo: 'Valor recibido', ancho: 14, formato: MONEDA },
-      { clave: 'resultado', titulo: 'Resultado', ancho: 20 },
-      { clave: 'motivo', titulo: 'Motivo de devolución', ancho: 22 },
-      { clave: 'recibio', titulo: 'Recibió', ancho: 16 },
-    ],
-    filas: telas.map(comoFecha),
-    totales: {
-      metrosPedidos: totales.metrosPedidos,
-      metrosAceptados: totales.metrosAceptados,
-      aceptados: totales.rollosAceptados,
-      devueltos: totales.rollosDevueltos,
-      valorPedido: totales.valorPedido,
-      valorRecibido: totales.valorRecibido,
-    },
-  });
-
-  return Buffer.from(await libro.xlsx.writeBuffer());
+export async function excelLlegadas(datos, proveedor = '') {
+  const { asunto, datosTxt, notaTxt, partes } = partesLlegadas(datos, proveedor);
+  const { libro, logo } = await nuevoLibro(NOMBRE_REPORTE, asunto);
+  for (const p of partes) agregarHoja(libro, { ...p, logo, nombreReporte: NOMBRE_REPORTE, datosTxt, notaTxt, vacio: VACIO });
+  return bufferDeLibro(libro);
 }
 
-/** Nombre del archivo, ej. "llegadas-2026-12-07-a-2026-12-13.xlsx". */
-export const nombreArchivo = (periodo) => `llegadas-${periodo.desde}-a-${periodo.hasta}.xlsx`;
+/** El mismo reporte en PDF (Buffer), carta vertical: los rollos y, en otra página, el resumen. */
+export async function pdfLlegadas(datos, proveedor = '') {
+  const { asunto, datosTxt, notaTxt, partes } = partesLlegadas(datos, proveedor);
+  const contenido = partes.flatMap((p, i) => [
+    encabezadoPdf({
+      nombreReporte: NOMBRE_REPORTE,
+      contenidoTxt: p.contenidoTxt.replace(/^Hoja/, 'Parte'),
+      datosTxt,
+      notaTxt,
+      saltoAntes: i > 0,
+    }),
+    tablaPdf({ ...p, vacio: VACIO }),
+  ]);
+  return generarPdf({ nombreReporte: NOMBRE_REPORTE, asunto, contenido });
+}
+
+/** Nombre del archivo, ej. "reporte-llegadas-telas-2026-12-07-a-2026-12-13.xlsx" (o .pdf). */
+export const nombreArchivo = (periodo, extension = 'xlsx') => `reporte-llegadas-telas-${periodo.desde}-a-${periodo.hasta}.${extension}`;
