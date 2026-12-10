@@ -366,7 +366,12 @@ tfoot td { font-weight: bold; }
 .devolucion-pedido .cabecera { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: .75rem; }
 
 /* ---------- Login: panel de la marca (izquierda) + acceso (derecha) ---------- */
-/* Las fuentes (--fuente-texto, --fuente-titulo, --fuente-mono) vienen de src/lib/fuentes.js. */
+/* Las fuentes (--fuente-texto, --fuente-titulo, --fuente-mono): ver src/lib/fuentes.js. */
+:root, .fuentes-app {
+  --fuente-texto: 'Jost', 'Segoe UI', system-ui, sans-serif;
+  --fuente-titulo: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --fuente-mono: 'IBM Plex Mono', Consolas, 'Courier New', monospace;
+}
 .login {
   min-height: 100vh; display: flex; flex-wrap: wrap; background: var(--fondo); color: #2b1020;
   font-family: var(--fuente-texto), system-ui, sans-serif;

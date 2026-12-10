@@ -1,15 +1,12 @@
-import { Fraunces, IBM_Plex_Mono, Jost } from 'next/font/google';
-
 /**
  * Fuentes de la aplicación (las mismas en el inicio de sesión y adentro):
  * - Jost para el texto (--fuente-texto)
  * - Fraunces en cursiva para los títulos grandes (--fuente-titulo)
  * - IBM Plex Mono para códigos como números de OC o de rollo (--fuente-mono)
- * Next las descarga al compilar y las sirve desde la misma página (no dependen de Google al usarla).
+ *
+ * Antes se descargaban de Google con next/font/google al compilar, pero en el PC de la empresa
+ * esa descarga falla y `npm run build` se cae (producción no compila). Ahora las variables se
+ * definen en globals.css (clase .fuentes-app): usan esas fuentes si el equipo las tiene y, si no,
+ * fuentes parecidas del sistema. La página nunca depende de internet para compilar.
  */
-const texto = Jost({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--fuente-texto', display: 'swap' });
-const titulo = Fraunces({ subsets: ['latin'], style: ['italic'], weight: ['400'], variable: '--fuente-titulo', display: 'swap' });
-const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--fuente-mono', display: 'swap' });
-
-/** Clases que activan las tres variables de fuente en el elemento donde se pongan. */
-export const clasesFuentes = `${texto.variable} ${titulo.variable} ${mono.variable}`;
+export const clasesFuentes = 'fuentes-app';
