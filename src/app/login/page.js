@@ -1,19 +1,62 @@
 import { loginAction } from '@/modules/usuarios/actions';
 import LoginForm from './LoginForm';
 import LogoAnimado from '@/components/LogoAnimado';
+import RollosTela from './RollosTela';
+import PanelInteractivo from './PanelInteractivo';
+import { clasesFuentes } from '@/lib/fuentes';
 
 export const metadata = { title: 'Ingresar · Nauty Blue' };
 
+const PASOS = ['Llegada de telas', 'Verificación', 'Corte'];
+
 export default function LoginPage() {
   return (
-    <div className="login">
-      <div className="tarjeta">
-        <div className="logo-login">
-          <LogoAnimado />
+    <div className={`login ${clasesFuentes}`}>
+      <PanelInteractivo>
+        {/* Rollos y tela que cae: llenan el panel, detrás del texto. */}
+        <RollosTela />
+        {/* Esquinas de visor de cámara. */}
+        <div className="login-marco" aria-hidden="true">
+          <span /><span /><span /><span />
         </div>
-        <p style={{ textAlign: 'center', color: 'var(--gris)', marginTop: 0 }}>Órdenes de compra de telas</p>
-        <LoginForm accionLogin={loginAction} />
-      </div>
+        <div className="login-cabeza">
+          <LogoAnimado />
+          <p className="login-rec" aria-hidden="true">
+            <span className="login-rec-punto" />
+            REC
+          </p>
+        </div>
+        {/* Espacio flexible entre el logo y el texto, a la medida de la pantalla. */}
+        <div className="login-relleno" />
+        <div className="login-historia">
+          <p className="login-etiqueta">Dumesa S.A. · Nauty Blue · Desde 1992</p>
+          <h1>
+            <span className="login-renglon">Del rollo</span> <span className="login-renglon">a la prenda.</span>
+          </h1>
+          <p>Llegada de telas, verificación y corte, paso a paso y en un solo sistema.</p>
+        </div>
+        <ol className="login-pasos">
+          {PASOS.map((paso, i) => (
+            <li key={paso}>
+              <span>{String(i + 1).padStart(2, '0')}</span>
+              {paso}
+            </li>
+          ))}
+        </ol>
+      </PanelInteractivo>
+
+      <section className="login-acceso">
+        <div className="login-caja">
+          <p className="login-etiqueta">Acceso</p>
+          <h2>Inicia sesión</h2>
+          <p className="login-intro">Usa el correo y la contraseña que te dio el administrador.</p>
+          <LoginForm accionLogin={loginAction} />
+          <div className="login-notas">
+            <p>¿Olvidaste tu contraseña? Pídele al administrador que te asigne una temporal.</p>
+            <p>¿Es tu primera vez? Al entrar, el sistema te pedirá cambiar la contraseña inicial.</p>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

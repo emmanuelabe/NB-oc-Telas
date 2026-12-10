@@ -11,7 +11,7 @@ import BotonActivaTela from './BotonActivaTela';
 import { qrColorSvg } from '@/lib/qr';
 import { rollosRegistrados } from '@/modules/escaneos/service';
 
-export const metadata = { title: 'Inventario telas · Nauty Blue' };
+export const metadata = { title: 'Inventario Telas · Nauty Blue' };
 
 const texto = (v) => (typeof v === 'string' ? v : '');
 const rollosTxt = (n) => `${n} rollo${n === 1 ? '' : 's'}`;
@@ -44,7 +44,9 @@ export default async function TelasPage({ searchParams }) {
   const [pedidos, rollos] = idsFiltro.length
     ? await Promise.all([pedidosDeTelas(idsFiltro, 100, proveedor), rollosRegistrados(idsFiltro)])
     : [[], []];
-  const metrosRollos = rollos.reduce((s, r) => s + (r.metraje ?? 0), 0);
+  // En bodega: los que no están en corte ni agotados, con su saldo (lo que queda después de cortar).
+  const enBodega = rollos.filter((r) => r.estado === 'bodega');
+  const metrosRollos = enBodega.reduce((s, r) => s + (r.saldo ?? 0), 0);
   // Cada color de la tela tiene su propio QR.
   const qrs = elegida
     ? Object.fromEntries(await Promise.all(colores.map(async (c) => [c.id, await qrColorSvg(c.id)])))
@@ -55,7 +57,7 @@ export default async function TelasPage({ searchParams }) {
   return (
     <>
       <div className="encabezado">
-        <h1>Inventario telas</h1>
+        <h1>Inventario Telas</h1>
         <Link href="/telas/escanear" className="boton">📷 Escáner</Link>
       </div>
       <p className="ayuda">
@@ -170,7 +172,8 @@ export default async function TelasPage({ searchParams }) {
                 )}
 
                 <h2>
-                  Rollos{colorElegido ? ` · ${colorElegido.etiqueta}` : ''} ({rollos.length})
+                  Rollos{colorElegido ? ` · ${colorElegido.etiqueta}` : ''} ({enBodega.length} en bodega
+                  {rollos.length > enBodega.length ? ` de ${rollos.length}` : ''})
                 </h2>
                 <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
                   {rollos.length === 0 ? (
@@ -185,7 +188,8 @@ export default async function TelasPage({ searchParams }) {
                           <th>ID</th>
                           <th>Color</th>
                           <th>Rollo</th>
-                          <th className="num">Metraje</th>
+                          <th className="num">Metros</th>
+                          <th>Estado</th>
                           <th>Pedido donde llegó</th>
                           <th>Registrado</th>
                         </tr>
@@ -196,7 +200,15 @@ export default async function TelasPage({ searchParams }) {
                             <td data-label="ID" className="celda-titulo">{r.codigo}</td>
                             <td data-label="Color">{r.color ?? r.referencia}</td>
                             <td data-label="Rollo">{r.rollo ? `${r.rollo} de ${r.totalRollos}` : '—'}</td>
-                            <td data-label="Metraje" className="num">{r.metraje !== null ? `${formatoNumero(r.metraje)} m` : '—'}</td>
+                            <td data-label="Metros" className="num">
+                              {r.saldo !== null ? `${formatoNumero(r.saldo)} m` : '—'}
+                              {r.metraje !== null && r.saldo !== r.metraje && <span className="nota"> · llegó con {formatoNumero(r.metraje)} m</span>}
+                            </td>
+                            <td data-label="Estado">
+                              <span className={`etiqueta ${{ bodega: 'RECIBIDA', corte: 'PENDIENTE', agotado: 'ANULADA' }[r.estado]}`}>
+                                {{ bodega: 'En bodega', corte: 'En corte', agotado: 'Agotado' }[r.estado]}
+                              </span>
+                            </td>
                             <td data-label="Pedido donde llegó">
                               {r.sinOc ? (
                                 <span className="etiqueta PENDIENTE">QR solicitado sin OC</span>
@@ -217,9 +229,9 @@ export default async function TelasPage({ searchParams }) {
                       </tbody>
                       <tfoot>
                         <tr>
-                          <td colSpan={3}>Total</td>
+                          <td colSpan={3}>Total en bodega</td>
                           <td className="num">{formatoNumero(redondear(metrosRollos))} m</td>
-                          <td colSpan={2} />
+                          <td colSpan={3} />
                         </tr>
                       </tfoot>
                     </table>

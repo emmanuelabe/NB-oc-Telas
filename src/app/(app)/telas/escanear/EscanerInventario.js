@@ -16,7 +16,7 @@ const PAUSA_TRAS_LEER = 2000; // ms: evita contar dos veces el mismo rollo con l
 const DURACION_AVISO = 5000; // ms: tiempo que se ve el aviso de cada escaneo
 
 /** Pitido corto y vibración para confirmar el escaneo en el celular. */
-function avisar(bien) {
+export function avisar(bien) {
   try {
     navigator.vibrate?.(bien ? 80 : [60, 60, 60]);
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -35,7 +35,7 @@ function avisar(bien) {
  * Lector con la cámara: usa el lector del navegador (BarcodeDetector) si existe;
  * si no, la librería jsQR. Llama a onLeer(texto) con cada código encontrado.
  */
-function Camara({ onLeer, pausado }) {
+export function Camara({ onLeer, pausado }) {
   const video = useRef(null);
   const lienzo = useRef(null);
   const pausadoRef = useRef(pausado);

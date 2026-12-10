@@ -2,6 +2,7 @@
 import { prisma } from '@/lib/prisma';
 import { aFechaDB, deFechaDB, idRollo, idRolloSinOc } from '@/lib/formato';
 import { totalesPorTalla, resumenTendido, codigoOrdenCorte } from '@/lib/corte';
+import { SALIDAS_PARA_SALDO, metrosParaOrden } from '@/modules/salidas-rollo/saldo';
 
 const numero = (v) => (v === null || v === undefined ? null : Number(v));
 
@@ -27,6 +28,8 @@ const SELECT_ROLLO = {
   },
   // Órdenes de corte en las que ya se usó (rollo -> fila del tendido -> orden).
   tendidosCorte: { select: { tendido: { select: { orden: { select: { id: true, op: true } } } } } },
+  // Salidas a corte: de ahí salen los metros que le quedan.
+  salidas: SALIDAS_PARA_SALDO,
 };
 const SELECT_SIN_OC = {
   id: true,
@@ -37,16 +40,23 @@ const SELECT_SIN_OC = {
   tela: { select: { referencia: true, color: true } },
   // Órdenes de corte en las que ya se usó (rollo -> fila del tendido -> orden).
   tendidosCorte: { select: { tendido: { select: { orden: { select: { id: true, op: true } } } } } },
+  // Salidas a corte: de ahí salen los metros que le quedan.
+  salidas: SALIDAS_PARA_SALDO,
 };
 
-/** Rollo de pedido -> { tipo, id, codigo, tela, color, metros, pedido, proveedor, numero, total, usadoEn } */
-const rolloPedido = (r) => ({
+/**
+ * Rollo de pedido -> { tipo, id, codigo, tela, color, metros, llegoCon, pedido, proveedor, numero, total, usadoEn }
+ * metros: lo que cuenta en el tendido de la orden `ordenId` (si salió para ella, con lo que salió;
+ * si no, lo que le queda). llegoCon: los metros con que llegó.
+ */
+const rolloPedido = (r, ordenId = null) => ({
   tipo: 'R',
   id: r.id,
   codigo: idRollo(r.id),
   tela: r.detalle.ordenDetalle.tela.referencia,
   color: r.detalle.ordenDetalle.tela.color ?? '',
-  metros: Number(r.metraje),
+  metros: metrosParaOrden(r.metraje, r.salidas, ordenId),
+  llegoCon: Number(r.metraje),
   pedido: r.detalle.ordenDetalle.orden.numero,
   proveedor: r.detalle.ordenDetalle.orden.proveedor.nombre,
   numero: r.numero,
@@ -55,13 +65,14 @@ const rolloPedido = (r) => ({
   registradoEn: r.registro?.escaneadoEn?.toISOString() ?? null,
   usadoEn: r.tendidosCorte.map((t) => t.tendido.orden),
 });
-const rolloSinOc = (r) => ({
+const rolloSinOc = (r, ordenId = null) => ({
   tipo: 'SOC',
   id: r.id,
   codigo: idRolloSinOc(r.id),
   tela: r.tela.referencia,
   color: r.tela.color ?? '',
-  metros: numero(r.metraje),
+  metros: metrosParaOrden(r.metraje, r.salidas, ordenId),
+  llegoCon: numero(r.metraje),
   pedido: null,
   proveedor: null,
   numero: null,
@@ -95,10 +106,10 @@ function aPlano(o) {
       metros: numero(t.metros),
       capas: Array.from({ length: numTrazos }, (_, i) => (Array.isArray(t.capas) ? t.capas[i] ?? null : null)),
       retazo: numero(t.retazo),
-      // Rollos del inventario de esta tela (sus metros se suman).
+      // Rollos del inventario de esta tela (sus metros se suman): los que tenía para esta orden.
       rollos: (t.rollos ?? [])
         .sort((a, b) => a.posicion - b.posicion)
-        .map((x) => (x.recepcionRollo ? rolloPedido(x.recepcionRollo) : rolloSinOc(x.rolloSinOc))),
+        .map((x) => (x.recepcionRollo ? rolloPedido(x.recepcionRollo, o.id) : rolloSinOc(x.rolloSinOc, o.id))),
     }));
   return {
     id: o.id,
@@ -302,9 +313,10 @@ async function cortadoresValidos(ids) {
 
 /**
  * Revisa que los rollos del tendido existan y no se hayan devuelto al proveedor. Si todos los rollos
- * de una tela tienen metros, los metros de esa tela quedan como la suma de sus rollos.
+ * de una tela tienen metros, los metros de esa tela quedan como la suma de sus rollos: lo que le queda
+ * a cada rollo, o con lo que salió de bodega si ya salió para esta orden (`ordenId` al editar).
  */
-async function revisarRollos(tendidos) {
+async function revisarRollos(tendidos, ordenId = null) {
   const errores = [];
   for (const [i, t] of tendidos.entries()) {
     if (!t.rollos.length) continue;
@@ -314,16 +326,17 @@ async function revisarRollos(tendidos) {
       if (r.tipo === 'R') {
         const x = await prisma.recepcionRollo.findUnique({
           where: { id: r.id },
-          select: { metraje: true, devuelto: true, detalle: { select: { resultado: true } } },
+          select: { metraje: true, devuelto: true, detalle: { select: { resultado: true } }, salidas: SALIDAS_PARA_SALDO },
         });
         if (!x) errores.push(`Tela ${i + 1}: el rollo ${idRollo(r.id)} no existe`);
         else if (x.devuelto || x.detalle.resultado === 'DEVUELTA') errores.push(`Tela ${i + 1}: el rollo ${idRollo(r.id)} se devolvió al proveedor`);
-        else suma += Number(x.metraje);
+        else suma += metrosParaOrden(x.metraje, x.salidas, ordenId);
       } else {
-        const x = await prisma.rolloSinOc.findUnique({ where: { id: r.id }, select: { metraje: true } });
+        const x = await prisma.rolloSinOc.findUnique({ where: { id: r.id }, select: { metraje: true, salidas: SALIDAS_PARA_SALDO } });
+        const m = x ? metrosParaOrden(x.metraje, x.salidas, ordenId) : null;
         if (!x) errores.push(`Tela ${i + 1}: el rollo ${idRolloSinOc(r.id)} no existe`);
-        else if (x.metraje === null) todosConMetros = false;
-        else suma += Number(x.metraje);
+        else if (m === null) todosConMetros = false;
+        else suma += m;
       }
     }
     if (todosConMetros) t.metros = Math.round(suma * 100) / 100;
@@ -363,7 +376,7 @@ export async function crearOrdenCorte(usuarioId, datos) {
 /** Actualiza la orden: el encabezado y reemplaza todas sus filas (colores, trazos y tendido). */
 export async function actualizarOrdenCorte(id, datos) {
   if (!(await cortadoresValidos(datos.cortadorIds))) return { ok: false, errores: { cortadorIds: 'Algún cortador no existe' } };
-  const malos = await revisarRollos(datos.tendidos);
+  const malos = await revisarRollos(datos.tendidos, id);
   if (malos.length) return { ok: false, errores: Object.fromEntries(malos.map((m, k) => [`rollo${k}`, m])) };
   const existe = await prisma.ordenCorte.findUnique({ where: { id }, select: { id: true, referencia: true, op: true } });
   if (!existe) return { ok: false, errores: { general: 'La orden de corte no existe' } };
@@ -465,7 +478,8 @@ export async function opcionesOrdenCorte() {
     // Cada tela del catálogo (referencia + color): en el tendido solo se escogen las de la referencia de la orden.
     catalogo: telas.map((t) => ({ referencia: t.referencia, color: t.color ?? '' })),
     colores: [...new Set(telas.map((t) => t.color).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
-    rollos: [...rollos.map(rolloPedido), ...sinOc.map(rolloSinOc)],
+    // Con los metros que le quedan a cada rollo; los que ya se gastaron todos no se ofrecen.
+    rollos: [...rollos.map((r) => rolloPedido(r)), ...sinOc.map((r) => rolloSinOc(r))].filter((r) => r.metros === null || r.metros > 0),
   };
 }
 

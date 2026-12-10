@@ -12,7 +12,7 @@ const usuarioSchema = z.object({
   nombre: z.string().trim().min(2, 'El nombre es obligatorio').max(100),
   email: z.string().trim().toLowerCase().email('Correo no válido'),
   password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').max(100),
-  rol: z.enum(['ADMIN', 'USUARIO', 'VERIFICADOR'], { errorMap: () => ({ message: 'Rol no válido' }) }),
+  rol: z.enum(['ADMIN', 'USUARIO', 'VERIFICADOR', 'CORTE'], { errorMap: () => ({ message: 'Rol no válido' }) }),
 });
 
 export async function loginAction(_estadoPrevio, formData) {

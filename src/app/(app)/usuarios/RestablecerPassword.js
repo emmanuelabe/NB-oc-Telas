@@ -22,7 +22,7 @@ export default function RestablecerPassword({ accion, nombre }) {
   if (!abierto) {
     return (
       <button type="button" className="secundario pequeno" onClick={() => { setAbierto(true); setTemporal(generarTemporal()); }}>
-        Restablecer contraseña
+        Restablecer
       </button>
     );
   }

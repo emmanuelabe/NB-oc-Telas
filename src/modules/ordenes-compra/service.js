@@ -381,3 +381,35 @@ export async function listarPedidosDeEstado(estado, { pagina = 1 } = {}) {
     ...aMovimiento(o),
   }));
 }
+
+/**
+ * Pedidos pendientes con fecha de entrada, de la más cercana a la más lejana (para el cuadro
+ * "Próximas llegadas" de Pedidos). Incluye los atrasados (fecha de entrada ya pasada).
+ */
+export async function listarProximasLlegadas({ cantidad = 6 } = {}) {
+  const ordenes = await prisma.ordenCompra.findMany({
+    where: { estado: 'PENDIENTE', fechaProgramada: { not: null } },
+    orderBy: [{ fechaProgramada: 'asc' }, { id: 'asc' }],
+    take: cantidad,
+    select: {
+      id: true,
+      numero: true,
+      fechaProgramada: true,
+      proveedor: { select: { nombre: true } },
+      detalles: { select: { metraje: true } },
+    },
+  });
+  const hoy = fechaHoy();
+  return ordenes.map((o) => {
+    const fecha = deFechaDB(o.fechaProgramada);
+    return {
+      id: o.id,
+      numero: o.numero,
+      proveedor: o.proveedor.nombre,
+      fecha,
+      atrasada: fecha < hoy,
+      telas: o.detalles.length,
+      metros: o.detalles.reduce((s, d) => s + Number(d.metraje), 0),
+    };
+  });
+}
