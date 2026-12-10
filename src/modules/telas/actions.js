@@ -16,10 +16,12 @@ export async function cambiarFotoTelaAction(id, _estadoPrevio, formData) {
   if (!esArchivo(archivo)) return { ok: false, error: 'Selecciona una foto' };
   const error = validarImagen(archivo);
   if (error) return { ok: false, error };
+  console.log(`[foto tela ${id}] recibida: ${archivo.name} (${Math.round(archivo.size / 1024)} KB)`);
 
   let nuevaUrl;
   try {
     nuevaUrl = await guardarImagen(archivo);
+    console.log(`[foto tela ${id}] guardada en disco: ${nuevaUrl}`);
   } catch {
     return { ok: false, error: 'No se pudo guardar la foto en el servidor. Revisa la carpeta de fotos.' };
   }
@@ -31,6 +33,7 @@ export async function cambiarFotoTelaAction(id, _estadoPrevio, formData) {
     }
     // La foto anterior ya no la usa nadie: se borra del disco.
     if (respuesta.fotoAnterior) await eliminarImagen(respuesta.fotoAnterior);
+    console.log(`[foto tela ${id}] lista en la base de datos`);
   } catch (e) {
     await eliminarImagen(nuevaUrl);
     console.error('Error al cambiar la foto de la tela:', e);
