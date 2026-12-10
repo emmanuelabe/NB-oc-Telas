@@ -104,6 +104,8 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
   const [errores, setErrores] = useState([]);
   // Rollo cuya información se está viendo (doble clic en un rollo del tendido).
   const [verRollo, setVerRollo] = useState(null);
+  // Campo de escaneo del QR en "Datos de la orden": lo escrito, el aviso de error y el de éxito.
+  const [escaneo, setEscaneo] = useState({ texto: '', error: '', ok: '' });
   const [d, setD] = useState(() => estadoInicial(inicial, hoy));
 
   // Desde "Anotar lo usado" (vista de la orden) se llega directo a la tabla de cuánto se usó.
@@ -220,6 +222,52 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
     const t = d.tendidos[i];
     const rollos = t.rollos.filter((_, j) => j !== k);
     cambiarFila('tendidos', i, { rollos, errorRollo: '', metros: rollos.length ? metrosDeRollos(rollos, t.metros) : t.metros });
+  };
+  /**
+   * Escaneo del QR en "Datos de la orden": registra el rollo en la orden. Su tela (referencia) se
+   * agrega sola a las telas de la orden (y como referencia si aún no hay), y el rollo pasa a la fila
+   * de su tela y color en el tendido (si no hay fila, se crea). Al final, en "¿Cuánto se usó?", se
+   * anota lo cortado y eso se descuenta del inventario.
+   */
+  const escanearRollo = (texto) => {
+    if (!String(texto ?? '').trim()) return;
+    const leido = leerCodigoRollo(texto);
+    const info = leido ? rollosPorClave.get(`${leido.tipo}-${leido.id}`) : null;
+    if (!info) {
+      setEscaneo({ texto: '', error: `${String(texto).trim()} no está en el inventario de telas`, ok: '' });
+      return;
+    }
+    if (usados.has(`${info.tipo}-${info.id}`)) {
+      setEscaneo({ texto: '', error: `${info.codigo} ya está registrado en esta orden`, ok: '' });
+      return;
+    }
+    if (info.enCorte) {
+      setEscaneo({ texto: '', error: `${info.codigo} está en corte en la orden ${info.enCorte}: primero anoten allá cuánto se usó`, ok: '' });
+      return;
+    }
+    // La tela del rollo pasa a ser tela de la orden (con sus filas en el tendido).
+    if (!d.telas.includes(info.tela) && !ponerTelas([...d.telas, info.tela])) {
+      setEscaneo({ texto: '', error: '', ok: '' });
+      return;
+    }
+    setD((x) => {
+      let tendidos = x.tendidos;
+      let i = tendidos.findIndex((t) => mismaTela(info, t));
+      if (i < 0) {
+        // Sin fila para esa tela y color: se usa una fila vacía sin tela o se agrega una nueva.
+        const fila = { ...tendidoVacio(x.trazos.length), tela: info.tela, color: info.color ?? '' };
+        const vacia = tendidos.findIndex((t) => !t.tela && !t.rollos.length && !t.metros);
+        tendidos = vacia >= 0 ? tendidos.map((t, j) => (j === vacia ? fila : t)) : [...tendidos, fila];
+        i = vacia >= 0 ? vacia : tendidos.length - 1;
+      }
+      const rollos = [...tendidos[i].rollos, { tipo: info.tipo, id: info.id, ...usoVacio }];
+      tendidos = tendidos.map((t, j) =>
+        j === i ? { ...t, rollos, nuevoRollo: '', errorRollo: '', metros: metrosDeRollos(rollos, t.metros) } : t,
+      );
+      return { ...x, referencia: x.referencia || info.tela, tendidos };
+    });
+    const metros = info.metros === null || info.metros === undefined ? 'sin metros' : `${formatoNumero(info.metros)} m`;
+    setEscaneo({ texto: '', error: '', ok: `${info.codigo} registrado: ${nombreTela(info.tela, info.color)} · ${metros}` });
   };
   // Rollos que se ofrecen para una tela: los de esa tela (si coincide alguno) que no estén ya en el tendido.
   const rollosParaTela = (t) => {
@@ -447,6 +495,73 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
             <input id="descripcion" value={d.descripcion} maxLength={300} placeholder="Ej.: Conjunto falda larga + crop top"
               onChange={(e) => cambiar('descripcion', e.target.value)} />
           </div>
+        </div>
+        {/* Ingreso de la tela por QR: el rollo del inventario se registra con su tela, color y metros. */}
+        <div className="escaneo-orden">
+          <div className="campo" style={{ maxWidth: '22rem' }}>
+            <label htmlFor="escanearRollo">Escanear rollo (QR del inventario de telas)</label>
+            <input
+              id="escanearRollo"
+              value={escaneo.texto}
+              maxLength={40}
+              autoComplete="off"
+              placeholder="Escanea o escribe el ID, ej. R-00012"
+              onChange={(e) => setEscaneo({ texto: e.target.value, error: '', ok: escaneo.ok })}
+              onKeyDown={(e) => {
+                // La pistola manda Enter al final: registra el rollo sin enviar el formulario.
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  escanearRollo(e.currentTarget.value);
+                }
+              }}
+            />
+            {escaneo.error && <div className="texto-error">{escaneo.error}</div>}
+            {!escaneo.error && escaneo.ok && <div className="nota">✓ {escaneo.ok}</div>}
+          </div>
+          {usoRollos.length > 0 ? (
+            <div className="tabla-hoja">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Rollo</th>
+                    <th>Tela</th>
+                    <th>Color</th>
+                    <th className="num">Metros que tiene</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {usoRollos.map(({ i, k, r, info, tenia, codigo }) => (
+                    <tr key={`${r.tipo}-${r.id}`}>
+                      <td>
+                        <strong className="codigo-rollo">{codigo}</strong>
+                        <div className="nota">{info?.pedido ? `OC ${info.pedido} · ${info.numero} de ${info.total}` : 'sin OC'}</div>
+                      </td>
+                      <td>{info?.tela ?? '—'}</td>
+                      <td>{info?.color || 'sin color'}</td>
+                      <td className="num">{tenia === null ? <span className="nota">sin metros</span> : `${formatoNumero(tenia)} m`}</td>
+                      <td>
+                        <button type="button" className="quitar-trazo" aria-label={`Quitar rollo ${codigo}`} onClick={() => quitarRollo(i, k)}>✕</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th colSpan={3}>{usoRollos.length} rollo{usoRollos.length === 1 ? '' : 's'}</th>
+                    <th className="num">{formatoNumero(totalUso.tenia)} m</th>
+                    <th></th>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          ) : (
+            <p className="nota">Aún no hay rollos. Al escanear, la tela del rollo se agrega a la orden y el rollo pasa al tendido.</p>
+          )}
+          <p className="nota">
+            Al terminar el corte, en <strong>¿Cuánto se usó de cada rollo?</strong> (abajo) anota los metros cortados o marca
+            <strong> Se gastó todo</strong>: eso se descuenta del inventario.
+          </p>
         </div>
         <div className="cortadores-orden">
           <div className="campo" style={{ maxWidth: '12rem' }}>

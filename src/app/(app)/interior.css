@@ -355,6 +355,8 @@
 .tabla-llegadas td:nth-child(-n + 2) { white-space: nowrap; }
 
 /* Corte: cuánto se usó de cada rollo (formulario de la orden). */
+.escaneo-orden { margin-top: 1rem; padding-top: .8rem; border-top: 1px dashed var(--borde); }
+.escaneo-orden .tabla-hoja { margin-top: .5rem; }
 .uso-rollos { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px dashed var(--borde); scroll-margin-top: 1rem; }
 .uso-rollos h3 { margin: 0 0 .35rem; }
 .uso-metros { display: flex; align-items: center; gap: .4rem; margin: 0; font-weight: 400; }
