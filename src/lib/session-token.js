@@ -12,8 +12,8 @@ export const inicioPara = (rol) => INICIO_POR_ROL[rol] ?? '/ordenes';
 /** Rutas a las que puede entrar el verificador. */
 export const RUTAS_VERIFICADOR = ['/recepcion', '/devoluciones', '/cambiar-contrasena', '/api/uploads', '/telas', '/inventario'];
 
-/** Rutas a las que puede entrar el administrador de corte (solo su área). */
-export const RUTAS_CORTE = ['/corte', '/cambiar-contrasena', '/api/uploads'];
+/** Rutas a las que puede entrar el administrador de corte: su área y el inventario de telas (solo consulta). */
+export const RUTAS_CORTE = ['/corte', '/cambiar-contrasena', '/api/uploads', '/telas', '/inventario'];
 
 /** Página para cambiar la contraseña (obligatoria si la contraseña es temporal). */
 export const RUTA_CAMBIAR_CONTRASENA = '/cambiar-contrasena';

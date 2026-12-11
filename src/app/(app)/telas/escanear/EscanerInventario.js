@@ -119,7 +119,7 @@ export function Camara({ onLeer, pausado }) {
 }
 
 /** Ficha con la información de la tela (y del pedido, si el QR es de un pedido). */
-function FichaEscaneo({ info, puedeVerPedidos }) {
+function FichaEscaneo({ info, puedeVerPedidos, verPrecio = true }) {
   const { tela, pedido, llegada, rollo } = info;
   return (
     <div className="tarjeta ficha-escaneo">
@@ -131,6 +131,17 @@ function FichaEscaneo({ info, puedeVerPedidos }) {
               {rollo.numero ? `${rollo.numero} de ${rollo.total}` : 'QR solicitado sin OC'}
               {rollo.metraje !== null && ` · ${formatoNumero(rollo.metraje)} m`}
             </strong>
+            {rollo.estado && !rollo.devuelto && (
+              <div style={{ marginTop: '.2rem' }}>
+                <span className={`etiqueta ${{ bodega: 'RECIBIDA', corte: 'PENDIENTE', agotado: 'ANULADA' }[rollo.estado]}`}>
+                  {{ bodega: 'En bodega', corte: 'En corte', agotado: 'Agotado' }[rollo.estado]}
+                </span>
+                {rollo.saldo !== null && rollo.estado !== 'agotado' && <> · le quedan {formatoNumero(rollo.saldo)} m</>}
+                {rollo.ops?.length > 0 && (
+                  <span className="nota"> · {rollo.estado === 'corte' ? 'en la OP' : 'se usó en OP'} {rollo.ops.join(', ')}</span>
+                )}
+              </div>
+            )}
             {rollo.devueltos > 0 && (
               <div className="nota">
                 Recibida parcialmente: {rollo.total - rollo.devueltos} de {rollo.total} rollos ({rollo.devueltos} devuelto
@@ -184,7 +195,7 @@ function FichaEscaneo({ info, puedeVerPedidos }) {
             <div><dt>Fecha de compra</dt><dd>{pedido.fechaCompra}</dd></div>
             <div><dt>Fecha de entrada</dt><dd>{pedido.fechaEntrada ?? '—'}</dd></div>
             <div><dt>Metraje pedido</dt><dd>{formatoNumero(pedido.metrajePedido)} m</dd></div>
-            <div><dt>Precio por metro</dt><dd>{formatoMoneda(pedido.precioUnitario)}</dd></div>
+            {verPrecio && <div><dt>Precio por metro</dt><dd>{formatoMoneda(pedido.precioUnitario)}</dd></div>}
           </dl>
 
           <h3>Llegada</h3>
@@ -245,7 +256,7 @@ function FichaEscaneo({ info, puedeVerPedidos }) {
  * (escribe el código en el campo y da Enter). Cada escaneo se guarda en la base de datos y
  * se muestra la información de la tela y del pedido.
  */
-export default function EscanerInventario({ recientesIniciales, registrar, quitar, puedeVerPedidos }) {
+export default function EscanerInventario({ recientesIniciales, registrar, quitar, puedeVerPedidos, soloConsulta = false }) {
   const [recientes, setRecientes] = useState(recientesIniciales);
   const [camara, setCamara] = useState(false);
   const [mensaje, setMensaje] = useState(null); // { tipo: 'ok' | 'error', texto }
@@ -283,6 +294,8 @@ export default function EscanerInventario({ recientesIniciales, registrar, quita
                 ? `✓ Rollo ${ro.codigo} registrado: ${tela} — rollo ${ro.numero} de ${ro.total} (${formatoNumero(ro.metraje)} m), pedido ${r.info.pedido.numero}`
                 : `✓ Rollo ${ro.codigo} registrado: ${tela} — QR solicitado sin OC`,
             });
+          } else if (soloConsulta && ro) {
+            setMensaje({ tipo: 'aviso', texto: `Rollo ${ro.codigo}: ${tela}${ro.metraje != null ? ` (llegó con ${formatoNumero(ro.metraje)} m)` : ''}.` });
           } else if (r.registrado === false) {
             setMensaje({ tipo: 'aviso', texto: `El rollo ${ro.codigo} ya estaba registrado: solo se muestra su información (${tela}).` });
           } else {
@@ -368,14 +381,14 @@ export default function EscanerInventario({ recientesIniciales, registrar, quita
               placeholder="Escanea con la pistola…"
               autoComplete="off"
             />
-            <button type="submit" className="secundario" disabled={ocupado}>Guardar</button>
+            <button type="submit" className="secundario" disabled={ocupado}>{soloConsulta ? 'Consultar' : 'Guardar'}</button>
           </div>
         </form>
 
         {mensaje && <div className={`alerta ${mensaje.tipo} mensaje-escaneo`}>{mensaje.texto}</div>}
       </div>
 
-      {info && <FichaEscaneo info={info} puedeVerPedidos={puedeVerPedidos} />}
+      {info && <FichaEscaneo info={info} puedeVerPedidos={puedeVerPedidos} verPrecio={!soloConsulta} />}
 
       {recientes.length > 0 && (
         <details className="tarjeta historial-escaneos">
@@ -392,7 +405,7 @@ export default function EscanerInventario({ recientesIniciales, registrar, quita
                     {formatoFechaHora(e.fecha)} · {e.usuario}
                   </span>
                 </span>
-                <button type="button" className="pequeno secundario" onClick={() => quitarEscaneo(e.id)}>Quitar</button>
+                {quitar && <button type="button" className="pequeno secundario" onClick={() => quitarEscaneo(e.id)}>Quitar</button>}
               </li>
             ))}
           </ul>

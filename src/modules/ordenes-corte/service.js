@@ -155,6 +155,7 @@ function aPlano(o) {
       metros: numero(t.metros),
       capas: Array.from({ length: numTrazos }, (_, i) => (Array.isArray(t.capas) ? t.capas[i] ?? null : null)),
       retazo: numero(t.retazo),
+      sesgo: numero(t.sesgo),
       // Rollos del inventario de esta tela (sus metros se suman): los que tenía para esta orden.
       rollos: (t.rollos ?? [])
         .sort((a, b) => a.posicion - b.posicion)
@@ -203,8 +204,25 @@ const INCLUIR = {
   },
   cortadores: { include: { cortador: { select: { id: true, nombre: true, cargo: true } } } },
   creadoPor: { select: { nombre: true } },
-  ordenTrabajo: { select: { id: true, op: true, referencia: true, estado: true } },
+  ordenTrabajo: { select: { id: true, op: true, referencia: true, estado: true, tallas: true } },
 };
+
+/**
+ * Guarda en la ficha técnica de la orden de trabajo la fila REAL de cada talla que escribió el encargado
+ * de cortes en la hoja de corte (las tallas que no estaban en la ficha se agregan al final).
+ */
+async function guardarTallasReal(db, ordenTrabajoId, tallasReal = {}) {
+  const ot = await db.ordenTrabajo.findUnique({ where: { id: ordenTrabajoId }, select: { tallas: true } });
+  if (!ot) return;
+  const tallas = Array.isArray(ot.tallas) ? ot.tallas.map((t) => ({ ...t })) : [];
+  const clave = (t) => String(t ?? '').trim().toUpperCase();
+  for (const [talla, real] of Object.entries(tallasReal)) {
+    const fila = tallas.find((t) => clave(t.talla) === clave(talla));
+    if (fila) fila.real = real;
+    else if (real) tallas.push({ talla: clave(talla), proporcion: '', real });
+  }
+  await db.ordenTrabajo.update({ where: { id: ordenTrabajoId }, data: { tallas } });
+}
 
 /** Lista de órdenes de corte (más recientes primero), con sus totales. */
 /**
@@ -322,6 +340,7 @@ function datosHijos(datos) {
         metros: t.metros,
         capas: t.capas,
         retazo: t.retazo,
+        sesgo: t.sesgo ?? null,
         rollos: {
           create: t.rollos.map((r, k) => ({
             posicion: k + 1,
@@ -439,6 +458,10 @@ async function datosDeOrdenTrabajo(ordenTrabajoId) {
 }
 
 export async function crearOrdenCorte(usuarioId, datos) {
+  // Una hoja de corte nueva siempre es la de cierre de una orden de trabajo.
+  if (!datos.ordenTrabajoId) {
+    return { ok: false, errores: { ordenTrabajo: 'La hoja de corte se llena desde su orden de trabajo, al final de Tiqueteo' } };
+  }
   let ot = null;
   if (datos.ordenTrabajoId) {
     const r = await datosDeOrdenTrabajo(datos.ordenTrabajoId);
@@ -469,6 +492,7 @@ export async function crearOrdenCorte(usuarioId, datos) {
           data: { ...encabezado(datos), op: ot.op, ordenTrabajoId: ot.id, creadoPorId: usuarioId, ...datosHijos(datos) },
         });
         await guardarSalidasOrden(tx, { ordenCorteId: o.id, usuarioId, rollos, previos: await rollosSinHoja(ot.id, tx), ordenTrabajoId: ot.id });
+        await guardarTallasReal(tx, ot.id, datos.tallasReal);
         return o;
       }, OPCIONES_TX);
       return { ok: true, id: orden.id, op: ot.op, ordenTrabajoId: ot.id };
@@ -556,6 +580,7 @@ export async function actualizarOrdenCorte(id, datos, usuarioId) {
       await tx.ordenCorteTendido.deleteMany({ where: { ordenCorteId: id } });
       await tx.ordenCorte.update({ where: { id }, data: { ...encabezado(datos), ...datosHijos(datos) } });
       await guardarSalidasOrden(tx, { ordenCorteId: id, usuarioId, rollos, previos, ordenTrabajoId });
+      if (ordenTrabajoId) await guardarTallasReal(tx, ordenTrabajoId, datos.tallasReal);
     }, OPCIONES_TX);
   } catch (e) {
     if (e instanceof ErrorSalidas) return { ok: false, errores: erroresRollos(e.errores) };

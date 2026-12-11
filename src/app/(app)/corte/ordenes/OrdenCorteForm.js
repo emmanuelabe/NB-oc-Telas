@@ -19,6 +19,7 @@ import {
   formatoDuracion,
 } from '@/lib/corte';
 import Temporizador from '@/components/Temporizador';
+import { TALLAS_FICHA } from '@/lib/ficha';
 import { calcularUso } from '@/modules/salidas-rollo/saldo';
 import { leerCodigoQr, slugTipo } from '@/lib/reglas';
 // La misma cámara del escáner de Telas (lee el QR con la cámara del celular o del computador).
@@ -35,6 +36,7 @@ const tendidoVacio = (numTrazos) => ({
   metros: '',
   capas: Array(numTrazos).fill(''),
   retazo: '',
+  sesgo: '',
 });
 const trazoVacio = () => ({ largo: '', espigas: '' });
 // Lo anotado de un rollo en el formulario: metros usados, "se gastó todo" o (sin metros) cuántos quedaron.
@@ -54,10 +56,21 @@ const leerMetros = (v) => {
 };
 
 /** Estado inicial del formulario (vacío, a partir de una orden guardada o de una orden de trabajo). */
+/** Tallas de la ficha técnica de la orden de trabajo (las de Diseño, o las de siempre si no trae). */
+function tallasDeFicha(ot) {
+  const lista = (Array.isArray(ot?.tallas) ? ot.tallas : [])
+    .map((t) => ({ talla: String(t.talla ?? '').trim().toUpperCase(), proporcion: String(t.proporcion ?? ''), real: String(t.real ?? '') }))
+    .filter((t) => t.talla);
+  return lista.length ? lista : TALLAS_FICHA.map((talla) => ({ talla, proporcion: '', real: '' }));
+}
+
 function estadoInicial(inicial, hoy, ordenTrabajo = null) {
   // Trazos de la orden (las guardadas traen los suyos; una nueva empieza con 3).
   const numTrazos = Math.max(TRAZOS_INICIALES, inicial?.trazos?.length ?? 0);
+  const ot = ordenTrabajo ?? inicial?.ordenTrabajo ?? null;
   return {
+    // Fila REAL de las tallas de la ficha técnica (solo en la hoja de una orden de trabajo).
+    tallasReal: ot ? Object.fromEntries(tallasDeFicha(ot).map((t) => [t.talla, t.real])) : {},
     fecha: inicial?.fecha ?? hoy,
     referencia: inicial?.referencia ?? '',
     // La hoja de cierre de una orden de trabajo lleva la OP de esa orden.
@@ -94,6 +107,7 @@ function estadoInicial(inicial, hoy, ordenTrabajo = null) {
           metros: aTexto(t.metros),
           capas: Array.from({ length: numTrazos }, (_, i) => aTexto(t.capas?.[i])),
           retazo: aTexto(t.retazo),
+          sesgo: aTexto(t.sesgo),
         }))
       : [tendidoVacio(numTrazos)],
   };
@@ -164,7 +178,7 @@ export default function OrdenCorteForm({
     const quitadas = d.telas.filter((t) => !nuevas.includes(t));
     const agregadas = nuevas.filter((t) => !d.telas.includes(t));
     const conDatos = d.tendidos.some(
-      (t) => quitadas.includes(t.tela) && (t.rollos.length || t.metros || t.retazo || t.capas.some((c) => String(c).trim())),
+      (t) => quitadas.includes(t.tela) && (t.rollos.length || t.metros || t.retazo || t.sesgo || t.capas.some((c) => String(c).trim())),
     );
     if (conDatos && !window.confirm(`Se quitan del tendido las filas de ${quitadas.join(', ')} (con sus rollos y capas). ¿Seguir?`)) return false;
     setD((x) => {
@@ -881,6 +895,42 @@ export default function OrdenCorteForm({
           + Agregar color
         </button>
         <span className="nota" style={{ marginLeft: '.75rem' }}>Total de prendas: <strong>{formatoNumero(totales.total)}</strong></span>
+
+        {/* Fila REAL de las tallas de la ficha técnica: la escribe el encargado de cortes y pasa sola a la ficha. */}
+        {ot && (
+          <>
+            <h3 style={{ marginBottom: '.3rem' }}>Proporción real por talla</h3>
+            <p className="nota" style={{ marginTop: 0 }}>
+              La proporción es la que puso Diseño en la ficha técnica. Escribe abajo la <strong>real</strong>: queda en la ficha de la OP {ot.op}.
+            </p>
+            <div className="tabla-hoja">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tallas</th>
+                    {tallasDeFicha(ot).map((t) => <th key={t.talla} className="num">{t.talla}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th>Proporción</th>
+                    {tallasDeFicha(ot).map((t) => <td key={t.talla} className="num">{t.proporcion || '—'}</td>)}
+                  </tr>
+                  <tr>
+                    <th>Real</th>
+                    {tallasDeFicha(ot).map((t) => (
+                      <td key={t.talla}>
+                        <input className="celda-num" maxLength={20} inputMode="decimal" value={d.tallasReal?.[t.talla] ?? ''}
+                          aria-label={`Real de la talla ${t.talla}`}
+                          onChange={(e) => cambiar('tallasReal', { ...d.tallasReal, [t.talla]: e.target.value })} />
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
 
       {/* 3. Trazos */}
@@ -923,8 +973,8 @@ export default function OrdenCorteForm({
         <p className="nota" style={{ marginTop: 0 }}>
           Una fila por cada tela: primero escoge la <strong>tela</strong> (solo salen las telas de la orden); luego en <strong>Rollos</strong> agrega uno
           por uno sus rollos (escribe o escanea el QR, ej. R-00012) y sus metros <strong>se van sumando</strong> solos en Metros; después
-          llena el resto (color, capas de cada trazo y retazo). Abajo anotas <strong>cuánto se usó de cada rollo</strong>.
-          <strong> Metros extendidos</strong> = capas × largo del trazo. <strong>Sobrante/faltante</strong> = extendidos + retazo − metros
+          llena el resto (color, capas de cada trazo, retazo y, si hubo, sesgos). Abajo anotas <strong>cuánto se usó de cada rollo</strong>.
+          <strong> Metros extendidos</strong> = capas × largo del trazo. <strong>Sobrante/faltante</strong> = extendidos + retazo + sesgos − metros
           (negativo: sobró tela; positivo: faltó).
         </p>
         <div className="tabla-hoja">
@@ -942,6 +992,7 @@ export default function OrdenCorteForm({
                   </th>
                 ))}
                 <th className="num">Retazo</th>
+                <th className="num">Sesgos<div className="nota">opcional</div></th>
                 <th className="num">Total mts extendidos</th>
                 <th className="num">Sobrantes / faltantes</th>
                 <th></th>
@@ -1070,6 +1121,10 @@ export default function OrdenCorteForm({
                       <input className="celda-num" type="number" min="0" step="0.01" inputMode="decimal" value={t.retazo}
                         aria-label={`Retazo de la tela ${i + 1}`} onChange={(e) => cambiarFila('tendidos', i, { retazo: e.target.value })} />
                     </td>
+                    <td>
+                      <input className="celda-num" type="number" min="0" step="0.01" inputMode="decimal" value={t.sesgo ?? ''}
+                        aria-label={`Sesgos de la tela ${i + 1} (opcional)`} onChange={(e) => cambiarFila('tendidos', i, { sesgo: e.target.value })} />
+                    </td>
                     <td className="num"><strong>{formatoNumero(metrosExtendidos(t.capas, d.trazos))}</strong></td>
                     <td className={`num ${dif > 0 ? 'texto-error' : ''}`}>
                       {dif === null ? '—' : <strong>{formatoNumero(dif)}</strong>}
@@ -1094,6 +1149,7 @@ export default function OrdenCorteForm({
                   <th className="num">{formatoNumero(resumen.metros)}</th>
                   <th colSpan={columnas}></th>
                   <th className="num">{formatoNumero(resumen.retazo)}</th>
+                  <th className="num">{resumen.sesgo ? formatoNumero(resumen.sesgo) : ''}</th>
                   <th className="num">{formatoNumero(resumen.extendidos)}</th>
                   <th className={`num ${resumen.diferencia > 0 ? 'texto-error' : ''}`}>
                     {formatoNumero(resumen.diferencia)}

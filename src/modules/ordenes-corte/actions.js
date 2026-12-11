@@ -10,6 +10,7 @@ import {
   crearOrdenCorte,
   actualizarOrdenCorte,
   eliminarOrdenCorte,
+  obtenerOrdenCorte,
   iniciarTemporizador,
   pararTemporizador,
   reiniciarTemporizador,
@@ -32,7 +33,7 @@ function leer(formData) {
     (c) => lleno(c.color) || lleno(c.observacion) || TALLAS_CORTE.some((t) => lleno(c.tallas?.[t])),
   );
   datos.tendidos = (datos.tendidos ?? []).filter(
-    (t) => (t.rollos ?? []).length > 0 || lleno(t.tela) || lleno(t.color) || lleno(t.metros) || (t.capas ?? []).some(lleno) || lleno(t.retazo),
+    (t) => (t.rollos ?? []).length > 0 || lleno(t.tela) || lleno(t.color) || lleno(t.metros) || (t.capas ?? []).some(lleno) || lleno(t.retazo) || lleno(t.sesgo),
   );
   return datos;
 }
@@ -64,6 +65,7 @@ async function guardar(id, formData) {
   if (ordenTrabajoId) {
     revalidatePath('/corte/trabajo');
     revalidatePath(`/corte/trabajo/${ordenTrabajoId}`);
+    revalidatePath(`/corte/trabajo/${ordenTrabajoId}/ficha`);
   }
   return { ok: true, id: respuesta.id, ordenTrabajoId };
 }
@@ -79,15 +81,18 @@ export async function actualizarOrdenCorteAction(id, formData) {
 export async function eliminarOrdenCorteAction(formData) {
   await requerirRol(...ROLES);
   const id = Number(formData.get('id'));
+  let destino = '/corte/trabajo';
   if (Number.isInteger(id) && id > 0) {
+    // Después de eliminarla se vuelve a su orden de trabajo (para llenarla de nuevo).
+    const ordenTrabajoId = (await obtenerOrdenCorte(id))?.ordenTrabajo?.id;
     // Los rollos de la orden vuelven a bodega como estaban; si alguno ya se usó en otra orden, no se borra.
     const r = await eliminarOrdenCorte(id);
     if (!r.ok) redirect(`/corte/ordenes/${id}?aviso=no-eliminar`);
-    revalidatePath('/corte/ordenes');
     revalidatePath('/telas');
     revalidatePath('/corte/trabajo', 'layout');
+    if (ordenTrabajoId) destino = `/corte/trabajo/${ordenTrabajoId}`;
   }
-  redirect('/corte/ordenes');
+  redirect(destino);
 }
 
 /** Temporizador del corte desde la vista de la orden: 'iniciar', 'parar' o 'reiniciar'. */

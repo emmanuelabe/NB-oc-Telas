@@ -181,15 +181,13 @@ const ICONOS = {
   '/devoluciones': 'devolver',
   '/proveedores': 'tienda',
   '/telas': 'rollo',
+  '/telas/escanear': 'lupa',
   '/inventario': 'estante',
   '/usuarios': 'personas',
   '/reportes/llegadas': 'reporte',
   '/corte/trabajo': 'tablero',
   '/corte/trabajo/nueva': 'mas',
   '/corte/fichas': 'lupa',
-  '/corte/ordenes': 'tijeras',
-  '/corte/ordenes#buscar': 'lupa',
-  '/corte/ordenes/nueva': 'mas',
   '/corte/cortadores': 'persona',
 };
 

@@ -24,6 +24,17 @@ export async function registrarEscaneoAction(codigo) {
   }
 }
 
+/** Escáner del administrador de corte: solo muestra la información del QR (no registra rollos). */
+export async function consultarEscaneoAction(codigo) {
+  const sesion = await requerirRol('CORTE', 'ADMIN');
+  try {
+    return { ...(await registrarEscaneo(sesion.id, codigo, { soloConsulta: true })), recientes: [] };
+  } catch (error) {
+    console.error('Error al consultar el escaneo:', error);
+    return { ok: false, error: 'No se pudo leer el código. Intenta de nuevo.' };
+  }
+}
+
 /** Quita un escaneo hecho por error. */
 export async function quitarEscaneoAction(escaneoId) {
   await requerirRol('ADMIN', 'USUARIO', 'VERIFICADOR');

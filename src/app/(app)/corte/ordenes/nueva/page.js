@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { requerirRol } from '@/lib/auth';
 import { fechaHoy } from '@/lib/formato';
 import { personasDe, SUBPROCESOS, resumenTiempos } from '@/lib/trabajo';
@@ -7,7 +8,7 @@ import { ordenParaCierre } from '@/modules/ordenes-trabajo/service';
 import { crearOrdenCorteAction } from '@/modules/ordenes-corte/actions';
 import OrdenCorteForm from '../OrdenCorteForm';
 
-export const metadata = { title: 'Nueva orden de corte · Nauty Blue' };
+export const metadata = { title: 'Hoja de corte · Nauty Blue' };
 
 // "Jacquard rosado" y "JACQUARD" se comparan sin tildes ni mayúsculas.
 const normal = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase();
@@ -30,6 +31,8 @@ export default async function NuevaOrdenCortePage({ searchParams }) {
   await requerirRol('ADMIN', 'CORTE');
   const otId = Number((await searchParams)?.ot);
   const conOt = Number.isInteger(otId) && otId > 0;
+  // La hoja de corte solo se llena desde una orden de trabajo (al final de Tiqueteo).
+  if (!conOt) redirect('/corte/trabajo');
   const [opciones, cierre] = await Promise.all([
     // En la hoja de una orden de trabajo, sus rollos de Extendido no salen como "en corte en otra orden".
     opcionesOrdenCorte({ ordenTrabajoId: conOt ? otId : null }),
@@ -56,6 +59,8 @@ export default async function NuevaOrdenCortePage({ searchParams }) {
         referencia: ot.referencia,
         telas: telasDelCatalogo(ot.telas, opciones.telas),
         descripcion: ot.descripcion,
+        // Tallas de la ficha técnica: el encargado escribe su fila REAL en la hoja.
+        tallas: ot.tallas,
         colores: [...new Set(ot.telas.map((t) => String(t.color ?? '').trim()).filter(Boolean))],
         // Rollos escaneados en Extendido: llegan solos al tendido de la hoja.
         rollosExtendido: ot.rollos.filter((x) => !x.enHoja).map((x) => ({ tipo: x.rollo.tipo, id: x.rollo.id })),
@@ -68,15 +73,15 @@ export default async function NuevaOrdenCortePage({ searchParams }) {
   return (
     <>
       <div className="encabezado">
-        <h1>{ot ? `Hoja de corte · OP ${ot.op}` : 'Nueva orden de corte'}</h1>
-        <Link href={ot ? `/corte/trabajo/${ot.id}` : '/corte/ordenes'}>← Volver</Link>
+        <h1>Hoja de corte · OP {ot.op}</h1>
+        <Link href={`/corte/trabajo/${ot.id}`}>← Volver</Link>
       </div>
       <OrdenCorteForm
         hoy={fechaHoy()}
         opciones={opciones}
         guardar={crearOrdenCorteAction}
         ordenTrabajo={ordenTrabajo}
-        textoBoton={ot ? 'Guardar hoja de corte' : undefined}
+        textoBoton="Guardar hoja de corte"
       />
     </>
   );

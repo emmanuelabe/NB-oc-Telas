@@ -51,13 +51,15 @@ export default async function OrdenCortePage({ params, searchParams }) {
   const resumen = resumenTendido(o.tendidos, o.trazos);
   // Columnas de trazos que se usan.
   const trazos = trazosUsados(o);
+  // Los sesgos son opcionales: su columna sale solo si se anotaron.
+  const conSesgo = o.tendidos.some((t) => Number(t.sesgo) > 0);
 
   return (
     <>
       <div className="encabezado no-imprimir">
         <h1>Orden de corte · {o.codigo}</h1>
         <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <Link href="/corte/ordenes">← Volver</Link>
+          <Link href={o.ordenTrabajo ? `/corte/trabajo/${o.ordenTrabajo.id}` : '/corte/fichas'}>← Volver</Link>
           <Link href={`/corte/ordenes/${o.id}/editar`} className="boton">Editar</Link>
           <BotonesHoja id={o.id} eliminar={eliminarOrdenCorteAction} />
         </div>
@@ -258,6 +260,7 @@ export default async function OrdenCortePage({ params, searchParams }) {
                 <th className="num">Metros</th>
                 {trazos.map((_, k) => <th key={k} className="num">Capas T{k + 1}</th>)}
                 <th className="num">Retazo</th>
+                {conSesgo && <th className="num">Sesgos</th>}
                 <th className="num">Total mts extendidos</th>
                 <th className="num">Sobrantes / faltantes</th>
               </tr>
@@ -291,6 +294,7 @@ export default async function OrdenCortePage({ params, searchParams }) {
                     <td className="num">{n(t.metros)}</td>
                     {trazos.map((_, k) => <td key={k} className="num">{n(t.capas[k])}</td>)}
                     <td className="num">{n(t.retazo)}</td>
+                    {conSesgo && <td className="num">{n(t.sesgo)}</td>}
                     <td className="num"><strong>{formatoNumero(metrosExtendidos(t.capas, o.trazos))}</strong></td>
                     <td className={`num ${dif > 0 ? 'texto-error' : ''}`}>
                       <strong>{n(dif)}</strong>
@@ -307,6 +311,7 @@ export default async function OrdenCortePage({ params, searchParams }) {
                   <th className="num">{formatoNumero(resumen.metros)}</th>
                   <th colSpan={trazos.length}></th>
                   <th className="num">{formatoNumero(resumen.retazo)}</th>
+                  {conSesgo && <th className="num">{formatoNumero(resumen.sesgo)}</th>}
                   <th className="num">{formatoNumero(resumen.extendidos)}</th>
                   <th className={`num ${resumen.diferencia > 0 ? 'texto-error' : ''}`}>
                     {formatoNumero(resumen.diferencia)}

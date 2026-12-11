@@ -21,9 +21,13 @@ const rollosTxt = (n) => `${n} rollo${n === 1 ? '' : 's'}`;
  * Una tela es referencia + color (ej. JACQUARD · Azul).
  */
 export default async function TelasPage({ searchParams }) {
-  const sesion = await requerirRol('ADMIN', 'USUARIO', 'VERIFICADOR');
+  const sesion = await requerirRol('ADMIN', 'USUARIO', 'VERIFICADOR', 'CORTE');
   const esAdmin = sesion.rol === 'ADMIN';
-  const puedeEditar = sesion.rol !== 'VERIFICADOR';
+  // El administrador de corte solo consulta: no crea telas ni imprime QR (eso es de Compras y Recepción).
+  const soloConsulta = sesion.rol === 'CORTE';
+  const puedeEditar = sesion.rol !== 'VERIFICADOR' && !soloConsulta;
+  // Quien entra a Corte puede abrir la ficha técnica de la OP en que se usó cada rollo.
+  const veCorte = sesion.rol === 'ADMIN' || soloConsulta;
   const sp = await searchParams;
 
   const [categorias, provPorTela] = await Promise.all([listarCategoriasTelas(), proveedoresPorTela()]);
@@ -125,7 +129,7 @@ export default async function TelasPage({ searchParams }) {
                             </td>
                             <td data-label="Referencia">{c.referencia}</td>
                             <td className="celda-accion">
-                              {!puedeEditar && (
+                              {!puedeEditar && !soloConsulta && (
                                 <div className="acciones-tela" style={{ marginTop: 0 }}>
                                   <Link href={`/telas/${c.id}/sin-oc`} className="boton secundario pequeno">🏷 Imprimir QR sin OC</Link>
                                 </div>
@@ -167,7 +171,7 @@ export default async function TelasPage({ searchParams }) {
                     Rollos{colorElegido ? ` · ${colorElegido.etiqueta}` : ''} ({enBodega.length} en bodega
                     {rollos.length > enBodega.length ? ` de ${rollos.length}` : ''})
                   </h2>
-                  {rollos.some((r) => r.estado !== 'agotado') && (
+                  {!soloConsulta && rollos.some((r) => r.estado !== 'agotado') && (
                     <Link href={`/telas/qr-rollos?telas=${idsFiltro.join(',')}`} className="boton secundario pequeno">
                       🏷 Imprimir QR de estos rollos
                     </Link>
@@ -215,6 +219,17 @@ export default async function TelasPage({ searchParams }) {
                               <span className={`etiqueta ${{ bodega: 'RECIBIDA', corte: 'PENDIENTE', agotado: 'ANULADA' }[r.estado]}`}>
                                 {{ bodega: 'En bodega', corte: 'En corte', agotado: 'Agotado' }[r.estado]}
                               </span>
+                              {r.ops.length > 0 && (
+                                <span className="nota" style={{ display: 'block' }}>
+                                  {r.estado === 'corte' ? 'En la OP ' : 'Se usó en OP '}
+                                  {r.ops.map((op, i) => (
+                                    <span key={op}>
+                                      {i > 0 && ', '}
+                                      {veCorte ? <Link href={`/corte/fichas?q=${encodeURIComponent(op)}`}>{op}</Link> : op}
+                                    </span>
+                                  ))}
+                                </span>
+                              )}
                             </td>
                             <td data-label="Pedido donde llegó">
                               {r.sinOc ? (

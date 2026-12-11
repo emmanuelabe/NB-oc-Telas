@@ -153,6 +153,7 @@ async function infoRollo(rolloId) {
         },
       },
       registro: { select: { escaneadoEn: true, usuario: { select: { nombre: true } } } },
+      salidas: { orderBy: { id: 'desc' }, select: SELECT_SALIDA_CON_OP },
     },
   });
   if (!rollo) return null;
@@ -169,6 +170,8 @@ async function infoRollo(rolloId) {
       devuelto: rollo.devuelto,
       registradoEn: rollo.registro?.escaneadoEn.toISOString() ?? null,
       registradoPor: rollo.registro?.usuario.nombre ?? null,
+      ...estadoEnBodega(rollo),
+      ops: opsDe(rollo),
     },
   };
 }
@@ -185,6 +188,7 @@ async function infoSinOc(rolloSinOcId) {
       solicitadoPor: { select: { nombre: true } },
       tela: { select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true } },
       registro: { select: { escaneadoEn: true, usuario: { select: { nombre: true } } } },
+      salidas: { orderBy: { id: 'desc' }, select: SELECT_SALIDA_CON_OP },
     },
   });
   if (!r) return null;
@@ -210,6 +214,8 @@ async function infoSinOc(rolloSinOcId) {
       metraje: r.metraje === null ? null : Number(r.metraje),
       registradoEn: r.registro?.escaneadoEn.toISOString() ?? null,
       registradoPor: r.registro?.usuario.nombre ?? null,
+      ...estadoEnBodega(r),
+      ops: opsDe(r),
     },
   };
 }
@@ -221,7 +227,7 @@ async function infoSinOc(rolloSinOcId) {
  *  registrado = false -> el rollo ya estaba registrado (no se guardó nada)
  *  registrado = null  -> QR de consulta (no se guarda nada)
  */
-export async function registrarEscaneo(usuarioId, codigo) {
+export async function registrarEscaneo(usuarioId, codigo, { soloConsulta = false } = {}) {
   const texto = String(codigo ?? '').trim().slice(0, 300);
   const leido = leerCodigoQr(texto);
   if (!leido) return { ok: false, error: 'No se leyó ningún código' };
@@ -232,6 +238,7 @@ export async function registrarEscaneo(usuarioId, codigo) {
     if (!info) return { ok: false, error: `El código "${texto}" no corresponde a ningún rollo` };
     if (info.rollo.devuelto) return { ok: false, error: `El rollo ${info.rollo.codigo} se devolvió al proveedor: no entra al inventario` };
     if (info.rollo.registradoEn) return { ok: true, registrado: false, info };
+    if (soloConsulta) return { ok: true, registrado: null, info };
     try {
       await prisma.escaneoRollo.create({
         data: {
@@ -255,6 +262,7 @@ export async function registrarEscaneo(usuarioId, codigo) {
     const info = await infoSinOc(leido.rolloSinOcId);
     if (!info) return { ok: false, error: `El código "${texto}" no corresponde a ningún rollo` };
     if (info.rollo.registradoEn) return { ok: true, registrado: false, info };
+    if (soloConsulta) return { ok: true, registrado: null, info };
     try {
       await prisma.escaneoRollo.create({
         data: { telaId: info.telaId, rolloSinOcId: info.rollo.id, usuarioId, codigo: texto },
@@ -320,14 +328,15 @@ export async function rollosRegistrados(telaIds, limite = 300) {
           numero: true,
           metraje: true,
           detalle: { select: { _count: { select: { rollos: true } } } },
-          salidas: { orderBy: { id: 'desc' }, take: 1, select: SELECT_ULTIMA_SALIDA },
+          salidas: { orderBy: { id: 'desc' }, select: SELECT_SALIDA_CON_OP },
         },
       },
-      rolloSinOc: { select: { id: true, metraje: true, salidas: { orderBy: { id: 'desc' }, take: 1, select: SELECT_ULTIMA_SALIDA } } },
+      rolloSinOc: { select: { id: true, metraje: true, salidas: { orderBy: { id: 'desc' }, select: SELECT_SALIDA_CON_OP } } },
     },
   });
   return registros.map((e) => ({
     ...estadoEnBodega(e.rollo ?? e.rolloSinOc),
+    ops: opsDe(e.rollo ?? e.rolloSinOc),
     id: e.id,
     codigo: e.rollo ? idRollo(e.rollo.id) : idRolloSinOc(e.rolloSinOc.id),
     rolloId: e.rollo?.id ?? null, // para su QR (NB-ROLLO:<id>)
@@ -347,6 +356,14 @@ export async function rollosRegistrados(telaIds, limite = 300) {
 
 // Última salida a corte de un rollo (salidas_rollo): de ahí salen su saldo y si está en bodega.
 const SELECT_ULTIMA_SALIDA = { cerradoEn: true, metrosAntes: true, metrosQuedan: true };
+// Salidas con la OP de su hoja de corte (o de la orden de trabajo en cuyo Extendido se escaneó).
+const SELECT_SALIDA_CON_OP = { ...SELECT_ULTIMA_SALIDA, ordenCorte: { select: { op: true } }, ordenTrabajo: { select: { op: true } } };
+
+/** OP en que se usó el rollo (de la primera a la última, sin repetir). salidas: la más reciente primero. */
+function opsDe(r) {
+  const ops = (r.salidas ?? []).map((s) => s.ordenCorte?.op ?? s.ordenTrabajo?.op).filter(Boolean).reverse();
+  return [...new Set(ops)];
+}
 
 /** Estado del rollo en bodega: "bodega", "corte" (salió y falta cerrarlo) o "agotado", con su saldo en metros. */
 function estadoEnBodega(r) {

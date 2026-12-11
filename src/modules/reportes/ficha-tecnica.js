@@ -50,7 +50,7 @@ const COLUMNAS_TELA = [
   { titulo: 'Promedio real', valor: (t) => t.promedioReal, num: true },
   { titulo: 'Capas', valor: (t) => numeroFicha(t.capas), num: true },
   { titulo: 'Mts extendidos', valor: (t) => numeroFicha(t.extendidos), num: true },
-  { titulo: 'Sesgos', valor: (t) => t.sesgos, num: true },
+  { titulo: 'Sesgos', valor: (t) => numeroFicha(t.sesgos), num: true },
   { titulo: 'Retazos', valor: (t) => numeroFicha(t.retazos), num: true },
   { titulo: 'Faltante', valor: (t) => textoFaltante(t.faltante), num: true },
 ];

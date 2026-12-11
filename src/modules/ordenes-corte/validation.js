@@ -56,6 +56,8 @@ const tendidoSchema = z.object({
   ),
   capas: z.array(enteroOpc('Capas no válidas')).max(MAX_TRAZOS, `Máximo ${MAX_TRAZOS} trazos`),
   retazo: numOpc('Retazo no válido'),
+  // Sesgos (opcional): metros de tela que se usaron en sesgos.
+  sesgo: numOpc('Sesgos no válidos'),
 });
 
 export const ordenCorteSchema = z
@@ -96,6 +98,14 @@ export const ordenCorteSchema = z
     autorizadoPor: textoOpc(120, 'El nombre es muy largo'),
     // Hoja de cierre de una orden de trabajo: su tiempo y su personal salen de los subprocesos.
     ordenTrabajoId: z.preprocess((v) => (vacioANull(v) === null ? null : Number(v)), z.number().int().positive('Orden de trabajo no válida').nullable()).default(null),
+    // Fila REAL de las tallas de la ficha técnica (la escribe el encargado de cortes): { S: '3', M: '4', … }.
+    tallasReal: z
+      .preprocess(
+        (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}),
+        z.record(z.string().max(20), z.preprocess((x) => String(x ?? '').trim(), z.string().max(20, 'La fila REAL de una talla es muy larga'))),
+      )
+      .refine((r) => Object.keys(r).length <= 20, 'Demasiadas tallas en la fila REAL')
+      .default({}),
     // Cortadores de la orden (pueden ser varios).
     cortadorIds: z.preprocess(
       (v) => [...new Set((Array.isArray(v) ? v : []).map(Number))],

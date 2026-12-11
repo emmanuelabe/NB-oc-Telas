@@ -57,6 +57,8 @@ function partesOrden(o, salidas, tiempos = null) {
   const totales = totalesPorTalla(o.colores);
   const resumen = resumenTendido(o.tendidos, o.trazos);
   const trazos = trazosUsados(o);
+  // Los sesgos son opcionales: su columna sale solo si se anotaron.
+  const conSesgo = o.tendidos.some((t) => Number(t.sesgo) > 0);
   const diferencia = (d) => lineas(formatoNumero(d), textoDiferencia(d, formatoNumero));
 
   const info = {
@@ -151,6 +153,7 @@ function partesOrden(o, salidas, tiempos = null) {
         valor: (f) => n(f.capas[k]),
       })),
       { clave: 'retazo', titulo: 'Retazo', ancho: 6.5, formato: NUMERO, valor: (f) => n(f.retazo) },
+      ...(conSesgo ? [{ clave: 'sesgo', titulo: 'Sesgos', ancho: 6.5, formato: NUMERO, valor: (f) => n(f.sesgo) }] : []),
       { clave: 'extendidos', titulo: 'Total mts extendidos', ancho: 10, formato: METROS, valor: (f) => metrosExtendidos(f.capas, o.trazos) },
       {
         clave: 'diferencia',
@@ -163,7 +166,7 @@ function partesOrden(o, salidas, tiempos = null) {
     ],
     filas: o.tendidos,
     totales: o.tendidos.length
-      ? { metros: resumen.metros, retazo: resumen.retazo, extendidos: resumen.extendidos, diferencia: diferencia(resumen.diferencia) }
+      ? { metros: resumen.metros, retazo: resumen.retazo, ...(conSesgo ? { sesgo: resumen.sesgo } : {}), extendidos: resumen.extendidos, diferencia: diferencia(resumen.diferencia) }
       : null,
     vacio: 'Aún no se ha registrado el tendido.',
   };

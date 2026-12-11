@@ -6,7 +6,6 @@ import AvisoClaveCambiada from '@/components/AvisoClaveCambiada';
 import VisorFotos from '@/components/VisorFotos';
 import { ROLES } from '@/lib/formato';
 import { clasesFuentes } from '@/lib/fuentes';
-import { contarPorCerrar } from '@/modules/salidas-rollo/service';
 import { contarPendientesTrabajo, contadoresActivos } from '@/modules/ordenes-trabajo/service';
 import { textoSalida } from '@/lib/jornada';
 import AvisoContadores from '@/components/AvisoContadores';
@@ -60,19 +59,20 @@ export default async function AppLayout({ children }) {
   let contadores = [];
   if (grupos.length) secciones.push({ clave: 'entrada', titulo: 'Entrada de telas', inicio: grupos[0].enlaces[0].href, grupos });
   if (rol === 'ADMIN' || rol === 'CORTE') {
-    // Rollos que están en corte y falta anotar cuánto se usó: se avisan en el menú, en Órdenes de corte.
-    // Órdenes de trabajo que Diseño montó y nadie ha iniciado: también se avisan.
+    // Órdenes de trabajo que Diseño montó y nadie ha iniciado: se avisan en el menú.
     // (Si la base aún no tiene las tablas de órdenes de trabajo, el aviso queda en 0 y el resto del menú sigue).
     // Contadores de la sala que están corriendo: se avisan arriba en todas las pantallas.
-    const [porCerrar, pendientesTrabajo, activos] = conMenu
-      ? await Promise.all([contarPorCerrar(), contarPendientesTrabajo().catch(() => 0), contadoresActivos().catch(() => [])])
-      : [0, 0, []];
+    // La hoja de corte ya no tiene menú propio: se llena desde cada orden de trabajo, al final de Tiqueteo.
+    const [pendientesTrabajo, activos] = conMenu
+      ? await Promise.all([contarPendientesTrabajo().catch(() => 0), contadoresActivos().catch(() => [])])
+      : [0, []];
     contadores = activos;
     secciones.push({
       clave: 'corte',
       titulo: 'Corte',
       inicio: '/corte/trabajo',
-      prefijos: ['/corte'],
+      // El administrador de corte solo tiene esta sección: el inventario de telas también es parte de ella.
+      prefijos: rol === 'CORTE' ? ['/corte', '/telas'] : ['/corte'],
       grupos: [
         {
           titulo: 'Sala de corte',
@@ -82,13 +82,10 @@ export default async function AppLayout({ children }) {
             { href: '/corte/fichas', texto: 'Buscar fichas técnicas' },
           ],
         },
-        {
-          titulo: 'Hojas de corte',
-          enlaces: [
-            { href: '/corte/ordenes', texto: 'Órdenes de corte', aviso: porCerrar },
-            { href: '/corte/ordenes/nueva', texto: 'Nueva orden de corte' },
-          ],
-        },
+        // Para consultar los rollos (sin cambiar nada); el administrador los ve en Entrada de telas.
+        ...(rol === 'CORTE'
+          ? [{ titulo: 'Inventario', enlaces: [{ href: '/telas', texto: 'Inventario de telas' }, { href: '/telas/escanear', texto: 'Escanear rollo' }] }]
+          : []),
         { titulo: 'Personal', enlaces: [{ href: '/corte/cortadores', texto: 'Cortadores' }] },
       ],
     });

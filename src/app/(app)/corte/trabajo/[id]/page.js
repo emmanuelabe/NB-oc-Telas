@@ -4,14 +4,17 @@ import { requerirRol } from '@/lib/auth';
 import { formatoFechaHora } from '@/lib/formato';
 import { formatoDuracion } from '@/lib/corte';
 import { textoSalida } from '@/lib/jornada';
-import { SUBPROCESOS, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, resumenTiempos, trazoTerminado, personasDe, estadoSubproceso } from '@/lib/trabajo';
-import { obtenerOrdenTrabajo, ocupacionPersonal } from '@/modules/ordenes-trabajo/service';
+import { SUBPROCESOS, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, resumenTiempos, trazoTerminado, personasDe, estadoSubproceso, sinPrecios } from '@/lib/trabajo';
+import { fichaParaImprimir } from '@/lib/ficha';
+import { obtenerOrdenTrabajo, ocupacionPersonal, tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
+import { obtenerOrdenCorte } from '@/modules/ordenes-corte/service';
 import { listarCortadores } from '@/modules/cortadores/service';
 import { iniciarOrdenTrabajoAction, anularOrdenTrabajoAction } from '@/modules/ordenes-trabajo/actions';
 import { ResumenVivo } from '../TiempoVivo';
 import Subproceso from './Subproceso';
 import RollosExtendido from './RollosExtendido';
 import { BotonFinalizar, BotonAnular } from './Cierre';
+import FichaImpresa from './ficha/FichaImpresa';
 
 export const metadata = { title: 'Orden de trabajo · Nauty Blue' };
 
@@ -19,36 +22,6 @@ const AVISOS = {
   'ya-iniciada': 'Esta orden ya la había iniciado alguien más.',
   'no-anular': 'Solo se puede anular una orden pendiente (que nadie haya iniciado).',
 };
-
-/** Una fila de datos de la ficha: solo si tiene algo. */
-const Dato = ({ titulo, valor, ancho }) =>
-  valor ? (
-    <div className={ancho ? 'ancho' : undefined}>
-      <span>{titulo}</span>
-      <strong style={{ whiteSpace: 'pre-line' }}>{valor}</strong>
-    </div>
-  ) : null;
-
-function TablaFicha({ titulo, columnas, filas }) {
-  if (!filas.length) return null;
-  return (
-    <>
-      <h3>{titulo}</h3>
-      <div className="tabla-hoja">
-        <table>
-          <thead>
-            <tr>{columnas.map(([, t]) => <th key={t}>{t}</th>)}</tr>
-          </thead>
-          <tbody>
-            {filas.map((f, i) => (
-              <tr key={i}>{columnas.map(([c]) => <td key={c}>{f[c] || '—'}</td>)}</tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
-}
 
 export default async function OrdenTrabajoPage({ params, searchParams }) {
   const sesion = await requerirRol('ADMIN', 'CORTE');
@@ -63,6 +36,9 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
   const r = resumenTiempos(o.subprocesos, ahora);
   const terminados = o.subprocesos.filter((s) => s.terminadoEn).length;
   const hoja = o.ordenCorte;
+  // La ficha técnica de abajo se llena sola con lo que Corte anotó en la hoja de corte.
+  const [hojaCompleta, tiempos] = await Promise.all([hoja ? obtenerOrdenCorte(hoja.id) : null, tiemposDeOrdenTrabajo(o.id)]);
+  const ficha = fichaParaImprimir(sesion.rol === 'ADMIN' ? o : sinPrecios(o), hojaCompleta, tiempos);
   // Rollos escaneados en Extendido que todavía no están en la hoja de corte (hay que pasarlos a la hoja).
   const sinHoja = o.rollos.filter((x) => !x.enHoja).length;
   const listoParaFinalizar = terminados === 4 && hoja && hoja.porAnotar === 0 && sinHoja === 0;
@@ -196,30 +172,13 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
 
       <details className="tarjeta ficha-tecnica" open={o.estado === 'PENDIENTE'}>
         <summary><h2>Ficha técnica</h2></summary>
-        <div className="encabezado-hoja">
-          <Dato titulo="OP (N° ficha)" valor={o.op} />
-          <Dato titulo="Referencia" valor={o.referencia} />
-          <Dato titulo="Fecha" valor={o.fecha} />
-          <Dato titulo="Molde" valor={o.molde} />
-          <Dato titulo="PLU" valor={o.plu} />
-          <Dato titulo="Descripción de diseño" valor={o.descripcion} ancho />
-          <Dato titulo="Instrucción de lavado" valor={o.lavado} ancho />
-          <Dato titulo="Hilos" valor={o.hilos} ancho />
-          <Dato titulo="Procesos" valor={o.procesos} ancho />
-          <Dato titulo="Marquilla" valor={o.marquilla} ancho />
-          <Dato titulo="Especificaciones" valor={o.especificaciones} ancho />
-        </div>
-        <TablaFicha
-          titulo="Telas"
-          filas={o.telas}
-          columnas={[['tela', 'Tela'], ['color', 'Color'], ['ancho', 'Ancho'], ['largoTrazo', 'Largo trazo'], ['promedioTeorico', 'Prom. teórico'], ['promedioReal', 'Prom. real']]}
-        />
-        <TablaFicha titulo="Tallas y proporción" filas={o.tallas} columnas={[['talla', 'Talla'], ['proporcion', 'Proporción'], ['unidades', 'Unidades']]} />
-        <TablaFicha
-          titulo="Insumos"
-          filas={o.insumos}
-          columnas={[['insumo', 'Insumo'], ['medida', 'Medida'], ['cantidad', 'Cant. por prenda'], ['porTalla', 'Por talla']]}
-        />
+        {!hojaCompleta && (
+          <p className="nota">
+            Las unidades cortadas, capas, metros extendidos, retazos, faltante y promedio real se llenan solos cuando Corte guarde la
+            hoja de corte.
+          </p>
+        )}
+        <FichaImpresa f={ficha} esAdmin={sesion.rol === 'ADMIN'} />
         <p className="nota">
           {o.origen === 'MANUAL' ? 'Ficha escrita a mano' : `Ficha leída del Excel ${o.archivo ?? ''}`}
           {o.creadoEn && ` · montada el ${formatoFechaHora(o.creadoEn)}`}

@@ -3,7 +3,8 @@
 // cada tela, y el promedio real por prenda). La usan la página para imprimir, el PDF y el Excel.
 import { TALLAS_CORTE, totalColor, totalesPorTalla, metrosExtendidos } from './corte';
 
-const TALLAS_FICHA = ['MINI', 'XXS', 'XS', 'S', 'M', 'L'];
+/** Tallas de la ficha cuando Diseño no escribió ninguna. */
+export const TALLAS_FICHA = ['MINI', 'XXS', 'XS', 'S', 'M', 'L'];
 const num = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -47,6 +48,8 @@ function filasTelas(orden, hoja) {
     const capas = lista.reduce((s, t) => s + (t.capas ?? []).reduce((a, c) => a + num(c), 0), 0);
     const extendidos = r2(lista.reduce((s, t) => s + metrosExtendidos(t.capas, trazos), 0));
     const retazos = r2(lista.reduce((s, t) => s + num(t.retazo), 0));
+    // Sesgos: opcionales en la hoja de corte.
+    const sesgos = r2(lista.reduce((s, t) => s + num(t.sesgo), 0));
     const metros = r2(lista.reduce((s, t) => s + num(t.metros), 0));
     // Prendas cortadas de esta tela (si la hoja dice de qué tela es cada color); si no, todas.
     const conTela = (hoja?.colores ?? []).some((c) => c.tela);
@@ -65,9 +68,9 @@ function filasTelas(orden, hoja) {
       promedioReal: hayTendido && unidades > 0 && extendidos > 0 ? decimal3.format(extendidos / unidades) : ficha?.promedioReal ?? '',
       capas: hayTendido ? capas : null,
       extendidos: hayTendido ? extendidos : null,
-      sesgos: '',
+      sesgos: hayTendido && sesgos > 0 ? sesgos : null,
       retazos: hayTendido ? retazos : null,
-      faltante: hayTendido && lista.some((t) => t.metros !== null && t.metros !== '') ? r2(extendidos + retazos - metros) : null,
+      faltante: hayTendido && lista.some((t) => t.metros !== null && t.metros !== '') ? r2(extendidos + retazos + sesgos - metros) : null,
       metros: hayTendido ? metros : null,
       precio: ficha?.precio ?? '',
       fechaEntrada: ficha?.fechaEntrada ?? '',

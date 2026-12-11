@@ -6,7 +6,7 @@
 //   y en ESPIGAS se anota qué lleva ese trazo (ej. las tallas).
 // - Tendido: por cada tela (rollo o lote) se anota los METROS que hay y cuántas CAPAS se tendieron en
 //   cada trazo. Metros extendidos = suma de (capas × largo del trazo).
-// - Sobrantes/faltantes = extendidos + retazo − metros de la tela.
+// - Sobrantes/faltantes = extendidos + retazo + sesgos − metros de la tela (los sesgos son opcionales).
 //   Negativo: sobró tela. Positivo: faltó tela.
 
 /** Tallas de la hoja, en el orden en que aparecen. */
@@ -41,16 +41,17 @@ export function metrosExtendidos(capas = [], trazos = []) {
 /** Sobrante (negativo) o faltante (positivo) de una tela. */
 export function sobranteFaltante(tendido, trazos = []) {
   if (tendido.metros === '' || tendido.metros === null || tendido.metros === undefined) return null;
-  return r2(metrosExtendidos(tendido.capas, trazos) + num(tendido.retazo) - num(tendido.metros));
+  return r2(metrosExtendidos(tendido.capas, trazos) + num(tendido.retazo) + num(tendido.sesgo) - num(tendido.metros));
 }
 
-/** Resumen de todo el tendido: metros de tela, extendidos, retazo y diferencia. */
+/** Resumen de todo el tendido: metros de tela, extendidos, retazo, sesgos y diferencia. */
 export function resumenTendido(tendidos = [], trazos = []) {
   const suma = (f) => r2(tendidos.reduce((s, t) => s + f(t), 0));
   const metros = suma((t) => num(t.metros));
   const extendidos = suma((t) => metrosExtendidos(t.capas, trazos));
   const retazo = suma((t) => num(t.retazo));
-  return { metros, extendidos, retazo, diferencia: r2(extendidos + retazo - metros) };
+  const sesgo = suma((t) => num(t.sesgo));
+  return { metros, extendidos, retazo, sesgo, diferencia: r2(extendidos + retazo + sesgo - metros) };
 }
 
 /**
@@ -64,7 +65,7 @@ export function acumulados(tendidos = [], trazos = []) {
   return tendidos.map((t) => {
     metros += num(t.metros);
     extendidos += metrosExtendidos(t.capas, trazos);
-    retazo += num(t.retazo);
+    retazo += num(t.retazo) + num(t.sesgo);
     return { metros: r2(metros), extendidos: r2(extendidos), diferencia: r2(extendidos + retazo - metros) };
   });
 }
