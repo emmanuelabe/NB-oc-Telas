@@ -56,6 +56,10 @@ model Usuario {
   ordenesCorte OrdenCorte[]
   salidasSacadas  SalidaRollo[] @relation("SalidaSacadaPor")
   salidasCerradas SalidaRollo[] @relation("SalidaCerradaPor")
+  ordenesTrabajoCreadas     OrdenTrabajo[]    @relation("OrdenTrabajoCreadaPor")
+  ordenesTrabajoIniciadas   OrdenTrabajo[]    @relation("OrdenTrabajoIniciadaPor")
+  ordenesTrabajoFinalizadas OrdenTrabajo[]    @relation("OrdenTrabajoFinalizadaPor")
+  correccionesTramo         CorreccionTramo[]
 
   @@map("usuarios")
 }
@@ -69,6 +73,7 @@ model Cortador {
   activo    Boolean  @default(true)
   creadoEn  DateTime @default(now()) @map("creado_en")
   ordenesCorte OrdenCorteCortador[]
+  tramos       TramoTrabajo[] // tiempo trabajado en los subprocesos de las órdenes de trabajo
 
   @@map("cortadores")
 }
@@ -100,6 +105,11 @@ model OrdenCorte {
   // Temporizador del corte: tiempo acumulado (segundos) y, si está corriendo, desde cuándo.
   tiempoSegundos  Int                 @default(0) @map("tiempo_segundos")
   cronometroDesde DateTime?           @map("cronometro_desde")
+
+  // Orden de trabajo (ficha técnica de Diseño) que se cerró con esta hoja de corte. Las hojas de
+  // antes de las órdenes de trabajo no tienen.
+  ordenTrabajoId  Int?                @unique @map("orden_trabajo_id")
+  ordenTrabajo    OrdenTrabajo?       @relation(fields: [ordenTrabajoId], references: [id])
 
   // La OP + la referencia identifican la orden de corte (ID único, ej. 11954-LICRA).
   @@unique([op, referencia])
@@ -177,6 +187,126 @@ model OrdenCorteTendidoRollo {
   @@index([recepcionRolloId])
   @@index([rolloSinOcId])
   @@map("ordenes_corte_tendido_rollos")
+}
+
+// ── Órdenes de trabajo de Corte ──────────────────────────────────────────────────────────────
+// La orden de trabajo es la ficha técnica que monta Diseño (OP + referencia de la prenda). Llega
+// pendiente; el encargado de cortes la inicia y pasa por 4 subprocesos (Trazo, Extendido, Corte y
+// Tiqueteo), cada uno con su tiempo y su personal; se finaliza al cerrar su hoja de corte.
+
+enum EstadoOrdenTrabajo {
+  PENDIENTE  // la montó Diseño y nadie la ha iniciado
+  EN_PROCESO // el encargado de cortes la inició
+  FINALIZADA // los 4 subprocesos terminaron y se cerró su hoja de corte
+  ANULADA
+}
+
+// Subprocesos en su orden: Trazo va primero; los otros tres se abren cuando Trazo termina.
+enum TipoSubproceso {
+  TRAZO
+  EXTENDIDO
+  CORTE
+  TIQUETEO
+}
+
+model OrdenTrabajo {
+  id                Int                @id @default(autoincrement())
+  op                String             @db.VarChar(40) // N° de la ficha técnica = orden de producción (ej. 11902)
+  referencia        String             @db.VarChar(60) // referencia de la prenda (ej. 40348)
+  fecha             DateTime?          @db.Date        // fecha de la ficha
+  molde             String?            @db.VarChar(60)
+  plu               String?            @db.VarChar(60)
+  descripcion       String?            @db.VarChar(1000) // descripción de diseño
+  lavado            String?            @db.VarChar(500)  // instrucción de lavado (composición)
+  hilos             String?            @db.VarChar(500)
+  procesos          String?            @db.VarChar(500)
+  marquilla         String?            @db.VarChar(300)
+  especificaciones  String?            // cómo se arma la prenda
+  // Tablas de la ficha (JSON):
+  // insumos:  [{ insumo, medida, cantidad, medidas: { MINI: '30 cm', XXS: '32 cm', … } }]
+  // tallas:   [{ talla, proporcion, unidades }]
+  // telas:    [{ tela, color, ancho, largoTrazo, promedioTeorico, promedioReal }]
+  // imagenes: [{ url, titulo }] (muestras de tela y dibujos de frente y espalda)
+  insumos           Json               @default("[]")
+  tallas            Json               @default("[]")
+  telas             Json               @default("[]")
+  imagenes          Json               @default("[]")
+  // De dónde salió: MANUAL (la escribió alguien en la página) o EXCEL (la leyó el importador).
+  origen            String             @default("MANUAL") @db.VarChar(20)
+  archivo           String?            @db.VarChar(400) // ruta del Excel en la carpeta compartida
+  archivoModificado DateTime?          @map("archivo_modificado")
+  estado            EstadoOrdenTrabajo @default(PENDIENTE)
+  iniciadaEn        DateTime?          @map("iniciada_en")
+  iniciadaPorId     Int?               @map("iniciada_por_id")
+  iniciadaPor       Usuario?           @relation("OrdenTrabajoIniciadaPor", fields: [iniciadaPorId], references: [id])
+  finalizadaEn      DateTime?          @map("finalizada_en")
+  finalizadaPorId   Int?               @map("finalizada_por_id")
+  finalizadaPor     Usuario?           @relation("OrdenTrabajoFinalizadaPor", fields: [finalizadaPorId], references: [id])
+  creadoPorId       Int?               @map("creado_por_id")
+  creadoPor         Usuario?           @relation("OrdenTrabajoCreadaPor", fields: [creadoPorId], references: [id])
+  creadoEn          DateTime           @default(now()) @map("creado_en")
+  actualizadoEn     DateTime           @updatedAt @map("actualizado_en")
+  subprocesos       SubprocesoOrden[]
+  ordenCorte        OrdenCorte?        // hoja de corte con que se cierra
+  salidasRollo      SalidaRollo[]      // rollos escaneados en Extendido (quedan en corte hasta anotar lo usado)
+
+  @@unique([op, referencia])
+  @@index([estado])
+  @@index([referencia])
+  @@map("ordenes_trabajo")
+}
+
+// Un subproceso de una orden de trabajo. Su tiempo sale de los tramos de las personas que lo hacen.
+model SubprocesoOrden {
+  id             Int            @id @default(autoincrement())
+  ordenTrabajoId Int            @map("orden_trabajo_id")
+  orden          OrdenTrabajo   @relation(fields: [ordenTrabajoId], references: [id], onDelete: Cascade)
+  tipo           TipoSubproceso
+  iniciadoEn     DateTime?      @map("iniciado_en")  // primera vez que se inició
+  terminadoEn    DateTime?      @map("terminado_en") // cuando se presionó Terminar
+  nota           String?        @db.VarChar(1000)
+  tramos         TramoTrabajo[]
+
+  @@unique([ordenTrabajoId, tipo])
+  @@map("subprocesos_orden")
+}
+
+// Tiempo trabajado por una persona en un subproceso: desde que empieza hasta que para. Una persona
+// tiene a lo sumo un tramo abierto (fin vacío): al empezar otra tarea, el anterior se cierra solo.
+model TramoTrabajo {
+  id           Int               @id @default(autoincrement())
+  subprocesoId Int               @map("subproceso_id")
+  subproceso   SubprocesoOrden   @relation(fields: [subprocesoId], references: [id], onDelete: Cascade)
+  cortadorId   Int               @map("cortador_id")
+  cortador     Cortador          @relation(fields: [cortadorId], references: [id])
+  inicio       DateTime
+  fin          DateTime?
+  // Por qué se cerró: PAUSA, TERMINADO, OTRA_TAREA (la persona empezó otra), JORNADA (se pausó sola
+  // a la hora de salida) o QUITADO (se sacó a la persona del subproceso).
+  cierre       String?           @db.VarChar(20)
+  correcciones CorreccionTramo[]
+
+  @@index([subprocesoId])
+  @@index([cortadorId, fin])
+  @@map("tramos_trabajo")
+}
+
+// Corrección de la hora de un tramo (solo el encargado de cortes o el administrador, con motivo).
+model CorreccionTramo {
+  id          Int          @id @default(autoincrement())
+  tramoId     Int          @map("tramo_id")
+  tramo       TramoTrabajo @relation(fields: [tramoId], references: [id], onDelete: Cascade)
+  inicioAntes DateTime     @map("inicio_antes")
+  finAntes    DateTime?    @map("fin_antes")
+  inicioNuevo DateTime     @map("inicio_nuevo")
+  finNuevo    DateTime?    @map("fin_nuevo")
+  motivo      String       @db.VarChar(300)
+  usuarioId   Int          @map("usuario_id")
+  usuario     Usuario      @relation(fields: [usuarioId], references: [id])
+  creadoEn    DateTime     @default(now()) @map("creado_en")
+
+  @@index([tramoId])
+  @@map("correcciones_tramo")
 }
 
 // Regla extra en la migración: debe tener teléfono o correo (al menos uno).
@@ -375,7 +505,8 @@ model SalidaRollo {
   id               Int             @id @default(autoincrement())
   recepcionRolloId Int?            @map("recepcion_rollo_id") // rollo de un pedido…
   rolloSinOcId     Int?            @map("rollo_sin_oc_id")    // …o rollo sin orden de compra (uno de los dos)
-  ordenCorteId     Int             @map("orden_corte_id")
+  ordenCorteId     Int?            @map("orden_corte_id")   // hoja de corte (vacío mientras el rollo solo se escaneó en Extendido)
+  ordenTrabajoId   Int?            @map("orden_trabajo_id") // orden de trabajo en cuyo Extendido se escaneó el rollo
   metrosAntes      Decimal?        @map("metros_antes") @db.Decimal(12, 2) // saldo al sacarlo (null si el rollo no tenía metros)
   sacadoPorId      Int             @map("sacado_por_id")
   sacadoEn         DateTime        @default(now()) @map("sacado_en")
@@ -386,13 +517,15 @@ model SalidaRollo {
   cerradoEn        DateTime?       @map("cerrado_en")
   recepcionRollo   RecepcionRollo? @relation(fields: [recepcionRolloId], references: [id], onDelete: Restrict)
   rolloSinOc       RolloSinOc?     @relation(fields: [rolloSinOcId], references: [id], onDelete: Restrict)
-  ordenCorte       OrdenCorte      @relation(fields: [ordenCorteId], references: [id])
+  ordenCorte       OrdenCorte?     @relation(fields: [ordenCorteId], references: [id], onDelete: Restrict)
+  ordenTrabajo     OrdenTrabajo?   @relation(fields: [ordenTrabajoId], references: [id], onDelete: Restrict)
   sacadoPor        Usuario         @relation("SalidaSacadaPor", fields: [sacadoPorId], references: [id])
   cerradoPor       Usuario?        @relation("SalidaCerradaPor", fields: [cerradoPorId], references: [id])
 
   @@index([recepcionRolloId])
   @@index([rolloSinOcId])
   @@index([ordenCorteId])
+  @@index([ordenTrabajoId])
   @@index([cerradoEn])
   @@map("salidas_rollo")
 }

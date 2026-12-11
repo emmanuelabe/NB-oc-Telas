@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma';
 import { aFechaDB, deFechaDB, idRollo, idRolloSinOc } from '@/lib/formato';
 import { totalesPorTalla, resumenTendido, codigoOrdenCorte } from '@/lib/corte';
 import { SALIDAS_PARA_SALDO, metrosParaOrden } from '@/modules/salidas-rollo/saldo';
-import { revisarSalidasOrden, guardarSalidasOrden, liberarSalidasOrden, ErrorSalidas } from '@/modules/salidas-rollo/service';
+import { revisarSalidasOrden, guardarSalidasOrden, liberarSalidasOrden, rollosSinHoja, ErrorSalidas } from '@/modules/salidas-rollo/service';
+import { datosParaHoja } from '@/modules/ordenes-trabajo/service';
 
 const numero = (v) => (v === null || v === undefined ? null : Number(v));
 
@@ -16,7 +17,9 @@ const SALIDAS_ROLLO = {
     id: true,
     metrosUsados: true,
     gastoTodo: true,
+    ordenTrabajoId: true,
     ordenCorte: { select: { op: true, referencia: true } },
+    ordenTrabajo: { select: { op: true } },
   },
 };
 
@@ -25,14 +28,17 @@ const SALIDAS_ROLLO = {
  * - enCorte: código de otra orden en la que está en corte sin anotar lo usado (no se puede usar aquí);
  * - uso: lo que se anotó en esta orden ({ abierto } si sigue en corte, o usados / gastoTodo / quedan);
  * - bloqueado: código de la orden en la que se usó después (lo de esta orden ya no se puede cambiar).
+ * Con `ordenTrabajoId` (hoja de una orden de trabajo), lo que salió en su Extendido cuenta como de esta orden.
  */
-function estadoEnOrden(salidas, ordenId) {
+function estadoEnOrden(salidas, ordenId, ordenTrabajoId = null) {
   const lista = salidas ?? [];
   const ultima = lista[lista.length - 1] ?? null;
-  const propia = ordenId ? lista.findLast((s) => s.ordenCorteId === ordenId) : null;
-  const codigo = (s) => codigoOrdenCorte(s.ordenCorte.op, s.ordenCorte.referencia);
+  const esPropia = (s) => Boolean((ordenId && s.ordenCorteId === ordenId) || (ordenTrabajoId && s.ordenTrabajoId === ordenTrabajoId));
+  const propia = lista.findLast(esPropia) ?? null;
+  const codigo = (s) =>
+    s.ordenCorte ? codigoOrdenCorte(s.ordenCorte.op, s.ordenCorte.referencia) : `OP ${s.ordenTrabajo?.op ?? '?'} (Extendido)`;
   return {
-    enCorte: ultima && !ultima.cerradoEn && ultima.ordenCorteId !== ordenId ? codigo(ultima) : null,
+    enCorte: ultima && !ultima.cerradoEn && !esPropia(ultima) ? codigo(ultima) : null,
     uso: propia
       ? {
           abierto: !propia.cerradoEn,
@@ -89,7 +95,7 @@ const SELECT_SIN_OC = {
  * metros: lo que cuenta en el tendido de la orden `ordenId` (si salió para ella, con lo que salió;
  * si no, lo que le queda). llegoCon: los metros con que llegó.
  */
-const rolloPedido = (r, ordenId = null) => ({
+const rolloPedido = (r, ordenId = null, ordenTrabajoId = null) => ({
   tipo: 'R',
   id: r.id,
   codigo: idRollo(r.id),
@@ -105,9 +111,9 @@ const rolloPedido = (r, ordenId = null) => ({
   llegada: r.detalle.recepcion ? deFechaDB(r.detalle.recepcion.fechaLlegada) : null,
   registradoEn: r.registro?.escaneadoEn?.toISOString() ?? null,
   usadoEn: r.tendidosCorte.map((t) => t.tendido.orden),
-  ...estadoEnOrden(r.salidas, ordenId),
+  ...estadoEnOrden(r.salidas, ordenId, ordenTrabajoId),
 });
-const rolloSinOc = (r, ordenId = null) => ({
+const rolloSinOc = (r, ordenId = null, ordenTrabajoId = null) => ({
   tipo: 'SOC',
   id: r.id,
   codigo: idRolloSinOc(r.id),
@@ -123,7 +129,7 @@ const rolloSinOc = (r, ordenId = null) => ({
   observacion: r.observacion ?? null,
   registradoEn: r.registro?.escaneadoEn?.toISOString() ?? null,
   usadoEn: r.tendidosCorte.map((t) => t.tendido.orden),
-  ...estadoEnOrden(r.salidas, ordenId),
+  ...estadoEnOrden(r.salidas, ordenId, ordenTrabajoId),
 });
 
 /** Convierte una orden de la base de datos al formato que usan las pantallas y los cálculos. */
@@ -152,7 +158,11 @@ function aPlano(o) {
       // Rollos del inventario de esta tela (sus metros se suman): los que tenía para esta orden.
       rollos: (t.rollos ?? [])
         .sort((a, b) => a.posicion - b.posicion)
-        .map((x) => (x.recepcionRollo ? rolloPedido(x.recepcionRollo, o.id) : rolloSinOc(x.rolloSinOc, o.id))),
+        .map((x) =>
+          x.recepcionRollo
+            ? rolloPedido(x.recepcionRollo, o.id, o.ordenTrabajoId)
+            : rolloSinOc(x.rolloSinOc, o.id, o.ordenTrabajoId),
+        ),
     }));
   return {
     id: o.id,
@@ -177,6 +187,8 @@ function aPlano(o) {
     codigo: codigoOrdenCorte(o.op, o.referencia),
     tiempoSegundos: o.tiempoSegundos ?? 0,
     cronometroDesde: o.cronometroDesde ? o.cronometroDesde.toISOString() : null,
+    // Orden de trabajo que esta hoja cierra (si es la hoja de cierre de una).
+    ordenTrabajo: o.ordenTrabajo ?? null,
     colores,
     trazos,
     tendidos,
@@ -191,6 +203,7 @@ const INCLUIR = {
   },
   cortadores: { include: { cortador: { select: { id: true, nombre: true, cargo: true } } } },
   creadoPor: { select: { nombre: true } },
+  ordenTrabajo: { select: { id: true, op: true, referencia: true, estado: true } },
 };
 
 /** Lista de órdenes de corte (más recientes primero), con sus totales. */
@@ -412,17 +425,62 @@ const rollosDe = (datos) => datos.tendidos.flatMap((t) => t.rollos);
 const OPCIONES_TX = { maxWait: 10_000, timeout: 60_000 };
 const erroresRollos = (lista) => Object.fromEntries(lista.map((m, k) => [`rollo${k}`, m]));
 
+/**
+ * Hoja de cierre de una orden de trabajo: la orden debe estar en proceso, con el Trazo terminado y
+ * sin hoja todavía. La OP es la de la orden de trabajo; el personal y el tiempo, los de sus subprocesos.
+ */
+async function datosDeOrdenTrabajo(ordenTrabajoId) {
+  const ot = await datosParaHoja(ordenTrabajoId);
+  if (!ot) return { error: 'La orden de trabajo no existe' };
+  if (ot.estado !== 'EN_PROCESO') return { error: 'La orden de trabajo no está en proceso' };
+  if (ot.hojaId) return { error: 'Esa orden de trabajo ya tiene su hoja de corte' };
+  if (!ot.trazoTerminado) return { error: 'Primero debe terminar el Trazo de la orden de trabajo' };
+  return { ot };
+}
+
 export async function crearOrdenCorte(usuarioId, datos) {
+  let ot = null;
+  if (datos.ordenTrabajoId) {
+    const r = await datosDeOrdenTrabajo(datos.ordenTrabajoId);
+    if (r.error) return { ok: false, errores: { ordenTrabajo: r.error } };
+    ot = r.ot;
+    datos = { ...datos, cortadorIds: ot.cortadorIds, tiempoSegundos: ot.tiempoSegundos, cronometroDesde: null };
+  }
   if (!(await referenciaValida(datos.referencia))) return { ok: false, errores: { referencia: 'Esa referencia no es una tela del catálogo' } };
   if (!(await cortadoresValidos(datos.cortadorIds))) return { ok: false, errores: { cortadorIds: 'Algún cortador no existe' } };
   const malos = await revisarRollos(datos.tendidos);
   if (malos.length) return { ok: false, errores: erroresRollos(malos) };
   const telasMal = await revisarTelas(datos);
   if (telasMal) return { ok: false, errores: telasMal };
-  // Los rollos salen de bodega con la orden: se revisan antes de tomar la OP.
+  // Los rollos salen de bodega con la orden: se revisan antes de tomar la OP. En la hoja de una orden
+  // de trabajo, los rollos escaneados en su Extendido ya salieron: quedan con la hoja (y si se quitaron
+  // del tendido, vuelven a bodega).
   const rollos = rollosDe(datos);
-  const usoMal = await revisarSalidasOrden({ rollos });
+  const previosOt = ot ? await rollosSinHoja(ot.id) : [];
+  const usoMal = await revisarSalidasOrden({ rollos, previos: previosOt, ordenTrabajoId: ot?.id ?? null });
   if (usoMal.length) return { ok: false, errores: erroresRollos(usoMal) };
+  // Hoja de una orden de trabajo: lleva la OP de la orden de trabajo.
+  if (ot) {
+    const repetido = await idRepetido(ot.op, datos.referencia);
+    if (repetido) return { ok: false, errores: repetido };
+    try {
+      const orden = await prisma.$transaction(async (tx) => {
+        const o = await tx.ordenCorte.create({
+          data: { ...encabezado(datos), op: ot.op, ordenTrabajoId: ot.id, creadoPorId: usuarioId, ...datosHijos(datos) },
+        });
+        await guardarSalidasOrden(tx, { ordenCorteId: o.id, usuarioId, rollos, previos: await rollosSinHoja(ot.id, tx), ordenTrabajoId: ot.id });
+        return o;
+      }, OPCIONES_TX);
+      return { ok: true, id: orden.id, op: ot.op, ordenTrabajoId: ot.id };
+    } catch (e) {
+      if (e instanceof ErrorSalidas) return { ok: false, errores: erroresRollos(e.errores) };
+      if (esIdRepetido(e)) {
+        const otra = await prisma.ordenCorte.findUnique({ where: { ordenTrabajoId: ot.id }, select: { id: true } });
+        return { ok: false, errores: otra ? { ordenTrabajo: 'Esa orden de trabajo ya tiene su hoja de corte' } : mensajeIdRepetido({ op: ot.op, referencia: datos.referencia }) };
+      }
+      throw e;
+    }
+  }
   // La OP la asigna el sistema: el siguiente número de la secuencia (11955, 11956…).
   // Si por alguna razón ese número ya estaba usado con esa referencia, se toma el siguiente.
   for (let intento = 0; intento < 5; intento++) {
@@ -449,6 +507,15 @@ export async function crearOrdenCorte(usuarioId, datos) {
  * lo que se usó de cada rollo (los rollos nuevos salen de bodega; los que se quitan vuelven).
  */
 export async function actualizarOrdenCorte(id, datos, usuarioId) {
+  // La hoja de una orden de trabajo sigue tomando el personal y el tiempo de sus subprocesos.
+  const unida = await prisma.ordenCorte.findUnique({ where: { id }, select: { ordenTrabajoId: true } });
+  if ((unida?.ordenTrabajoId ?? null) !== (datos.ordenTrabajoId ?? null)) {
+    return { ok: false, errores: { ordenTrabajo: 'La orden de trabajo de esta hoja no coincide. Recarga la página.' } };
+  }
+  if (unida?.ordenTrabajoId) {
+    const ot = await datosParaHoja(unida.ordenTrabajoId);
+    datos = { ...datos, cortadorIds: ot.cortadorIds, tiempoSegundos: ot.tiempoSegundos, cronometroDesde: null };
+  }
   if (!(await cortadoresValidos(datos.cortadorIds))) return { ok: false, errores: { cortadorIds: 'Algún cortador no existe' } };
   const malos = await revisarRollos(datos.tendidos, id);
   if (malos.length) return { ok: false, errores: erroresRollos(malos) };
@@ -470,11 +537,16 @@ export async function actualizarOrdenCorte(id, datos, usuarioId) {
   const repetido = await idRepetido(existe.op, datos.referencia, id);
   if (repetido) return { ok: false, errores: repetido };
   // Rollos que la orden ya tenía en el tendido (si se quitan, vuelven a bodega como estaban).
-  const previos = existe.tendidos.flatMap((t) =>
-    t.rollos.map((x) => (x.recepcionRolloId ? { tipo: 'R', id: x.recepcionRolloId } : { tipo: 'SOC', id: x.rolloSinOcId })),
-  );
+  // En la hoja de una orden de trabajo también cuentan los rollos escaneados en Extendido después de hacer la hoja.
+  const ordenTrabajoId = unida?.ordenTrabajoId ?? null;
+  const previos = [
+    ...existe.tendidos.flatMap((t) =>
+      t.rollos.map((x) => (x.recepcionRolloId ? { tipo: 'R', id: x.recepcionRolloId } : { tipo: 'SOC', id: x.rolloSinOcId })),
+    ),
+    ...(ordenTrabajoId ? await rollosSinHoja(ordenTrabajoId) : []),
+  ];
   const rollos = rollosDe(datos);
-  const usoMal = await revisarSalidasOrden({ ordenCorteId: id, rollos, previos });
+  const usoMal = await revisarSalidasOrden({ ordenCorteId: id, rollos, previos, ordenTrabajoId });
   if (usoMal.length) return { ok: false, errores: erroresRollos(usoMal) };
   try {
     await prisma.$transaction(async (tx) => {
@@ -483,7 +555,7 @@ export async function actualizarOrdenCorte(id, datos, usuarioId) {
       await tx.ordenCorteTrazo.deleteMany({ where: { ordenCorteId: id } });
       await tx.ordenCorteTendido.deleteMany({ where: { ordenCorteId: id } });
       await tx.ordenCorte.update({ where: { id }, data: { ...encabezado(datos), ...datosHijos(datos) } });
-      await guardarSalidasOrden(tx, { ordenCorteId: id, usuarioId, rollos, previos });
+      await guardarSalidasOrden(tx, { ordenCorteId: id, usuarioId, rollos, previos, ordenTrabajoId });
     }, OPCIONES_TX);
   } catch (e) {
     if (e instanceof ErrorSalidas) return { ok: false, errores: erroresRollos(e.errores) };
@@ -522,6 +594,9 @@ export async function reiniciarTemporizador(id) {
  * alguno se haya usado después en otra orden: entonces no se elimina. -> { ok, errores? }
  */
 export async function eliminarOrdenCorte(id) {
+  const o = await prisma.ordenCorte.findUnique({ where: { id }, select: { ordenTrabajo: { select: { estado: true } } } });
+  // La hoja de una orden de trabajo ya finalizada no se elimina (la orden quedaría sin cierre).
+  if (o?.ordenTrabajo?.estado === 'FINALIZADA') return { ok: false, errores: ['Es la hoja de cierre de una orden de trabajo finalizada'] };
   return prisma.$transaction(async (tx) => {
     const errores = await liberarSalidasOrden(tx, id);
     if (errores.length) return { ok: false, errores };
@@ -547,9 +622,11 @@ export async function opcionesBusquedaCorte() {
 
 /**
  * Opciones para el formulario: cortadores activos, telas del catálogo (para autocompletar) y los
- * rollos del inventario (de pedidos recibidos y sin OC) para el tendido por rollo.
+ * rollos del inventario (de pedidos recibidos y sin OC) para el tendido por rollo. Con
+ * `ordenTrabajoId` (hoja de una orden de trabajo), los rollos escaneados en su Extendido no salen
+ * como "en corte en otra orden".
  */
-export async function opcionesOrdenCorte() {
+export async function opcionesOrdenCorte({ ordenTrabajoId = null } = {}) {
   const [cortadores, telas, rollos, sinOc] = await Promise.all([
     prisma.cortador.findMany({ where: { activo: true }, orderBy: { nombre: 'asc' }, select: { id: true, nombre: true, cargo: true } }),
     prisma.tela.findMany({ where: { activa: true }, orderBy: [{ referencia: 'asc' }, { color: 'asc' }], select: { id: true, referencia: true, color: true } }),
@@ -577,7 +654,7 @@ export async function opcionesOrdenCorte() {
     colores: [...new Set(telas.map((t) => t.color).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
     // Todos, con los metros que le quedan a cada rollo. Los gastados (0 m) van para avisar al
     // escanearlos, pero no se ofrecen; los que están en corte en otra orden van marcados con enCorte.
-    rollos: [...rollos.map((r) => rolloPedido(r)), ...sinOc.map((r) => rolloSinOc(r))],
+    rollos: [...rollos.map((r) => rolloPedido(r, null, ordenTrabajoId)), ...sinOc.map((r) => rolloSinOc(r, null, ordenTrabajoId))],
   };
 }
 

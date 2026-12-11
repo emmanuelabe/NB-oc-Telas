@@ -5,6 +5,9 @@
 // - En la misma orden se anota cuánto se usó de cada rollo, o que se gastó todo. El sistema calcula lo
 //   que quedó: si sobró tela, el rollo vuelve a bodega con el mismo QR; si no, queda agotado.
 //   Mientras no se anote, el rollo queda "en corte" (alerta en Corte).
+// - En una orden de trabajo, el rollo se escanea en Extendido: sale de bodega para esa orden de trabajo
+//   (ordenTrabajoId) antes de que exista su hoja de corte. Al guardar la hoja queda también con ella
+//   (ordenCorteId) y ahí se anota cuánto se usó.
 // - Saldo de un rollo = metrosQuedan de su última salida cerrada, o su metraje si nunca ha salido.
 import { prisma } from '@/lib/prisma';
 import { idRollo, idRolloSinOc } from '@/lib/formato';
@@ -79,7 +82,17 @@ const dondeRollo = (tipo, id) => (tipo === 'R' ? { recepcionRolloId: id } : { ro
 const claveRollo = (tipo, id) => `${tipo}-${id}`;
 const claveSalida = (s) => (s.recepcionRolloId ? claveRollo('R', s.recepcionRolloId) : claveRollo('SOC', s.rolloSinOcId));
 const codigoRollo = (tipo, id) => (tipo === 'R' ? idRollo(id) : idRolloSinOc(id));
-const codigoOrden = (s) => codigoOrdenCorte(s.ordenCorte.op, s.ordenCorte.referencia);
+// "11954-LICRA" (hoja de corte) u "OP 11903 (Extendido)" (rollo escaneado en una orden de trabajo sin hoja).
+const codigoOrden = (s) =>
+  s.ordenCorte
+    ? codigoOrdenCorte(s.ordenCorte.op, s.ordenCorte.referencia)
+    : s.ordenTrabajo
+      ? `OP ${s.ordenTrabajo.op} (Extendido)`
+      : '—';
+const SELECT_ORDENES = { ordenCorte: { select: { op: true, referencia: true } }, ordenTrabajo: { select: { op: true, referencia: true } } };
+/** ¿La salida es de esta hoja de corte o de su orden de trabajo? */
+const esDe = (ordenCorteId, ordenTrabajoId) => (s) =>
+  Boolean((ordenCorteId && s.ordenCorteId === ordenCorteId) || (ordenTrabajoId && s.ordenTrabajoId === ordenTrabajoId));
 
 /** Error que deshace el guardado de una orden de corte cuando algún rollo no cuadra. */
 export class ErrorSalidas extends Error {
@@ -106,9 +119,12 @@ function mismoUso(s, uso) {
  * - rollo que ya estaba: se actualiza lo usado (si no se usó después en otra orden);
  * - rollo que se quitó del tendido: se borra su salida y vuelve a como estaba.
  * rollos: [{ tipo, id, usados, gastoTodo, quedan }]; previos: [{ tipo, id }] que la orden ya tenía.
+ * ordenTrabajoId: si la hoja es de una orden de trabajo, los rollos que salieron en su Extendido
+ * cuentan como de esta hoja.
  * -> { errores: [], pasos: [] }
  */
-async function planearSalidas(db, ordenCorteId, rollos, previos = []) {
+async function planearSalidas(db, ordenCorteId, rollos, previos = [], ordenTrabajoId = null) {
+  const propiaDe = esDe(ordenCorteId, ordenTrabajoId);
   const actuales = new Set(rollos.map((r) => claveRollo(r.tipo, r.id)));
   const quitados = previos.filter((r) => !actuales.has(claveRollo(r.tipo, r.id)));
   const todos = [...rollos, ...quitados];
@@ -127,12 +143,13 @@ async function planearSalidas(db, ordenCorteId, rollos, previos = []) {
         recepcionRolloId: true,
         rolloSinOcId: true,
         ordenCorteId: true,
+        ordenTrabajoId: true,
         metrosAntes: true,
         metrosUsados: true,
         metrosQuedan: true,
         gastoTodo: true,
         cerradoEn: true,
-        ordenCorte: { select: { op: true, referencia: true } },
+        ...SELECT_ORDENES,
       },
     }),
   ]);
@@ -155,13 +172,14 @@ async function planearSalidas(db, ordenCorteId, rollos, previos = []) {
     }
     const lista = salidasDe.get(claveRollo(r.tipo, r.id)) ?? [];
     const ultima = lista[lista.length - 1] ?? null;
-    const propia = ordenCorteId ? lista.findLast((s) => s.ordenCorteId === ordenCorteId) : null;
+    const propia = lista.findLast(propiaDe) ?? null;
 
     if (propia) {
-      // Ya salió para esta orden: solo cambia lo que se anotó que se usó.
+      // Ya salió para esta orden: solo cambia lo que se anotó que se usó. Si salió en Extendido y aún
+      // no tenía hoja, queda también con la hoja.
       const uso = calcularUso(num(propia.metrosAntes), r, `El rollo ${codigo}`);
       if (uso.error) errores.push(uso.error);
-      else if (mismoUso(propia, uso)) continue;
+      else if (mismoUso(propia, uso) && (!ordenCorteId || propia.ordenCorteId === ordenCorteId)) continue;
       else if (propia.id !== ultima.id) {
         errores.push(`El rollo ${codigo} ya se usó después en la orden ${codigoOrden(ultima)}: no se puede cambiar lo que se usó en esta.`);
       } else pasos.push({ accion: 'actualizar', salidaId: propia.id, uso });
@@ -197,7 +215,7 @@ async function planearSalidas(db, ordenCorteId, rollos, previos = []) {
   // Rollos que se quitaron del tendido: vuelven a como estaban antes de esta orden.
   for (const r of quitados) {
     const lista = salidasDe.get(claveRollo(r.tipo, r.id)) ?? [];
-    const propia = lista.findLast((s) => s.ordenCorteId === ordenCorteId);
+    const propia = lista.findLast(propiaDe);
     if (!propia) continue;
     const ultima = lista[lista.length - 1];
     if (propia.id !== ultima.id) {
@@ -219,8 +237,8 @@ const datosCierre = (uso, usuarioId, ahora) =>
  * Revisa, sin guardar nada, los rollos del tendido de una orden de corte (al crearla, ordenCorteId = null).
  * Devuelve los errores que impiden guardarla.
  */
-export async function revisarSalidasOrden({ ordenCorteId = null, rollos, previos = [] }) {
-  const { errores } = await planearSalidas(prisma, ordenCorteId, rollos, previos);
+export async function revisarSalidasOrden({ ordenCorteId = null, rollos, previos = [], ordenTrabajoId = null }) {
+  const { errores } = await planearSalidas(prisma, ordenCorteId, rollos, previos, ordenTrabajoId);
   return errores;
 }
 
@@ -229,13 +247,10 @@ export async function revisarSalidasOrden({ ordenCorteId = null, rollos, previos
  * Bloquea los rollos (para que dos personas no los usen a la vez), los revisa otra vez y aplica los
  * cambios. Si algo no cuadra lanza ErrorSalidas y no se guarda nada.
  */
-export async function guardarSalidasOrden(tx, { ordenCorteId, usuarioId, rollos, previos = [] }) {
+export async function guardarSalidasOrden(tx, { ordenCorteId, usuarioId, rollos, previos = [], ordenTrabajoId = null }) {
   const todos = [...rollos, ...previos];
-  const idsR = [...new Set(todos.filter((r) => r.tipo === 'R').map((r) => r.id))];
-  const idsSoc = [...new Set(todos.filter((r) => r.tipo === 'SOC').map((r) => r.id))];
-  if (idsR.length) await tx.$queryRaw`SELECT id FROM recepciones_rollos WHERE id = ANY(${idsR}) ORDER BY id FOR UPDATE`;
-  if (idsSoc.length) await tx.$queryRaw`SELECT id FROM rollos_sin_oc WHERE id = ANY(${idsSoc}) ORDER BY id FOR UPDATE`;
-  const { errores, pasos } = await planearSalidas(tx, ordenCorteId, rollos, previos);
+  await bloquearRollos(tx, todos);
+  const { errores, pasos } = await planearSalidas(tx, ordenCorteId, rollos, previos, ordenTrabajoId);
   if (errores.length) throw new ErrorSalidas(errores);
   const ahora = new Date();
   for (const p of pasos) {
@@ -244,45 +259,105 @@ export async function guardarSalidasOrden(tx, { ordenCorteId, usuarioId, rollos,
         data: {
           ...dondeRollo(p.rollo.tipo, p.rollo.id),
           ordenCorteId,
+          ordenTrabajoId,
           metrosAntes: p.metrosAntes,
           sacadoPorId: usuarioId,
           ...datosCierre(p.uso, usuarioId, ahora),
         },
       });
     } else if (p.accion === 'actualizar') {
-      await tx.salidaRollo.update({ where: { id: p.salidaId }, data: datosCierre(p.uso, usuarioId, ahora) });
+      await tx.salidaRollo.update({ where: { id: p.salidaId }, data: { ...datosCierre(p.uso, usuarioId, ahora), ordenCorteId } });
     } else {
       await tx.salidaRollo.delete({ where: { id: p.salidaId } });
     }
   }
 }
 
+/** Bloquea los rollos (FOR UPDATE) para que dos personas no los usen a la vez. */
+async function bloquearRollos(tx, rollos) {
+  const idsR = [...new Set(rollos.filter((r) => r.tipo === 'R').map((r) => r.id))];
+  const idsSoc = [...new Set(rollos.filter((r) => r.tipo === 'SOC').map((r) => r.id))];
+  if (idsR.length) await tx.$queryRaw`SELECT id FROM recepciones_rollos WHERE id = ANY(${idsR}) ORDER BY id FOR UPDATE`;
+  if (idsSoc.length) await tx.$queryRaw`SELECT id FROM rollos_sin_oc WHERE id = ANY(${idsSoc}) ORDER BY id FOR UPDATE`;
+}
+
 /**
  * Antes de eliminar una orden de corte: borra sus salidas para que los rollos vuelvan a como estaban.
- * No se puede si algún rollo se usó después en otra orden. -> errores (vacío si se pudo).
+ * Los que salieron para una orden de trabajo (Extendido) no vuelven a bodega: siguen en corte en esa
+ * orden de trabajo, sin lo anotado. No se puede si algún rollo se usó después en otra orden.
+ * -> errores (vacío si se pudo).
  */
 export async function liberarSalidasOrden(tx, ordenCorteId) {
   const propias = await tx.salidaRollo.findMany({
     where: { ordenCorteId },
-    select: { id: true, recepcionRolloId: true, rolloSinOcId: true },
+    select: { id: true, recepcionRolloId: true, rolloSinOcId: true, ordenTrabajoId: true },
   });
   const errores = [];
   for (const s of propias) {
     const despues = await tx.salidaRollo.findFirst({
       where: {
         id: { gt: s.id },
-        ordenCorteId: { not: ordenCorteId },
+        OR: [{ ordenCorteId: null }, { ordenCorteId: { not: ordenCorteId } }],
         ...(s.recepcionRolloId ? { recepcionRolloId: s.recepcionRolloId } : { rolloSinOcId: s.rolloSinOcId }),
       },
-      select: { ordenCorte: { select: { op: true, referencia: true } } },
+      select: SELECT_ORDENES,
     });
     if (despues) {
       const codigo = s.recepcionRolloId ? idRollo(s.recepcionRolloId) : idRolloSinOc(s.rolloSinOcId);
       errores.push(`El rollo ${codigo} ya se usó después en la orden ${codigoOrden(despues)}.`);
     }
   }
-  if (!errores.length) await tx.salidaRollo.deleteMany({ where: { ordenCorteId } });
+  if (errores.length) return errores;
+  await tx.salidaRollo.updateMany({
+    where: { ordenCorteId, ordenTrabajoId: { not: null } },
+    data: { ordenCorteId: null, ...datosCierre({ abierto: true }) },
+  });
+  await tx.salidaRollo.deleteMany({ where: { ordenCorteId } });
   return errores;
+}
+
+/**
+ * Rollo escaneado en Extendido de una orden de trabajo: sale de bodega para esa orden (queda en corte
+ * con los metros que tenía) aunque todavía no haya hoja de corte. rollo: { tipo, id }.
+ * -> { ok, codigo } o { ok: false, error }
+ */
+export async function sacarRolloParaTrabajo({ ordenTrabajoId, rollo, usuarioId }) {
+  const codigo = codigoRollo(rollo.tipo, rollo.id);
+  return prisma.$transaction(async (tx) => {
+    await bloquearRollos(tx, [rollo]);
+    const ya = await tx.salidaRollo.findFirst({ where: { ordenTrabajoId, ...dondeRollo(rollo.tipo, rollo.id) }, select: { id: true } });
+    if (ya) return { ok: false, error: `${codigo} ya está anotado en esta orden de trabajo` };
+    const { errores, pasos } = await planearSalidas(tx, null, [{ tipo: rollo.tipo, id: rollo.id }]);
+    if (errores.length) return { ok: false, error: errores.join(' ') };
+    const p = pasos[0];
+    await tx.salidaRollo.create({
+      data: { ...dondeRollo(rollo.tipo, rollo.id), ordenTrabajoId, ordenCorteId: null, metrosAntes: p.metrosAntes, sacadoPorId: usuarioId },
+    });
+    return { ok: true, codigo };
+  });
+}
+
+/**
+ * Quita un rollo escaneado por error en Extendido (mientras no esté en la hoja de corte): vuelve a
+ * bodega como estaba.
+ */
+export async function devolverRolloDeTrabajo({ ordenTrabajoId, salidaId }) {
+  const s = await prisma.salidaRollo.findUnique({ where: { id: salidaId }, select: { ordenTrabajoId: true, ordenCorteId: true, cerradoEn: true } });
+  if (!s || s.ordenTrabajoId !== ordenTrabajoId) return { ok: false, error: 'Ese rollo no está en esta orden de trabajo' };
+  if (s.ordenCorteId) return { ok: false, error: 'Ese rollo ya está en la hoja de corte: quítalo desde la hoja' };
+  if (s.cerradoEn) return { ok: false, error: 'De ese rollo ya se anotó lo usado' };
+  await prisma.salidaRollo.delete({ where: { id: salidaId } });
+  return { ok: true };
+}
+
+/** Rollos que salieron para una orden de trabajo y todavía no están en su hoja de corte: [{ tipo, id }]. */
+export async function rollosSinHoja(ordenTrabajoId, db = prisma) {
+  const filas = await db.salidaRollo.findMany({
+    where: { ordenTrabajoId, ordenCorteId: null },
+    orderBy: { id: 'asc' },
+    select: { recepcionRolloId: true, rolloSinOcId: true },
+  });
+  return filas.map((s) => (s.recepcionRolloId ? { tipo: 'R', id: s.recepcionRolloId } : { tipo: 'SOC', id: s.rolloSinOcId }));
 }
 
 const SELECT_SALIDA = {
@@ -296,6 +371,7 @@ const SELECT_SALIDA = {
   sacadoPor: { select: { nombre: true } },
   cerradoPor: { select: { nombre: true } },
   ordenCorte: { select: { id: true, op: true, referencia: true } },
+  ordenTrabajo: { select: { id: true, op: true, referencia: true } },
   recepcionRollo: { select: SELECT_ROLLO_PEDIDO },
   rolloSinOc: { select: SELECT_ROLLO_SIN_OC },
 };
@@ -305,7 +381,8 @@ function datosSalida(s) {
   return {
     id: s.id,
     rollo,
-    orden: { id: s.ordenCorte.id, codigo: codigoOrden(s) },
+    orden: s.ordenCorte ? { id: s.ordenCorte.id, codigo: codigoOrden(s) } : null,
+    enHoja: Boolean(s.ordenCorte),
     metrosAntes: num(s.metrosAntes),
     sacadoEn: s.sacadoEn.toISOString(),
     sacadoPor: s.sacadoPor.nombre,
@@ -323,7 +400,16 @@ export async function salidasDeOrden(ordenCorteId) {
   return filas.map(datosSalida);
 }
 
-/** Cuántos rollos siguen en corte sin anotar cuánto se usó (para la alerta del menú). */
+/** Rollos que salieron para una orden de trabajo (en Extendido o en su hoja), en el orden en que salieron. */
+export async function salidasDeTrabajo(ordenTrabajoId) {
+  const filas = await prisma.salidaRollo.findMany({ where: { ordenTrabajoId }, orderBy: { id: 'asc' }, select: SELECT_SALIDA });
+  return filas.map(datosSalida);
+}
+
+/**
+ * Cuántos rollos de hojas de corte siguen sin anotar cuánto se usó (para la alerta del menú). Los que
+ * están en Extendido de una orden de trabajo sin hoja se cuentan en la orden de trabajo.
+ */
 export function contarPorCerrar() {
-  return prisma.salidaRollo.count({ where: { cerradoEn: null } });
+  return prisma.salidaRollo.count({ where: { cerradoEn: null, ordenCorteId: { not: null } } });
 }

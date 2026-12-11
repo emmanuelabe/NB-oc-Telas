@@ -59,7 +59,13 @@ async function guardar(id, formData) {
   revalidatePath(`/corte/ordenes/${respuesta.id}`);
   // Los rollos que se usaron cambian sus metros en el inventario.
   revalidatePath('/telas');
-  return { ok: true, id: respuesta.id };
+  // La hoja de cierre de una orden de trabajo se ve en su detalle.
+  const ordenTrabajoId = resultado.data.ordenTrabajoId;
+  if (ordenTrabajoId) {
+    revalidatePath('/corte/trabajo');
+    revalidatePath(`/corte/trabajo/${ordenTrabajoId}`);
+  }
+  return { ok: true, id: respuesta.id, ordenTrabajoId };
 }
 
 export async function crearOrdenCorteAction(formData) {
@@ -79,6 +85,7 @@ export async function eliminarOrdenCorteAction(formData) {
     if (!r.ok) redirect(`/corte/ordenes/${id}?aviso=no-eliminar`);
     revalidatePath('/corte/ordenes');
     revalidatePath('/telas');
+    revalidatePath('/corte/trabajo', 'layout');
   }
   redirect('/corte/ordenes');
 }

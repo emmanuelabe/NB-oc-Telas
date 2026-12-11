@@ -14,6 +14,7 @@ import {
   segundosTemporizador,
 } from '@/lib/corte';
 import { obtenerOrdenCorte } from '@/modules/ordenes-corte/service';
+import { tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
 import { salidasDeOrden } from '@/modules/salidas-rollo/service';
 import { rollosUsados, resumenUso, trazosUsados } from '@/modules/ordenes-corte/reporte';
 import { eliminarOrdenCorteAction, temporizadorAction } from '@/modules/ordenes-corte/actions';
@@ -39,6 +40,8 @@ export default async function OrdenCortePage({ params, searchParams }) {
   if (!Number.isInteger(id) || id <= 0) notFound();
   const [o, salidas] = await Promise.all([obtenerOrdenCorte(id), salidasDeOrden(id)]);
   if (!o) notFound();
+  // Hoja de cierre de una orden de trabajo: cuánto duró cada subproceso y quiénes lo hicieron.
+  const tiempos = o.ordenTrabajo ? await tiemposDeOrdenTrabajo(o.ordenTrabajo.id) : null;
   const noSeElimino = (await searchParams)?.aviso === 'no-eliminar';
   // Lo que se usó de cada rollo, según lo que anotaron los operarios en la orden.
   const rollos = rollosUsados(o, salidas);
@@ -62,7 +65,16 @@ export default async function OrdenCortePage({ params, searchParams }) {
 
       {noSeElimino && (
         <div className="alerta error no-imprimir" role="alert">
-          Esta orden no se puede eliminar porque algún rollo de esta orden ya se usó después en otra orden.
+          {o.ordenTrabajo?.estado === 'FINALIZADA'
+            ? 'Esta orden no se puede eliminar porque es la hoja de cierre de una orden de trabajo finalizada.'
+            : 'Esta orden no se puede eliminar porque algún rollo de esta orden ya se usó después en otra orden.'}
+        </div>
+      )}
+
+      {o.ordenTrabajo && (
+        <div className="alerta ok no-imprimir" role="status">
+          Hoja de cierre de la orden de trabajo <strong>OP {o.ordenTrabajo.op} · Ref. {o.ordenTrabajo.referencia}</strong>. El tiempo y
+          el personal salen de sus subprocesos. <Link href={`/corte/trabajo/${o.ordenTrabajo.id}`}>Ver la orden de trabajo</Link>
         </div>
       )}
 
@@ -107,22 +119,26 @@ export default async function OrdenCortePage({ params, searchParams }) {
         {/* Cuánto se demoró el corte (cronómetro) y quiénes cortaron. */}
         <div className="resumen-corte">
           <div>
-            <span>Tiempo del corte</span>
-            <div className="no-imprimir">
-              <TemporizadorOrden
-                id={o.id}
-                valor={{ tiempoSegundos: o.tiempoSegundos, cronometroDesde: o.cronometroDesde }}
-                accion={temporizadorAction}
-              />
-            </div>
+            <span>{o.ordenTrabajo ? 'Tiempo total de la orden de trabajo (suma de los 4)' : 'Tiempo del corte'}</span>
+            {o.ordenTrabajo ? (
+              <strong className="no-imprimir resumen-tiempo">{formatoDuracion(tiempos ? tiempos.suma : o.tiempoSegundos)}</strong>
+            ) : (
+              <div className="no-imprimir">
+                <TemporizadorOrden
+                  id={o.id}
+                  valor={{ tiempoSegundos: o.tiempoSegundos, cronometroDesde: o.cronometroDesde }}
+                  accion={temporizadorAction}
+                />
+              </div>
+            )}
             {/* Al imprimir sale el tiempo como texto. */}
             <strong className="solo-imprimir resumen-tiempo">
-              {formatoDuracion(segundosTemporizador(o.tiempoSegundos, o.cronometroDesde))}
-              {o.cronometroDesde ? ' (corriendo)' : ''}
+              {formatoDuracion(tiempos ? tiempos.suma : segundosTemporizador(o.tiempoSegundos, o.cronometroDesde))}
+              {!tiempos && o.cronometroDesde ? ' (corriendo)' : ''}
             </strong>
           </div>
           <div>
-            <span>Personas que cortaron</span>
+            <span>{o.ordenTrabajo ? 'Personal de los subprocesos' : 'Personas que cortaron'}</span>
             {o.cortadores.length ? (
               <ul>
                 {o.cortadores.map((c) => (
@@ -134,6 +150,55 @@ export default async function OrdenCortePage({ params, searchParams }) {
             )}
           </div>
         </div>
+        {tiempos && (
+          <>
+            <h3>Tiempos de la orden de trabajo</h3>
+            <div className="tabla-hoja">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Subproceso</th>
+                    <th>Quiénes lo hicieron</th>
+                    <th>Empezó</th>
+                    <th>Terminó</th>
+                    <th className="num">Duró</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tiempos.filas.map((f) => (
+                    <tr key={f.tipo}>
+                      <td><strong>{f.nombre}</strong></td>
+                      <td>
+                        {f.personas.length
+                          ? f.personas.map((p) => (
+                              <div key={p.id}>
+                                <strong>{p.nombre}</strong>
+                                <span className="nota"> · {p.cargo ? `${p.cargo} · ` : ''}{formatoDuracion(p.segundos)}</span>
+                              </div>
+                            ))
+                          : '—'}
+                      </td>
+                      <td>{f.inicio ? formatoFechaHora(f.inicio) : '—'}</td>
+                      <td>{f.fin ? formatoFechaHora(f.fin) : f.inicio ? 'Sigue' : '—'}</td>
+                      <td className="num">{formatoDuracion(f.segundos)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={4}><strong>Tiempo total (suma de los 4 subprocesos)</strong></td>
+                    <td className="num"><strong>{formatoDuracion(tiempos.suma)}</strong></td>
+                  </tr>
+                  <tr>
+                    <td colSpan={4}>De principio a fin (desde que empezó Trazo hasta que terminó Tiqueteo)</td>
+                    <td className="num">{formatoDuracion(tiempos.principioAFin)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </>
+        )}
+
         <div className="nota-hoja">
           <strong>Nota:</strong> si los lotes de la tela son diferentes, pedir autorización para cortar.{' '}
           {o.lotesDiferentes ? (

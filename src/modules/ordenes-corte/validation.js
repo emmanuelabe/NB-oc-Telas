@@ -94,6 +94,8 @@ export const ordenCorteSchema = z
         .nullable(),
     ),
     autorizadoPor: textoOpc(120, 'El nombre es muy largo'),
+    // Hoja de cierre de una orden de trabajo: su tiempo y su personal salen de los subprocesos.
+    ordenTrabajoId: z.preprocess((v) => (vacioANull(v) === null ? null : Number(v)), z.number().int().positive('Orden de trabajo no válida').nullable()).default(null),
     // Cortadores de la orden (pueden ser varios).
     cortadorIds: z.preprocess(
       (v) => [...new Set((Array.isArray(v) ? v : []).map(Number))],
@@ -110,8 +112,11 @@ export const ordenCorteSchema = z
         ctx.addIssue({ code: 'custom', path: ['colores', i, 'tela'], message: `La tela ${c.tela} no está en las telas de la orden` });
       }
     });
-    // Para guardar: el temporizador debe estar parado y tener al menos 1 minuto.
-    if (d.cronometroDesde) {
+    // Para guardar: el temporizador debe estar parado y tener al menos 1 minuto (no en la hoja de
+    // una orden de trabajo, que cuenta su tiempo en los subprocesos).
+    if (d.ordenTrabajoId) {
+      // sin cronómetro
+    } else if (d.cronometroDesde) {
       ctx.addIssue({ code: 'custom', path: ['cronometroDesde'], message: 'Para guardar, primero paren el cronómetro (botón Parar)' });
     } else if (d.tiempoSegundos < TIEMPO_MINIMO_CORTE) {
       ctx.addIssue({ code: 'custom', path: ['tiempoSegundos'], message: 'El cronómetro debe tener al menos 1 minuto para guardar la orden' });

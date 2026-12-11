@@ -1,0 +1,138 @@
+// Ficha técnica / orden de trabajo lista para imprimir: lo que escribió Diseño más lo que llenó Corte
+// en la hoja de corte (unidades cortadas por talla, capas, metros extendidos, retazos y faltantes de
+// cada tela, y el promedio real por prenda). La usan la página para imprimir, el PDF y el Excel.
+import { TALLAS_CORTE, totalColor, totalesPorTalla, metrosExtendidos } from './corte';
+
+const TALLAS_FICHA = ['MINI', 'XXS', 'XS', 'S', 'M', 'L'];
+const num = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const r2 = (n) => Math.round(n * 100) / 100;
+const normal = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase();
+const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });
+const decimal3 = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+
+/** Número para la ficha: "12,5"; vacío si no hay. */
+export const numeroFicha = (n) => (n === null || n === undefined || n === '' ? '' : decimal.format(n));
+
+/** Faltante (positivo) o sobrante (negativo) en texto corto: "Faltan 2 m" / "Sobran 1,5 m" / "Exacto". */
+export function textoFaltante(dif) {
+  if (dif === null || dif === undefined) return '';
+  if (dif > 0) return `Faltan ${decimal.format(dif)} m`;
+  if (dif < 0) return `Sobran ${decimal.format(-dif)} m`;
+  return 'Exacto';
+}
+
+/** Tallas de la ficha: las que escribió Diseño (en su orden) y las que se cortaron sin estar en la ficha. */
+function tallasDe(orden, porTalla) {
+  const deFicha = orden.tallas.map((t) => String(t.talla ?? '').trim().toUpperCase()).filter(Boolean);
+  const base = deFicha.length ? deFicha : TALLAS_FICHA;
+  const extra = TALLAS_CORTE.filter((t) => num(porTalla?.[t]) > 0 && !base.includes(t));
+  return [...new Set([...base, ...extra])];
+}
+
+/**
+ * Filas de telas: cada tela de la ficha con lo que se tendió de ella en la hoja de corte (por nombre; si
+ * la ficha trae la misma tela en varios colores, también por color). Las telas que se tendieron y no
+ * estaban en la ficha salen al final.
+ */
+function filasTelas(orden, hoja) {
+  const tendidos = hoja?.tendidos ?? [];
+  const trazos = hoja?.trazos ?? [];
+  const usados = new Set();
+  const repetidas = (nombre) => orden.telas.filter((t) => normal(t.tela) === nombre).length > 1;
+
+  const calcular = (ficha, lista, nombre, colorTela) => {
+    const capas = lista.reduce((s, t) => s + (t.capas ?? []).reduce((a, c) => a + num(c), 0), 0);
+    const extendidos = r2(lista.reduce((s, t) => s + metrosExtendidos(t.capas, trazos), 0));
+    const retazos = r2(lista.reduce((s, t) => s + num(t.retazo), 0));
+    const metros = r2(lista.reduce((s, t) => s + num(t.metros), 0));
+    // Prendas cortadas de esta tela (si la hoja dice de qué tela es cada color); si no, todas.
+    const conTela = (hoja?.colores ?? []).some((c) => c.tela);
+    const colores = (hoja?.colores ?? []).filter(
+      (c) => !conTela || (normal(c.tela) === nombre && (!colorTela || !c.color || normal(c.color) === normal(colorTela))),
+    );
+    const unidades = colores.reduce((s, c) => s + totalColor(c.tallas), 0);
+    const hayTendido = lista.length > 0;
+    return {
+      tela: ficha?.tela || lista[0]?.tela || '',
+      color: ficha?.color || colorTela || '',
+      ancho: ficha?.ancho ?? '',
+      // Largo del trazo: el de la ficha; si no lo trae, los trazos de la hoja.
+      largoTrazo: ficha?.largoTrazo || (hayTendido ? trazos.filter((t) => num(t.largo) > 0).map((t) => `${numeroFicha(t.largo)} m`).join(' / ') : ''),
+      promedioTeorico: ficha?.promedioTeorico ?? '',
+      promedioReal: hayTendido && unidades > 0 && extendidos > 0 ? decimal3.format(extendidos / unidades) : ficha?.promedioReal ?? '',
+      capas: hayTendido ? capas : null,
+      extendidos: hayTendido ? extendidos : null,
+      sesgos: '',
+      retazos: hayTendido ? retazos : null,
+      faltante: hayTendido && lista.some((t) => t.metros !== null && t.metros !== '') ? r2(extendidos + retazos - metros) : null,
+      metros: hayTendido ? metros : null,
+      precio: ficha?.precio ?? '',
+      fechaEntrada: ficha?.fechaEntrada ?? '',
+      factura: ficha?.factura ?? '',
+    };
+  };
+
+  const filas = orden.telas.map((f) => {
+    const nombre = normal(f.tela);
+    const lista = tendidos.filter(
+      (t, i) => !usados.has(i) && normal(t.tela) === nombre && (!repetidas(nombre) || !f.color || normal(t.color) === normal(f.color)),
+    );
+    lista.forEach((t) => usados.add(tendidos.indexOf(t)));
+    return calcular(f, lista, nombre, repetidas(nombre) ? f.color : '');
+  });
+  // Telas tendidas que no estaban en la ficha.
+  const sobrantes = tendidos.filter((_, i) => !usados.has(i));
+  for (const nombre of [...new Set(sobrantes.map((t) => normal(t.tela)))]) {
+    filas.push(calcular(null, sobrantes.filter((t) => normal(t.tela) === nombre), nombre, ''));
+  }
+  return filas;
+}
+
+/**
+ * Todo lo de la ficha para imprimir. orden: la orden de trabajo; hoja: su hoja de corte (o null);
+ * tiempos: tiemposDeOrdenTrabajo (o null).
+ */
+export function fichaParaImprimir(orden, hoja = null, tiempos = null) {
+  const cortado = hoja ? totalesPorTalla(hoja.colores) : null;
+  const tallas = tallasDe(orden, cortado?.porTalla);
+  const deTalla = (t) => orden.tallas.find((x) => String(x.talla ?? '').trim().toUpperCase() === t) ?? {};
+  const filaTallas = {
+    proporcion: tallas.map((t) => deTalla(t).proporcion ?? ''),
+    real: tallas.map((t) => deTalla(t).real ?? ''),
+    unidades: tallas.map((t) => (cortado ? num(cortado.porTalla[t]) : null)),
+  };
+  // Columnas de talla de los insumos: las mismas de la ficha.
+  const insumos = orden.insumos.map((i) => ({
+    insumo: i.insumo ?? '',
+    medida: i.medida ?? '',
+    cantidad: i.cantidad ?? '',
+    porTalla: tallas.map((t) => i.medidas?.[t] ?? ''),
+    // Fichas viejas: las medidas por talla venían en un solo texto.
+    notaTallas: i.porTalla ?? '',
+  }));
+  return {
+    op: orden.op,
+    referencia: orden.referencia,
+    fecha: orden.fecha,
+    plu: orden.plu,
+    molde: orden.molde,
+    descripcion: orden.descripcion,
+    lavado: orden.lavado,
+    hilos: orden.hilos,
+    procesos: orden.procesos,
+    marquilla: orden.marquilla,
+    especificaciones: orden.especificaciones,
+    estado: orden.estado,
+    tallas,
+    filaTallas,
+    totalUnidades: cortado ? cortado.total : null,
+    insumos,
+    telas: filasTelas(orden, hoja),
+    imagenes: orden.imagenes ?? [],
+    hoja: hoja ? { id: hoja.id, codigo: hoja.codigo, personas: hoja.cortadores.map((c) => c.nombre) } : null,
+    tiempos,
+  };
+}

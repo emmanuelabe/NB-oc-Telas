@@ -411,3 +411,176 @@
 .tabla-hoja .sin-partir { white-space: nowrap; }
 /* Botones para descargar un reporte en PDF o en Excel. */
 .botones-descarga { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+
+/* ---------- Órdenes de trabajo de la sala de corte ---------- */
+.acciones-fila { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.acciones-fila form { margin: 0; }
+.acciones-fila input { flex: 1; min-width: 12rem; }
+.cuenta-seccion { display: inline-block; min-width: 1.6rem; padding: 0 .45rem; border-radius: 999px; background: var(--primario-claro);
+  color: var(--primario); text-align: center; vertical-align: middle; }
+.tiempo-vivo { font-variant-numeric: tabular-nums; font-weight: 700; }
+.tiempo-vivo.corriendo { color: var(--ok); }
+/* Tablero: tarjetas de las órdenes en proceso. */
+.tablero-trabajo { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); margin-bottom: 1.5rem; }
+.orden-en-curso { display: block; margin: 0; color: var(--texto); text-decoration: none; border-left: 5px solid var(--lateral); }
+.orden-en-curso:hover { text-decoration: none; border-color: var(--primario-hover); box-shadow: 0 2px 10px rgba(200, 0, 122, .12); }
+.orden-en-curso-cabeza { display: flex; justify-content: space-between; gap: .5rem; align-items: baseline; font-size: 1.05rem; }
+.orden-en-curso-cabeza strong { color: var(--primario); }
+.recorte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pasos-trabajo { list-style: none; margin: .6rem 0; padding: 0; display: grid; gap: .3rem; }
+.paso-trabajo { display: grid; grid-template-columns: 5.8rem 1fr auto; gap: .1rem .5rem; align-items: center; padding: .3rem .5rem;
+  border-radius: 8px; background: #f6f3f5; font-size: .9rem; }
+.paso-trabajo .paso-nombre { font-weight: 700; }
+.paso-trabajo .paso-estado { color: var(--gris); }
+.paso-trabajo .paso-personas { grid-column: 1 / -1; font-size: .8rem; color: var(--ok); }
+.paso-trabajo.EN_CURSO { background: #eaf6ed; }
+.paso-trabajo.EN_CURSO .paso-estado { color: var(--ok); font-weight: 600; }
+.paso-trabajo.PAUSADO { background: #fff5e0; }
+.paso-trabajo.PAUSADO .paso-estado { color: var(--aviso); }
+.paso-trabajo.TERMINADO .paso-estado { color: var(--primario); }
+.paso-trabajo.BLOQUEADO { opacity: .6; }
+/* Estado de la orden y de cada subproceso. */
+.etiqueta.estado-ot { font-size: .8rem; vertical-align: middle; }
+.etiqueta.EN_PROCESO, .etiqueta.EN_CURSO { background: #e8f5ec; color: var(--ok); }
+.etiqueta.FINALIZADA, .etiqueta.TERMINADO { background: var(--primario-claro); color: var(--primario); }
+.etiqueta.PAUSADO { background: #fff5e0; color: var(--aviso); }
+.etiqueta.SIN_INICIAR, .etiqueta.BLOQUEADO { background: #eee; color: #666; }
+/* Detalle: tiempos y los 4 subprocesos. */
+.resumen-trabajo, .tiempos-subprocesos { display: grid; gap: .6rem 1.2rem; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.resumen-trabajo > div, .tiempos-subprocesos > div { display: flex; flex-direction: column; }
+.resumen-trabajo span, .tiempos-subprocesos span { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--gris); }
+.resumen-trabajo strong { font-size: 1.7rem; font-variant-numeric: tabular-nums; }
+.resumen-trabajo strong.corriendo { color: var(--ok); }
+.tiempos-subprocesos { margin-top: .8rem; padding-top: .7rem; border-top: 1px solid var(--borde); }
+.tiempos-subprocesos strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.subprocesos { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); margin-bottom: 1rem; }
+.subproceso { margin: 0; border-top: 5px solid #ccc; }
+.subproceso.EN_CURSO { border-top-color: var(--ok); }
+.subproceso.PAUSADO { border-top-color: var(--aviso); }
+.subproceso.TERMINADO { border-top-color: var(--primario); }
+.subproceso.SIN_INICIAR { border-top-color: var(--rosa-medio); }
+.subproceso.BLOQUEADO { opacity: .65; }
+.subproceso-cabeza { display: flex; justify-content: space-between; gap: .8rem; align-items: flex-start; }
+.subproceso-cabeza h3 { margin: 0; font-size: 1.25rem; }
+.subproceso-tiempo { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; }
+.subproceso-tiempo .tiempo-vivo { font-size: 1.8rem; }
+.subproceso .alerta { margin: .6rem 0 0; }
+.trabajando-ahora { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-top: .7rem; }
+.trabajando-ahora > span:first-child { font-size: .85rem; color: var(--gris); }
+.escoger-personal { margin-top: .8rem; }
+.etiqueta-campo { font-weight: 600; margin-bottom: .35rem; }
+.lista-personal { display: grid; gap: .35rem; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); max-height: 15rem; overflow-y: auto; }
+.persona-check { display: flex; gap: .45rem; align-items: flex-start; padding: .45rem .55rem; border: 2px solid var(--borde); border-radius: 10px;
+  background: #fff; cursor: pointer; line-height: 1.2; }
+.persona-check input { width: auto; margin: .1rem 0 0; }
+.persona-check small { display: block; color: var(--gris); font-size: .75rem; }
+.persona-check.activo { border-color: var(--primario); background: var(--primario-claro); }
+.botones-subproceso { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .7rem; }
+.botones-subproceso button { padding: .7rem 1.1rem; font-size: 1rem; }
+.botones-subproceso .terminar { background: #fff; color: var(--primario); border-color: var(--primario); }
+.botones-subproceso .terminar:hover { background: var(--primario-claro); }
+.detalle-tiempos { margin-top: .8rem; }
+.detalle-tiempos summary { cursor: pointer; font-size: .9rem; color: var(--gris); }
+.detalle-tiempos table { font-size: .85rem; }
+.corregir-tramo { margin-top: .5rem; padding: .7rem; border: 1px dashed var(--borde); border-radius: 10px; background: var(--fondo-tabla); }
+.nota-subproceso { margin-top: .8rem; }
+.lista-cierre { list-style: none; padding: 0; margin: 0 0 .9rem; display: grid; gap: .3rem; }
+.lista-cierre li::before { content: '○ '; color: var(--gris); }
+.lista-cierre li.hecho::before { content: '✓ '; color: var(--ok); font-weight: 700; }
+.ficha-tecnica summary { cursor: pointer; list-style: none; }
+.ficha-tecnica summary::-webkit-details-marker { display: none; }
+.ficha-tecnica summary h2 { display: inline; margin: 0; }
+.ficha-tecnica summary::after { content: ' ▾'; color: var(--gris); }
+.ficha-tecnica[open] summary { margin-bottom: .8rem; }
+.ficha-tecnica h3 { margin: 1.1rem 0 .4rem; }
+.tabla-ficha { margin-bottom: 1.2rem; }
+.tabla-ficha h3 { margin: 0 0 .3rem; }
+.tabla-ficha .celda { min-width: 6.5rem; }
+@media (max-width: 700px) {
+  .subprocesos { grid-template-columns: 1fr; }
+  .botones-subproceso button { flex: 1 1 100%; }
+}
+/* Al abrir un subproceso o el cierre por su enlace, la barra rosada del celular no los tapa. */
+.subproceso, #cierre { scroll-margin-top: 1rem; }
+@media (max-width: 900px) { .subproceso, #cierre { scroll-margin-top: 8.5rem; } }
+
+/* ---------- Aviso de contadores activos (arriba en todas las pantallas de Corte) ---------- */
+.aviso-contadores {
+  margin: 0 0 1rem; padding: .6rem .8rem; border-radius: 10px;
+  background: #fff0f8; border: 1px solid var(--rosa-medio);
+}
+.aviso-contadores-titulo { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .4rem; color: var(--primario); }
+.aviso-contadores-titulo .nota { margin: 0; }
+.punto-vivo { width: 10px; height: 10px; border-radius: 50%; background: var(--primario); animation: latido 1.4s ease-in-out infinite; }
+@keyframes latido { 50% { opacity: .25; } }
+.aviso-contadores ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.aviso-contadores li a {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .6rem; padding: .35rem .65rem;
+  background: #fff; border: 1px solid #f6c6df; border-radius: 8px; color: inherit; font-size: .9rem;
+}
+.aviso-contadores li a:hover { border-color: var(--primario); text-decoration: none; }
+.aviso-contadores li strong { color: var(--primario); }
+.aviso-contadores .aviso-personas { color: var(--gris, #6b5b66); }
+.aviso-contadores li.largo a { border-color: var(--aviso); background: #fff5e0; }
+@media (prefers-reduced-motion: reduce) { .punto-vivo { animation: none; } }
+@media print { .aviso-contadores { display: none; } }
+
+/* Rollos escaneados en Extendido */
+.rollos-extendido { margin-top: .9rem; padding-top: .8rem; border-top: 1px dashed var(--borde); }
+.escanear-extendido { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0; }
+.escanear-extendido input { flex: 1 1 14rem; min-width: 0; }
+.rollos-extendido .tabla-hoja { margin-top: .4rem; }
+
+/* Ficha técnica: celdas cortas de las tablas y las imágenes (dibujos y muestras). */
+.tabla-ficha .celda.corta { min-width: 4.5rem; }
+.imagenes-ficha { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 1rem; }
+.imagenes-ficha figure { margin: 0; width: 150px; }
+.imagenes-ficha img { width: 150px; height: 150px; object-fit: contain; background: #fff; border: 1px solid var(--borde); border-radius: 8px; }
+.imagenes-ficha figcaption { display: flex; justify-content: space-between; align-items: center; gap: .3rem; font-size: .8rem; color: var(--gris); }
+
+/* Ficha técnica / orden de trabajo para imprimir: casillas con borde, como la hoja de Diseño. */
+.ficha-impresa { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 1rem; font-size: .9rem; color: #111; }
+.ficha-cabeza { display: grid; grid-template-columns: 150px 1fr auto; align-items: center; gap: .8rem; border: 1.5px solid #333;
+  padding: .45rem .6rem; }
+.ficha-logo { width: 140px; height: auto; }
+.ficha-nombre { font-weight: 700; font-size: 1.15rem; letter-spacing: .04em; text-align: center; }
+.ficha-numero { display: flex; flex-direction: column; align-items: center; border-left: 1.5px solid #333; padding-left: .8rem; }
+.ficha-numero span { font-size: .7rem; font-weight: 700; }
+.ficha-numero strong { font-size: 1.35rem; color: var(--primario); }
+.ficha-fila { display: grid; gap: 0; }
+.ficha-fila.c2 { grid-template-columns: 1fr 1fr; }
+.ficha-fila.c3 { grid-template-columns: 1.4fr 1fr 1fr; }
+.ficha-casilla { border: 1px solid #555; margin: -1px 0 0 -1px; padding: .25rem .45rem .35rem; min-height: 2.2rem; }
+.ficha-impresa > .ficha-casilla { margin-left: 0; }
+.ficha-fila > .ficha-casilla:first-child { margin-left: 0; }
+.ficha-titulo { display: block; font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #444; }
+.ficha-valor { white-space: pre-wrap; }
+.ficha-grande { font-size: 1.1rem; }
+.ficha-casilla.texto-largo .ficha-valor { min-height: 1.3rem; }
+.ficha-tabla { width: 100%; border-collapse: collapse; margin-top: -1px; font-size: .82rem; }
+.ficha-tabla th, .ficha-tabla td { border: 1px solid #555; padding: .2rem .35rem; text-align: left; vertical-align: top; }
+.ficha-tabla thead th { background: #f3e5ee; font-size: .68rem; text-transform: uppercase; letter-spacing: .03em; }
+.ficha-tabla tbody th { background: #faf5f8; font-size: .72rem; text-transform: uppercase; white-space: nowrap; }
+.ficha-tabla .num { text-align: right; }
+.ficha-tabla .nota { font-size: .72rem; margin: 0; }
+.ficha-tabla td.llena-corte, .ficha-tabla tr.llena-corte td { background: #fff8fc; }
+.ficha-imagenes { grid-template-columns: 1fr 1.6fr; }
+.ficha-muestras { display: flex; flex-wrap: wrap; gap: .4rem; }
+.ficha-muestras img { width: 70px; height: 70px; object-fit: cover; border: 1px solid #ccc; }
+.ficha-dibujos { display: flex; gap: .6rem; justify-content: space-around; }
+.ficha-dibujos figure { margin: 0; text-align: center; }
+.ficha-dibujos img { max-width: 100%; max-height: 220px; object-fit: contain; }
+.ficha-dibujos figcaption { font-size: .7rem; font-weight: 700; text-transform: uppercase; }
+.ficha-pie { margin: .5rem 0 0; font-size: .78rem; color: #333; }
+@media print {
+  @page ficha { size: letter portrait; margin: 8mm; }
+  .ficha-impresa { page: ficha; border: 0; padding: 0; font-size: 9pt; }
+  .ficha-tabla { font-size: 8pt; }
+  .ficha-tabla tr, .ficha-casilla, .ficha-imagenes { break-inside: avoid; }
+  .ficha-tabla thead th, .ficha-tabla tbody th, .ficha-tabla td.llena-corte, .ficha-tabla tr.llena-corte td {
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .ficha-dibujos img { max-height: 190px; }
+}
+/* Persona ocupada en otra tarea: no se puede escoger hasta que termine o salga de ella. */
+.persona-check.ocupada { opacity: .6; background: #f6f3f5; cursor: not-allowed; }
+.persona-check.ocupada small { color: var(--primario); font-weight: 600; }

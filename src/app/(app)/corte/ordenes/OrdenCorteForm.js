@@ -16,6 +16,7 @@ import {
   leerCodigoRollo,
   codigoOrdenCorte,
   TIEMPO_MINIMO_CORTE,
+  formatoDuracion,
 } from '@/lib/corte';
 import Temporizador from '@/components/Temporizador';
 import { calcularUso } from '@/modules/salidas-rollo/saldo';
@@ -52,17 +53,19 @@ const leerMetros = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** Estado inicial del formulario (vacío o a partir de una orden guardada). */
-function estadoInicial(inicial, hoy) {
+/** Estado inicial del formulario (vacío, a partir de una orden guardada o de una orden de trabajo). */
+function estadoInicial(inicial, hoy, ordenTrabajo = null) {
   // Trazos de la orden (las guardadas traen los suyos; una nueva empieza con 3).
   const numTrazos = Math.max(TRAZOS_INICIALES, inicial?.trazos?.length ?? 0);
   return {
     fecha: inicial?.fecha ?? hoy,
     referencia: inicial?.referencia ?? '',
-    op: inicial?.op ?? '',
+    // La hoja de cierre de una orden de trabajo lleva la OP de esa orden.
+    op: inicial?.op ?? ordenTrabajo?.op ?? '',
     telas: inicial?.telas ?? [],
-    color: inicial?.color ?? '',
-    descripcion: inicial?.descripcion ?? '',
+    // Lo que ya dice la ficha técnica de la orden de trabajo no se vuelve a escribir.
+    color: inicial?.color ?? (ordenTrabajo?.colores ?? []).join(', ').slice(0, 200),
+    descripcion: inicial?.descripcion ?? String(ordenTrabajo?.descripcion ?? '').slice(0, 300),
     observaciones: inicial?.observaciones ?? '',
     tiempoSegundos: inicial?.tiempoSegundos ?? 0,
     cronometroDesde: inicial?.cronometroDesde ?? null,
@@ -101,7 +104,18 @@ function estadoInicial(inicial, hoy) {
  * 1) encabezado, 2) prendas por color y talla, 3) trazos, 4) tendido de cada tela.
  * Los totales, metros extendidos y sobrantes/faltantes se calculan solos.
  */
-export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar, textoBoton = 'Guardar orden de corte' }) {
+export default function OrdenCorteForm({
+  inicial = null,
+  hoy,
+  opciones,
+  guardar,
+  textoBoton = 'Guardar orden de corte',
+  ordenTrabajo = null,
+  rollosExtendido = [],
+}) {
+  // Hoja de cierre de una orden de trabajo (nueva o ya guardada): su tiempo y su personal salen de
+  // los subprocesos, así que no lleva cronómetro ni se escogen los cortadores.
+  const ot = ordenTrabajo ?? inicial?.ordenTrabajo ?? null;
   const router = useRouter();
   const [enviando, iniciar] = useTransition();
   const [errores, setErrores] = useState([]);
@@ -114,7 +128,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
   // Cámara para escanear el QR del rollo (se prende con el botón) y su pausa tras cada lectura.
   const [camaraAbierta, setCamaraAbierta] = useState(false);
   const [pausaCamara, setPausaCamara] = useState(false);
-  const [d, setD] = useState(() => estadoInicial(inicial, hoy));
+  const [d, setD] = useState(() => estadoInicial(inicial, hoy, ordenTrabajo));
 
   // Desde "Anotar lo usado" (vista de la orden) se llega directo a la tabla de cuánto se usó.
   useEffect(() => {
@@ -171,6 +185,54 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
       };
     });
     return true;
+  };
+
+  // Hoja de una orden de trabajo: arranca con las telas de su ficha técnica (las del catálogo) y con
+  // los rollos que se escanearon en Extendido, cada uno en la fila de su tela y color del tendido.
+  const telasFicha = useRef(false);
+  const [rollosTraidos, setRollosTraidos] = useState(0);
+  useEffect(() => {
+    if (telasFicha.current) return;
+    telasFicha.current = true;
+    const pendientes = inicial ? rollosExtendido : ordenTrabajo?.rollosExtendido ?? [];
+    if (!inicial && ordenTrabajo?.telas?.length) {
+      ponerTelas(ordenTrabajo.telas);
+      setD((x) => ({ ...x, referencia: x.referencia || ordenTrabajo.telas[0] }));
+    }
+    if (pendientes.length) {
+      setD((x) => meterRollos(x, pendientes, !inicial));
+      setRollosTraidos(pendientes.length);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  /**
+   * Pone en el tendido los rollos dados ([{ tipo, id }]) que aún no estén: en la fila de su tela y
+   * color (si no hay, se crea). Con `colores`, las prendas por color arrancan con esas telas y colores.
+   */
+  const meterRollos = (x, lista, colores = false) => {
+    let { tendidos, telas } = x;
+    const ya = new Set(tendidos.flatMap((t) => t.rollos.map((r) => `${r.tipo}-${r.id}`)));
+    const pares = [];
+    for (const r of lista) {
+      const info = rollosPorClave.get(`${r.tipo}-${r.id}`);
+      if (!info || ya.has(`${r.tipo}-${r.id}`)) continue;
+      ya.add(`${r.tipo}-${r.id}`);
+      if (!telas.includes(info.tela)) telas = [...telas, info.tela];
+      if (!pares.some((p) => p.tela === info.tela && p.color === (info.color ?? ''))) pares.push({ tela: info.tela, color: info.color ?? '' });
+      let i = tendidos.findIndex((t) => mismaTela(info, t));
+      if (i < 0) {
+        const fila = { ...tendidoVacio(x.trazos.length), tela: info.tela, color: info.color ?? '' };
+        const vacia = tendidos.findIndex((t) => !t.tela && !t.rollos.length && !t.metros);
+        tendidos = vacia >= 0 ? tendidos.map((t, j) => (j === vacia ? fila : t)) : [...tendidos, fila];
+        i = vacia >= 0 ? vacia : tendidos.length - 1;
+      }
+      const rollos = [...tendidos[i].rollos, { tipo: info.tipo, id: info.id, ...usoVacio }];
+      tendidos = tendidos.map((t, j) => (j === i ? { ...t, rollos, metros: metrosDeRollos(rollos, t.metros) } : t));
+    }
+    // Prendas por color: si aún no hay ninguna anotada, una fila por cada tela y color de los rollos.
+    const sinPrendas = x.colores.every((c) => !c.color && !Object.values(c.tallas ?? {}).some((v) => String(v).trim()));
+    const filasColor = colores && sinPrendas && pares.length ? pares.map((p) => ({ ...colorVacio(p.tela), color: p.color })) : x.colores;
+    return { ...x, telas, tendidos, colores: filasColor, referencia: x.referencia || telas[0] || '' };
   };
   const nombreTela = (tela, color) => (color ? `${tela} · ${color}` : tela);
   const mismaTela = (info, t) => info.tela === t.tela && (info.color || '') === (t.color || '');
@@ -405,8 +467,10 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
 
   // El cronómetro es obligatorio: en una orden nueva no se llena nada hasta iniciarlo,
   // y para guardar debe estar parado y con al menos 1 minuto.
-  const sinIniciar = !inicial && !d.cronometroDesde && d.tiempoSegundos === 0;
-  const faltaTemporizador = d.cronometroDesde
+  const sinIniciar = !ot && !inicial && !d.cronometroDesde && d.tiempoSegundos === 0;
+  const faltaTemporizador = ot
+    ? ''
+    : d.cronometroDesde
     ? 'Para guardar, primero paren el cronómetro (botón Parar).'
     : d.tiempoSegundos < TIEMPO_MINIMO_CORTE
       ? 'Para guardar, el cronómetro debe tener al menos 1 minuto.'
@@ -433,10 +497,11 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
       return;
     }
     const formData = new FormData();
-    formData.append('datos', JSON.stringify({ ...d, cortadorIds: d.cortadorIds.filter(Boolean) }));
+    formData.append('datos', JSON.stringify({ ...d, cortadorIds: d.cortadorIds.filter(Boolean), ordenTrabajoId: ot?.id ?? null }));
     iniciar(async () => {
       const r = await guardar(formData);
-      if (r?.ok) router.push(`/corte/ordenes/${r.id}`);
+      // La hoja nueva de una orden de trabajo vuelve a la orden de trabajo (ahí se finaliza).
+      if (r?.ok) router.push(ordenTrabajo ? `/corte/trabajo/${ordenTrabajo.id}#cierre` : `/corte/ordenes/${r.id}`);
       else {
         setErrores(r?.errores ?? ['Ocurrió un error inesperado']);
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -460,6 +525,34 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
         {opciones.colores.map((c) => <option key={c} value={c} />)}
       </datalist>
 
+      {ot ? (
+        /* 1. Hoja de cierre de una orden de trabajo: el tiempo lo cuentan sus subprocesos. */
+        <div className="tarjeta tarjeta-cronometro">
+          <h2 className="paso">
+            <span>1</span> Orden de trabajo OP {ot.op} · Ref. {ot.referencia}
+          </h2>
+          <p style={{ margin: 0 }}>
+            Esta es la hoja de cierre de la orden de trabajo. El <strong>tiempo</strong> y el <strong>personal</strong> salen
+            solos de Trazo, Extendido, Corte y Tiqueteo.
+            {ordenTrabajo && (
+              <> Hasta ahora: <strong>{formatoDuracion(ordenTrabajo.tiempoSegundos)}</strong>
+                {ordenTrabajo.personas?.length > 0 && <> · {ordenTrabajo.personas.map((p) => p.nombre).join(', ')}</>}.</>
+            )}
+          </p>
+          <p className="nota">
+            La hoja llega con lo que ya trae la orden (OP, telas, descripción y los rollos escaneados en Extendido). Completa lo que
+            falta y anota cuántos metros se usaron de cada rollo: eso se descuenta del inventario.{' '}
+            <a href={`/corte/trabajo/${ot.id}`}>Ver la orden de trabajo</a>
+          </p>
+          {rollosTraidos > 0 && (
+            <div className="alerta ok" role="status" style={{ margin: '.6rem 0 0' }}>
+              {rollosTraidos === 1 ? 'Se trajo 1 rollo escaneado' : `Se trajeron ${rollosTraidos} rollos escaneados`} en Extendido al tendido.
+              Anota abajo, en «¿Cuánto se usó de cada rollo?», los metros que se usaron.
+            </div>
+          )}
+        </div>
+      ) : (
+      <>
       {/* 1. Cronómetro: obligatorio y lo primero que se hace. Mide cuánto se demora el corte. */}
       <div className={`tarjeta tarjeta-cronometro${sinIniciar ? ' sin-iniciar' : ''}`}>
         <h2 className="paso">
@@ -474,6 +567,8 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
               : 'En pausa. Si siguen cortando, presiona Continuar.'}
         </p>
       </div>
+      </>
+      )}
 
       {/* Todo lo demás queda bloqueado hasta que inicien el cronómetro. */}
       <fieldset className="orden-bloqueable" disabled={sinIniciar}>
@@ -511,7 +606,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
             {/* La OP la asigna el sistema al guardar (número consecutivo). */}
             <label>OP (orden de producción)</label>
             <div className="id-orden-corte">{d.op || 'Se asigna al guardar'}</div>
-            <div className="nota">La da el sistema.</div>
+            <div className="nota">{ot ? 'La de la orden de trabajo.' : 'La da el sistema.'}</div>
           </div>
           <div className="campo">
             {/* La OP + la referencia forman el ID único de la orden de corte (no se puede repetir). */}
@@ -651,6 +746,11 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
             <strong> Se gastó todo</strong>: eso se descuenta del inventario.
           </p>
         </div>
+        {ot ? (
+          <p className="nota">
+            <strong>Personal:</strong> quienes trabajaron en los subprocesos de la orden de trabajo (se anotan solos).
+          </p>
+        ) : (
         <div className="cortadores-orden">
           <div className="campo" style={{ maxWidth: '12rem' }}>
             <label htmlFor="numCortadores">¿Cuántos cortadores?</label>
@@ -691,6 +791,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
             </div>
           ))}
         </div>
+        )}
         <div className="nota-hoja">
           <strong>Nota:</strong> si los lotes de la tela son diferentes, pedir autorización para cortar.
           <label className="check-linea">

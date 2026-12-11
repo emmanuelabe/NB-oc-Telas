@@ -198,8 +198,11 @@ export function encabezadoPdf({ nombreReporte, contenidoTxt, datosTxt, notaTxt, 
 /** Subtítulo de una sección del reporte (ej. "Rollos usados"). */
 export const subtituloPdf = (texto) => ({ text: texto, bold: true, fontSize: 11, margin: [0, 12, 0, 5] });
 
-/** Arma el PDF (Buffer) en carta vertical, con el pie "Dumesa · reporte · página X de Y". */
-export async function generarPdf({ nombreReporte, asunto, pie, contenido }) {
+/**
+ * Arma el PDF (Buffer) en carta vertical, con el pie "Dumesa · reporte · página X de Y".
+ * imagenes: otras imágenes del reporte ({ nombre: Buffer JPG o PNG }), además del logo.
+ */
+export async function generarPdf({ nombreReporte, asunto, pie, contenido, imagenes = {} }) {
   const logo = await leerLogo();
   const definicion = {
     pageSize: 'LETTER',
@@ -207,7 +210,7 @@ export async function generarPdf({ nombreReporte, asunto, pie, contenido }) {
     pageMargins: [MARGEN, MARGEN, MARGEN, MARGEN + 12],
     info: { title: nombreReporte, subject: asunto, author: EMPRESA.nombre, creator: EMPRESA.nombre },
     defaultStyle: { font: 'Roboto', fontSize: 9, lineHeight: 1.1 },
-    images: logo ? { logo } : {},
+    images: logo ? { ...imagenes, logo } : { ...imagenes },
     content: logo ? contenido : quitarLogo(contenido),
     footer: (pagina, paginas) => ({
       margin: [MARGEN, 14, MARGEN, 0],

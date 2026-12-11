@@ -7,6 +7,9 @@ import VisorFotos from '@/components/VisorFotos';
 import { ROLES } from '@/lib/formato';
 import { clasesFuentes } from '@/lib/fuentes';
 import { contarPorCerrar } from '@/modules/salidas-rollo/service';
+import { contarPendientesTrabajo, contadoresActivos } from '@/modules/ordenes-trabajo/service';
+import { textoSalida } from '@/lib/jornada';
+import AvisoContadores from '@/components/AvisoContadores';
 import './interior.css';
 
 // Los datos siempre se leen en vivo desde la base de datos.
@@ -54,21 +57,36 @@ export default async function AppLayout({ children }) {
 
   // La aplicación se divide en secciones. El administrador entra a todas; cada sección tiene su menú.
   const secciones = [];
+  let contadores = [];
   if (grupos.length) secciones.push({ clave: 'entrada', titulo: 'Entrada de telas', inicio: grupos[0].enlaces[0].href, grupos });
   if (rol === 'ADMIN' || rol === 'CORTE') {
     // Rollos que están en corte y falta anotar cuánto se usó: se avisan en el menú, en Órdenes de corte.
-    const porCerrar = conMenu ? await contarPorCerrar() : 0;
+    // Órdenes de trabajo que Diseño montó y nadie ha iniciado: también se avisan.
+    // (Si la base aún no tiene las tablas de órdenes de trabajo, el aviso queda en 0 y el resto del menú sigue).
+    // Contadores de la sala que están corriendo: se avisan arriba en todas las pantallas.
+    const [porCerrar, pendientesTrabajo, activos] = conMenu
+      ? await Promise.all([contarPorCerrar(), contarPendientesTrabajo().catch(() => 0), contadoresActivos().catch(() => [])])
+      : [0, 0, []];
+    contadores = activos;
     secciones.push({
       clave: 'corte',
       titulo: 'Corte',
-      inicio: '/corte/ordenes',
+      inicio: '/corte/trabajo',
       prefijos: ['/corte'],
       grupos: [
         {
-          titulo: 'Corte',
+          titulo: 'Sala de corte',
+          enlaces: [
+            { href: '/corte/trabajo', texto: 'Órdenes de trabajo', aviso: pendientesTrabajo },
+            ...(rol === 'ADMIN' ? [{ href: '/corte/trabajo/nueva', texto: 'Nueva orden de trabajo' }] : []),
+            { href: '/corte/fichas', texto: 'Buscar fichas técnicas' },
+          ],
+        },
+        {
+          titulo: 'Hojas de corte',
           enlaces: [
             { href: '/corte/ordenes', texto: 'Órdenes de corte', aviso: porCerrar },
-            { href: '/corte/ordenes/nueva', texto: 'Nueva orden' },
+            { href: '/corte/ordenes/nueva', texto: 'Nueva orden de corte' },
           ],
         },
         { titulo: 'Personal', enlaces: [{ href: '/corte/cortadores', texto: 'Cortadores' }] },
@@ -88,6 +106,7 @@ export default async function AppLayout({ children }) {
       <main className="app-principal">
         <div className="app-pagina">
           {conMenu && <Migas secciones={secciones} />}
+          {contadores.length > 0 && <AvisoContadores lista={contadores} ahoraServidor={Date.now()} salida={textoSalida()} />}
           <Suspense fallback={null}>
             <AvisoClaveCambiada />
           </Suspense>
