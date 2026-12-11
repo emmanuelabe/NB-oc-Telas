@@ -1,17 +1,17 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { obtenerEtiquetasOrden } from '@/modules/recepcion/service';
-import { qrPedidoSvg, qrRolloSvg } from '@/lib/qr';
+import { qrRolloSvg } from '@/lib/qr';
 import { formatoNumero, idRollo } from '@/lib/formato';
 import EtiquetaQR from './EtiquetaQR';
 import BotonImprimir from './BotonImprimir';
 
 /**
- * Hoja de etiquetas QR de una orden. Cada tela del pedido tiene su propio QR (distingue
- * referencia, color y pedido): al escanearlo se ve la información de la tela y del pedido.
- * Orden verificada: una etiqueta por rollo recibido. Sin verificar: una por tela.
+ * Hoja de etiquetas QR de una orden: solo QR por rollo. Cada rollo recibido tiene su propio QR
+ * (NB-ROLLO:<id>) con su tela, color, número y metros. Antes de verificar el pedido no hay
+ * etiquetas, porque aún no se sabe cuántos rollos llegaron.
  */
-export default async function EtiquetasOrden({ id, volver, copias = 1 }) {
+export default async function EtiquetasOrden({ id, volver }) {
   const idNumero = Number(id);
   if (!Number.isInteger(idNumero) || idNumero <= 0) notFound();
   const datos = await obtenerEtiquetasOrden(idNumero);
@@ -20,7 +20,6 @@ export default async function EtiquetasOrden({ id, volver, copias = 1 }) {
   const telas = await Promise.all(
     datos.telas.map(async (t) => ({
       ...t,
-      svg: await qrPedidoSvg(t.ordenDetalleId),
       // Cada rollo recibido tiene su propio QR.
       rollos: await Promise.all(t.rollos.map(async (r) => ({ ...r, svg: await qrRolloSvg(r.id) }))),
     })),
@@ -42,16 +41,7 @@ export default async function EtiquetasOrden({ id, volver, copias = 1 }) {
             `Llegó: ${datos.fechaLlegada}`,
           ],
         }))
-      : Array.from({ length: copias }, (_, k) => ({
-          clave: `${t.ordenDetalleId}-${k}`,
-          t,
-          svg: t.svg,
-          lineas: [
-            `Pedido: ${formatoNumero(t.metrajePedido)} m`,
-            `OC ${datos.numero} · ${datos.proveedor}`,
-            `Compra: ${datos.fechaCompra}`,
-          ],
-        })),
+      : [],
   );
 
   return (
@@ -64,20 +54,15 @@ export default async function EtiquetasOrden({ id, volver, copias = 1 }) {
         {etiquetas.length} etiqueta{etiquetas.length === 1 ? '' : 's'}
         {datos.fechaLlegada
           ? ', una por cada rollo recibido: cada rollo tiene su propio QR. Al escanearlo la primera vez el rollo queda registrado en su tela; después solo muestra su información.'
-          : '. Cada tela del pedido tiene su QR (según su color). Cuando el pedido se verifique, aquí saldrá un QR por cada rollo.'}
+          : '. Los QR salen cuando se verifique el pedido: uno por cada rollo que llegó.'}
       </p>
-      {!datos.fechaLlegada && (
-        <form method="get" className="tarjeta filtros no-imprimir">
-          <div className="campo">
-            <label htmlFor="copias">Etiquetas por cada tela (ej. cuántos rollos llegaron)</label>
-            <input id="copias" name="copias" type="number" min="1" max="60" defaultValue={copias} />
-          </div>
-          <button type="submit" className="secundario">Actualizar</button>
-        </form>
-      )}
 
       {etiquetas.length === 0 ? (
-        <div className="tarjeta vacio">Esta orden no tiene telas para etiquetar.</div>
+        <div className="tarjeta vacio">
+          {datos.fechaLlegada
+            ? 'Esta orden no tiene rollos para etiquetar.'
+            : 'Aún no hay QR: cada rollo tiene su propio QR, y salen cuando se verifica el pedido (al registrar los rollos que llegaron).'}
+        </div>
       ) : (
         <>
           <div className="no-imprimir" style={{ marginBottom: '1rem' }}>

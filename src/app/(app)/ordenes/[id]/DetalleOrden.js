@@ -6,7 +6,6 @@ import { MIN_JUSTIFICACION } from '@/modules/ordenes-compra/validation';
 import { obtenerRecepcion } from '@/modules/recepcion/service';
 import { formatoMoneda, formatoNumero, ESTADOS_ORDEN, RESULTADOS_RECEPCION, resultadoTela, MOTIVOS_DEVOLUCION, formatoFechaHora, ESTADOS_FINALES } from '@/lib/formato';
 import { TOLERANCIA } from '@/lib/reglas';
-import { qrPedidoSvg } from '@/lib/qr';
 import EstadoForm from './EstadoForm';
 import EtiquetaEstado from '@/components/EtiquetaEstado';
 import Justificacion from '@/components/Justificacion';
@@ -41,8 +40,6 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
   if (!orden) notFound();
 
   const [recepcion, cambios] = await Promise.all([obtenerRecepcion(orden.id), listarCambiosEstado(orden.id)]);
-  // QR de cada tela del pedido: al escanearlo se ve solo esa tela en este pedido.
-  const qrs = Object.fromEntries(await Promise.all(orden.detalles.map(async (d) => [d.id, await qrPedidoSvg(d.id)])));
   const accionEstado = cambiarEstadoAction.bind(null, orden.id);
   // Se puede recibir parcialmente si en la verificación hubo telas aceptadas y telas devueltas.
   const puedeParcial =
@@ -162,7 +159,6 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
         <table className="tabla-apilable">
           <thead>
             <tr>
-              <th>QR</th>
               <th>Tela</th>
               <th className="num">Pedido (m)</th>
               <th className="num">Precio / m</th>
@@ -182,18 +178,6 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
               const noSePaga = d.recibida === false;
               return (
                 <tr key={d.id} className={noSePaga ? 'fila-no-recibida' : ''}>
-                  <td data-label="QR">
-                    {llegada?.resultado === 'DEVUELTA' ? (
-                      <span className="nota" title="La tela se devolvió: no lleva QR ni entra al inventario">Sin QR (devuelta)</span>
-                    ) : (
-                      <div
-                        className="qr-tabla qr-ampliable"
-                        data-titulo={`QR de ${d.referencia} · ${orden.numero}`}
-                        title="Toca para ver el QR en grande"
-                        dangerouslySetInnerHTML={{ __html: qrs[d.id] }}
-                      />
-                    )}
-                  </td>
                   <td data-label="Tela" className="celda-titulo">
                     <RefConFoto tela={d} />
                     <div className="nota">{d.nombre}</div>
@@ -282,20 +266,20 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
           </tbody>
           <tfoot>
             <tr className="fila-total">
-              <td colSpan={4}>Valor total del pedido</td>
+              <td colSpan={3}>Valor total del pedido</td>
               <td className="num">{formatoMoneda(orden.valorTotal)}</td>
               {recepcion && <td colSpan={3} />}
             </tr>
             {pagoDefinido && orden.valorAPagar !== orden.valorTotal && (
               <tr>
-                <td colSpan={4}>No se paga (telas o rollos no recibidos)</td>
+                <td colSpan={3}>No se paga (telas o rollos no recibidos)</td>
                 <td className="num">− {formatoMoneda(orden.valorTotal - orden.valorAPagar)}</td>
                 {recepcion && <td colSpan={3} />}
               </tr>
             )}
             {pagoDefinido && orden.valorAPagar !== orden.valorTotal && (
               <tr className="fila-total">
-                <td colSpan={4}>
+                <td colSpan={3}>
                   <strong>Valor a pagar</strong> <span className="nota">(solo lo recibido)</span>
                 </td>
                 <td className="num" style={{ color: 'var(--primario)' }}>{formatoMoneda(orden.valorAPagar)}</td>
