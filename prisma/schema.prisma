@@ -529,3 +529,16 @@ model SalidaRollo {
   @@index([cerradoEn])
   @@map("salidas_rollo")
 }
+
+// Fotos de la app (telas, llegadas de pedidos, fichas técnicas) guardadas en la base de datos,
+// para que se vean en cualquier computador que use la misma base. La URL sigue siendo
+// /api/uploads/<nombre>. Las fotos viejas que solo están en el disco (carpeta uploads) se
+// suben aquí con `npm run fotos:subir` o solas la primera vez que se ven desde ese computador.
+model Imagen {
+  nombre   String   @id @db.VarChar(60) // ej.: 3f2c…-….jpg
+  tipo     String   @db.VarChar(20)     // image/jpeg, image/png, image/webp
+  datos    Bytes
+  creadoEn DateTime @default(now()) @map("creado_en")
+
+  @@map("imagenes")
+}

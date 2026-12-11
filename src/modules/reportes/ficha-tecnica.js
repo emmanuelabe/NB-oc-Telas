@@ -1,8 +1,6 @@
 // Ficha técnica / orden de trabajo en PDF y en Excel (carta vertical): la misma ficha de Diseño con lo
 // que llenó Corte. Los datos vienen de fichaParaImprimir (src/lib/ficha.js), igual que la página.
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { UPLOAD_DIR, URL_BASE, nombreArchivoSeguro } from '@/lib/uploads';
+import { URL_BASE, nombreArchivoSeguro, leerImagen } from '@/lib/uploads';
 import { formatoDuracion } from '@/lib/corte';
 import { numeroFicha, textoFaltante } from '@/lib/ficha';
 import { ESTADOS_TRABAJO } from '@/lib/trabajo';
@@ -19,12 +17,9 @@ async function leerImagenes(imagenes) {
   for (const img of imagenes) {
     const nombre = img.url?.startsWith(URL_BASE) ? nombreArchivoSeguro(img.url.slice(URL_BASE.length)) : null;
     if (!nombre || nombre.endsWith('.webp')) continue;
-    try {
-      const buffer = await readFile(path.join(UPLOAD_DIR, nombre));
-      leidas.push({ ...img, buffer, extension: nombre.endsWith('.png') ? 'png' : 'jpeg', tamano: tamanoImagen(buffer) });
-    } catch {
-      // Si la foto ya no está en el disco, la ficha sale sin ella.
-    }
+    const buffer = await leerImagen(nombre).catch(() => null);
+    // Si la foto no está ni en la base ni en el disco, la ficha sale sin ella.
+    if (buffer) leidas.push({ ...img, buffer, extension: nombre.endsWith('.png') ? 'png' : 'jpeg', tamano: tamanoImagen(buffer) });
   }
   return leidas;
 }
