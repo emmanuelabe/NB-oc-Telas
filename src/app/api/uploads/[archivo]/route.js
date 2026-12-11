@@ -1,25 +1,21 @@
-import { readFile } from 'fs/promises';
-import path from 'path';
-import { UPLOAD_DIR, TIPOS_CONTENIDO, nombreArchivoSeguro } from '@/lib/uploads';
+import { TIPOS_CONTENIDO, nombreArchivoSeguro, leerImagen } from '@/lib/uploads';
 
-// Sirve las fotos de telas guardadas en la carpeta "uploads".
+// Sirve las fotos (de la base de datos; las viejas, del disco de este computador).
 // El middleware ya exige sesión iniciada para llegar aquí.
 export async function GET(_request, { params }) {
   const { archivo } = await params;
   const nombre = nombreArchivoSeguro(archivo);
   if (!nombre) return new Response('No encontrado', { status: 404 });
 
-  try {
-    const contenido = await readFile(path.join(UPLOAD_DIR, nombre));
-    const extension = nombre.split('.').pop();
-    return new Response(contenido, {
-      headers: {
-        'Content-Type': TIPOS_CONTENIDO[extension],
-        'Cache-Control': 'private, max-age=31536000, immutable',
-      },
-    });
-  } catch (e) {
-    console.error(`[fotos] no se pudo leer ${path.join(UPLOAD_DIR, nombre)}:`, e?.code || e?.message || e);
-    return new Response('No encontrado', { status: 404 });
-  }
+  const contenido = await leerImagen(nombre).catch((e) => {
+    console.error(`[fotos] no se pudo leer ${nombre}:`, e?.code || e?.message || e);
+    return null;
+  });
+  if (!contenido) return new Response('No encontrado', { status: 404 });
+  return new Response(contenido, {
+    headers: {
+      'Content-Type': TIPOS_CONTENIDO[nombre.split('.').pop()],
+      'Cache-Control': 'private, max-age=31536000, immutable',
+    },
+  });
 }

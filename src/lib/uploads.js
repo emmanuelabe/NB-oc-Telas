@@ -1,10 +1,13 @@
-import { mkdir, writeFile, unlink } from 'fs/promises';
+import { readFile, unlink } from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
+import { prisma } from '@/lib/prisma';
 
-// Las fotos se guardan en disco; en la base de datos solo queda la ruta.
-// UPLOAD_DIR puede ser relativa al proyecto ("uploads") o absoluta (en Railway: "/data/uploads",
-// el disco permanente del servicio).
+// Las fotos se guardan EN LA BASE DE DATOS (tabla imagenes), así se ven en cualquier computador
+// que use la misma base. La URL es /api/uploads/<nombre>.
+// Antes se guardaban en disco (carpeta UPLOAD_DIR): esas fotos viejas se siguen leyendo de ahí y se
+// pasan a la base solas la primera vez que se ven (o con `npm run fotos:subir`).
+// UPLOAD_DIR puede ser relativa al proyecto ("uploads") o absoluta (en Railway: "/data/uploads").
 // Se limpian espacios y comillas por si la variable se escribió como `UPLOAD_DIR = "/data/uploads"`.
 const carpetaConfigurada = (process.env.UPLOAD_DIR || '').trim().replace(/^["']|["']$/g, '').trim();
 export const UPLOAD_DIR = path.resolve(process.cwd(), carpetaConfigurada || 'uploads');
@@ -28,11 +31,9 @@ export function validarImagen(archivo) {
 export async function guardarImagen(archivo) {
   const nombre = `${crypto.randomUUID()}.${TIPOS[archivo.type]}`;
   try {
-    await mkdir(UPLOAD_DIR, { recursive: true });
-    await writeFile(path.join(UPLOAD_DIR, nombre), Buffer.from(await archivo.arrayBuffer()));
+    await prisma.imagen.create({ data: { nombre, tipo: archivo.type, datos: Buffer.from(await archivo.arrayBuffer()) } });
   } catch (e) {
-    // Queda en los logs del servidor (en Railway: Deploy Logs) con la carpeta exacta.
-    console.error(`No se pudo guardar la foto en "${UPLOAD_DIR}":`, e?.code || '', e?.message || e);
+    console.error(`No se pudo guardar la foto ${nombre} en la base de datos:`, e?.code || '', e?.message || e);
     throw new Error('No se pudo guardar la foto en el servidor.');
   }
   return URL_BASE + nombre;
@@ -41,7 +42,29 @@ export async function guardarImagen(archivo) {
 export async function eliminarImagen(url) {
   if (!url?.startsWith(URL_BASE)) return;
   const nombre = path.basename(url);
+  await prisma.imagen.deleteMany({ where: { nombre } }).catch(() => {});
   await unlink(path.join(UPLOAD_DIR, nombre)).catch(() => {});
+}
+
+/**
+ * Lee una foto por su nombre: primero de la base; si no está, del disco de este computador
+ * (fotos viejas) y, si la encuentra ahí, la sube a la base para que los demás también la vean.
+ * Devuelve el Buffer o null.
+ */
+export async function leerImagen(nombre) {
+  if (!nombreArchivoSeguro(nombre)) return null;
+  const enBase = await prisma.imagen.findUnique({ where: { nombre }, select: { datos: true } });
+  if (enBase) return Buffer.from(enBase.datos);
+  try {
+    const contenido = await readFile(path.join(UPLOAD_DIR, nombre));
+    const tipo = TIPOS_CONTENIDO[nombre.split('.').pop()];
+    await prisma.imagen
+      .create({ data: { nombre, tipo, datos: contenido } })
+      .catch(() => {}); // si otro la subió al mismo tiempo, no pasa nada
+    return contenido;
+  } catch {
+    return null;
+  }
 }
 
 /** Evita que se pidan archivos fuera de la carpeta de fotos. */

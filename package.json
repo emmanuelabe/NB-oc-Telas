@@ -13,6 +13,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
+    "fotos:subir": "node scripts/subir-fotos.mjs",
     "postinstall": "prisma generate",
     "start:railway": "prisma migrate deploy && node prisma/seed.js --opcional && next start"
   },
