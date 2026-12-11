@@ -19,6 +19,7 @@ import {
 } from '@/lib/corte';
 import Temporizador from '@/components/Temporizador';
 import { calcularUso } from '@/modules/salidas-rollo/saldo';
+import { leerCodigoQr, slugTipo } from '@/lib/reglas';
 // La misma cámara del escáner de Telas (lee el QR con la cámara del celular o del computador).
 import { Camara, avisar } from '@/app/(app)/telas/escanear/EscanerInventario';
 
@@ -108,6 +109,8 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
   const [verRollo, setVerRollo] = useState(null);
   // Campo de escaneo del QR en "Datos de la orden": lo escrito, el aviso de error y el de éxito.
   const [escaneo, setEscaneo] = useState({ texto: '', error: '', ok: '' });
+  // Si se escanea el QR de una tela (no de un rollo): sus rollos del inventario, para escoger cuál se usa.
+  const [elegirRollo, setElegirRollo] = useState(null);
   // Cámara para escanear el QR del rollo (se prende con el botón) y su pausa tras cada lectura.
   const [camaraAbierta, setCamaraAbierta] = useState(false);
   const [pausaCamara, setPausaCamara] = useState(false);
@@ -214,6 +217,10 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
       cambiarFila('tendidos', i, { nuevoRollo: '', errorRollo: `${info.codigo} está en corte en la orden ${info.enCorte}: primero anoten allá cuánto se usó` });
       return true;
     }
+    if (info.metros === 0) {
+      cambiarFila('tendidos', i, { nuevoRollo: '', errorRollo: `${info.codigo} ya se gastó todo (0 m)` });
+      return true;
+    }
     const rollos = [...t.rollos, { tipo: info.tipo, id: info.id, ...usoVacio }];
     cambiarFila('tendidos', i, {
       rollos,
@@ -238,12 +245,51 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
     if (!String(texto ?? '').trim()) return false;
     const leido = leerCodigoRollo(texto);
     const info = leido ? rollosPorClave.get(`${leido.tipo}-${leido.id}`) : null;
+    // QR de una tela en su color ("NB-COLOR:<id>") o de la tela de un pedido ("NB-PED:<id>"):
+    // no dice qué rollo es, así que se agrega la tela y se muestran sus rollos para escoger.
+    if (!info && !leido) {
+      const qr = leerCodigoQr(texto);
+      const todos = opciones.rollos ?? [];
+      let tela = null; // { referencia, color } (color null = todos los colores de la referencia)
+      let candidatos = [];
+      if (qr?.telaId) {
+        tela = (opciones.catalogo ?? []).find((t) => t.id === qr.telaId) ?? null;
+        if (tela) candidatos = todos.filter((r) => mismaTela(r, { tela: tela.referencia, color: tela.color }));
+      } else if (qr?.ordenDetalleId) {
+        candidatos = todos.filter((r) => r.ordenDetalleId === qr.ordenDetalleId);
+        if (candidatos.length) tela = { referencia: candidatos[0].tela, color: candidatos[0].color };
+      } else if (qr?.tipo || qr?.referencia) {
+        // QR de la referencia (NB-TIPO / NB-TELA) o el nombre escrito: todos sus colores.
+        const ref = (opciones.telas ?? []).find((t) => (qr.tipo ? slugTipo(t) === qr.tipo : t.toUpperCase() === qr.referencia));
+        if (ref) {
+          tela = { referencia: ref, color: null };
+          candidatos = todos.filter((r) => r.tela === ref);
+        }
+      }
+      if (tela) {
+        candidatos = candidatos.filter((r) => !usados.has(`${r.tipo}-${r.id}`) && !r.enCorte && r.metros !== 0);
+        if (!d.telas.includes(tela.referencia)) ponerTelas([...d.telas, tela.referencia]);
+        setD((x) => ({ ...x, referencia: x.referencia || tela.referencia }));
+        const nombre = tela.color === null ? tela.referencia : nombreTela(tela.referencia, tela.color);
+        setElegirRollo(candidatos.length ? { nombre, rollos: candidatos } : null);
+        setEscaneo({
+          texto: '',
+          error: candidatos.length ? '' : `Ese QR es de la tela ${nombre}, no de un rollo, y no hay rollos libres de esa tela en el inventario`,
+          ok: candidatos.length ? `Ese QR es de la tela ${nombre}: escoge abajo cuál rollo se usa (o escanea el QR del rollo)` : '',
+        });
+        return candidatos.length > 0;
+      }
+    }
     if (!info) {
       setEscaneo({ texto: '', error: `${String(texto).trim()} no está en el inventario de telas`, ok: '' });
       return false;
     }
     if (usados.has(`${info.tipo}-${info.id}`)) {
       setEscaneo({ texto: '', error: `${info.codigo} ya está registrado en esta orden`, ok: '' });
+      return false;
+    }
+    if (info.metros === 0) {
+      setEscaneo({ texto: '', error: `${info.codigo} (${nombreTela(info.tela, info.color)}) ya se gastó todo: tiene 0 m`, ok: '' });
       return false;
     }
     if (info.enCorte) {
@@ -273,6 +319,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
     });
     const metros = info.metros === null || info.metros === undefined ? 'sin metros' : `${formatoNumero(info.metros)} m`;
     setEscaneo({ texto: '', error: '', ok: `${info.codigo} registrado: ${nombreTela(info.tela, info.color)} · ${metros}` });
+    setElegirRollo(null);
     return true;
   };
   // Lectura con la cámara: pita (bien o mal) y espera un momento para no leer dos veces el mismo QR.
@@ -290,7 +337,7 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
   }, []);
   // Rollos que se ofrecen para una tela: los de esa tela (si coincide alguno) que no estén ya en el tendido.
   const rollosParaTela = (t) => {
-    const libres = (opciones.rollos ?? []).filter((r) => !usados.has(`${r.tipo}-${r.id}`) && !r.enCorte);
+    const libres = (opciones.rollos ?? []).filter((r) => !usados.has(`${r.tipo}-${r.id}`) && !r.enCorte && r.metros !== 0);
     if (!t.tela) return [];
     // Solo los rollos de esa tela exacta (referencia + color).
     return libres.filter((r) => mismaTela(r, t));
@@ -541,6 +588,23 @@ export default function OrdenCorteForm({ inicial = null, hoy, opciones, guardar,
             {camaraAbierta && <Camara onLeer={onLeerCamara} pausado={pausaCamara} />}
             {escaneo.error && <div className="texto-error">{escaneo.error}</div>}
             {!escaneo.error && escaneo.ok && <div className="nota">✓ {escaneo.ok}</div>}
+            {elegirRollo && (
+              <div className="elegir-color" style={{ marginTop: '.5rem' }}>
+                <p>Rollos de {elegirRollo.nombre} en el inventario:</p>
+                <div className="opciones-color">
+                  {elegirRollo.rollos
+                    .filter((r) => !usados.has(`${r.tipo}-${r.id}`))
+                    .map((r) => (
+                      <button key={`${r.tipo}-${r.id}`} type="button" className="secundario" onClick={() => escanearRollo(r.codigo)}>
+                        {r.codigo}
+                        {r.metros !== null && r.metros !== undefined ? ` · ${formatoNumero(r.metros)} m` : ''}
+                        {r.pedido ? ` · OC ${r.pedido}` : ''}
+                      </button>
+                    ))}
+                  <button type="button" className="quitar-trazo" aria-label="Cerrar" onClick={() => setElegirRollo(null)}>✕</button>
+                </div>
+              </div>
+            )}
           </div>
           {usoRollos.length > 0 ? (
             <div className="tabla-hoja">

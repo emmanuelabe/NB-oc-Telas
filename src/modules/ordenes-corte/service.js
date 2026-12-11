@@ -59,6 +59,7 @@ const SELECT_ROLLO = {
       _count: { select: { rollos: true } },
       ordenDetalle: {
         select: {
+          id: true, // línea del pedido: su QR ("NB-PED:<id>") sirve para buscar sus rollos
           tela: { select: { referencia: true, color: true } },
           orden: { select: { numero: true, estado: true, proveedor: { select: { nombre: true } } } },
         },
@@ -97,6 +98,7 @@ const rolloPedido = (r, ordenId = null) => ({
   metros: metrosParaOrden(r.metraje, r.salidas, ordenId),
   llegoCon: Number(r.metraje),
   pedido: r.detalle.ordenDetalle.orden.numero,
+  ordenDetalleId: r.detalle.ordenDetalle.id,
   proveedor: r.detalle.ordenDetalle.orden.proveedor.nombre,
   numero: r.numero,
   total: r.detalle._count.rollos,
@@ -550,7 +552,7 @@ export async function opcionesBusquedaCorte() {
 export async function opcionesOrdenCorte() {
   const [cortadores, telas, rollos, sinOc] = await Promise.all([
     prisma.cortador.findMany({ where: { activo: true }, orderBy: { nombre: 'asc' }, select: { id: true, nombre: true, cargo: true } }),
-    prisma.tela.findMany({ where: { activa: true }, orderBy: [{ referencia: 'asc' }, { color: 'asc' }], select: { referencia: true, color: true } }),
+    prisma.tela.findMany({ where: { activa: true }, orderBy: [{ referencia: 'asc' }, { color: 'asc' }], select: { id: true, referencia: true, color: true } }),
     // Rollos que entraron al inventario: no devueltos, de telas aceptadas en pedidos recibidos.
     prisma.recepcionRollo.findMany({
       where: {
@@ -560,21 +562,22 @@ export async function opcionesOrdenCorte() {
           ordenDetalle: { orden: { estado: { in: ['RECIBIDA', 'RECIBIDA_PARCIAL', 'POR_VERIFICAR'] } } },
         },
       },
+      // Todos los rollos ingresados (sin límite), para que el escáner de la orden reconozca cualquiera.
       orderBy: { id: 'desc' },
-      take: 2000,
       select: SELECT_ROLLO,
     }),
-    prisma.rolloSinOc.findMany({ orderBy: { id: 'desc' }, take: 500, select: SELECT_SIN_OC }),
+    prisma.rolloSinOc.findMany({ orderBy: { id: 'desc' }, select: SELECT_SIN_OC }),
   ]);
   return {
     cortadores,
     telas: [...new Set(telas.map((t) => t.referencia))],
     // Cada tela del catálogo (referencia + color): en el tendido solo se escogen las de la referencia de la orden.
-    catalogo: telas.map((t) => ({ referencia: t.referencia, color: t.color ?? '' })),
+    // El id sirve para el QR de la tela en su color ("NB-COLOR:<id>").
+    catalogo: telas.map((t) => ({ id: t.id, referencia: t.referencia, color: t.color ?? '' })),
     colores: [...new Set(telas.map((t) => t.color).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
-    // Con los metros que le quedan a cada rollo; los que ya se gastaron todos no se ofrecen.
-    // Los que están en corte en otra orden sí van (marcados con enCorte), para avisar al escanearlos.
-    rollos: [...rollos.map((r) => rolloPedido(r)), ...sinOc.map((r) => rolloSinOc(r))].filter((r) => r.metros === null || r.metros > 0),
+    // Todos, con los metros que le quedan a cada rollo. Los gastados (0 m) van para avisar al
+    // escanearlos, pero no se ofrecen; los que están en corte en otra orden van marcados con enCorte.
+    rollos: [...rollos.map((r) => rolloPedido(r)), ...sinOc.map((r) => rolloSinOc(r))],
   };
 }
 
