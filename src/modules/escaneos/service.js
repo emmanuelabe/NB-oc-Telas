@@ -330,6 +330,8 @@ export async function rollosRegistrados(telaIds, limite = 300) {
     ...estadoEnBodega(e.rollo ?? e.rolloSinOc),
     id: e.id,
     codigo: e.rollo ? idRollo(e.rollo.id) : idRolloSinOc(e.rolloSinOc.id),
+    rolloId: e.rollo?.id ?? null, // para su QR (NB-ROLLO:<id>)
+    rolloSinOcId: e.rolloSinOc?.id ?? null, // para su QR (NB-SOC:<id>)
     sinOc: !e.rollo,
     referencia: e.tela.referencia,
     color: e.tela.color,

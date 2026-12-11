@@ -8,7 +8,7 @@ import NuevaTelaForm from './NuevaTelaForm';
 import ListaTelas from './ListaTelas';
 import CambiarFoto from './CambiarFoto';
 import BotonActivaTela from './BotonActivaTela';
-import { qrColorSvg } from '@/lib/qr';
+import { qrRolloSvg, qrSinOcSvg } from '@/lib/qr';
 import { rollosRegistrados } from '@/modules/escaneos/service';
 
 export const metadata = { title: 'Inventario Telas · Nauty Blue' };
@@ -47,10 +47,10 @@ export default async function TelasPage({ searchParams }) {
   // En bodega: los que no están en corte ni agotados, con su saldo (lo que queda después de cortar).
   const enBodega = rollos.filter((r) => r.estado === 'bodega');
   const metrosRollos = enBodega.reduce((s, r) => s + (r.saldo ?? 0), 0);
-  // Cada color de la tela tiene su propio QR.
-  const qrs = elegida
-    ? Object.fromEntries(await Promise.all(colores.map(async (c) => [c.id, await qrColorSvg(c.id)])))
-    : {};
+  // Cada rollo tiene su propio QR (el mismo de su etiqueta de verificación).
+  const qrs = Object.fromEntries(
+    await Promise.all(rollos.map(async (r) => [r.id, await (r.rolloId ? qrRolloSvg(r.rolloId) : qrSinOcSvg(r.rolloSinOcId))])),
+  );
   const extra = `${busqueda ? `&q=${encodeURIComponent(busqueda)}` : ''}${proveedor ? `&prov=${encodeURIComponent(proveedor)}` : ''}`;
   const enlace = (telaId) => `/telas?tipo=${elegida.slug}${telaId ? `&tela=${telaId}` : ''}${extra}`;
 
@@ -108,7 +108,6 @@ export default async function TelasPage({ searchParams }) {
                     <table className="tabla-apilable">
                       <thead>
                         <tr>
-                          <th>QR</th>
                           <th>Color</th>
                           <th>Referencia</th>
                           <th></th>
@@ -117,14 +116,6 @@ export default async function TelasPage({ searchParams }) {
                       <tbody>
                         {colores.map((c) => (
                           <tr key={c.id} className={c.activa ? '' : 'tela-inactiva'}>
-                            <td data-label="QR">
-                              <div
-                                className="qr-tabla qr-ampliable"
-                                data-titulo={`QR de ${c.referencia}${c.color ? ` · ${c.color}` : ''}`}
-                                title="Toca para ver el QR en grande"
-                                dangerouslySetInnerHTML={{ __html: qrs[c.id] }}
-                              />
-                            </td>
                             <td data-label="Color" className="celda-titulo">
                               <span className="ref-con-foto">
                                 {c.fotoUrl ? <img src={c.fotoUrl} alt={c.etiqueta} /> : <span className="sin-foto-mini" />}
@@ -171,10 +162,17 @@ export default async function TelasPage({ searchParams }) {
                   </div>
                 )}
 
-                <h2>
-                  Rollos{colorElegido ? ` · ${colorElegido.etiqueta}` : ''} ({enBodega.length} en bodega
-                  {rollos.length > enBodega.length ? ` de ${rollos.length}` : ''})
-                </h2>
+                <div className="encabezado" style={{ marginBottom: '.5rem' }}>
+                  <h2 style={{ margin: 0 }}>
+                    Rollos{colorElegido ? ` · ${colorElegido.etiqueta}` : ''} ({enBodega.length} en bodega
+                    {rollos.length > enBodega.length ? ` de ${rollos.length}` : ''})
+                  </h2>
+                  {rollos.some((r) => r.estado !== 'agotado') && (
+                    <Link href={`/telas/qr-rollos?telas=${idsFiltro.join(',')}`} className="boton secundario pequeno">
+                      🏷 Imprimir QR de estos rollos
+                    </Link>
+                  )}
+                </div>
                 <div className="tarjeta tabla-contenedor" style={{ padding: 0 }}>
                   {rollos.length === 0 ? (
                     <p className="vacio">
@@ -185,6 +183,7 @@ export default async function TelasPage({ searchParams }) {
                     <table className="tabla-apilable">
                       <thead>
                         <tr>
+                          <th>QR</th>
                           <th>ID</th>
                           <th>Color</th>
                           <th>Rollo</th>
@@ -197,6 +196,14 @@ export default async function TelasPage({ searchParams }) {
                       <tbody>
                         {rollos.map((r) => (
                           <tr key={r.id}>
+                            <td data-label="QR">
+                              <div
+                                className="qr-tabla qr-ampliable"
+                                data-titulo={`QR del rollo ${r.codigo}`}
+                                title="Toca para ver el QR en grande"
+                                dangerouslySetInnerHTML={{ __html: qrs[r.id] }}
+                              />
+                            </td>
                             <td data-label="ID" className="celda-titulo">{r.codigo}</td>
                             <td data-label="Color">{r.color ?? r.referencia}</td>
                             <td data-label="Rollo">{r.rollo ? `${r.rollo} de ${r.totalRollos}` : '—'}</td>
@@ -229,7 +236,7 @@ export default async function TelasPage({ searchParams }) {
                       </tbody>
                       <tfoot>
                         <tr>
-                          <td colSpan={3}>Total en bodega</td>
+                          <td colSpan={4}>Total en bodega</td>
                           <td className="num">{formatoNumero(redondear(metrosRollos))} m</td>
                           <td colSpan={3} />
                         </tr>
