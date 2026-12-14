@@ -281,6 +281,7 @@ export default function OrdenCorteForm({
   };
 
   // Agrega un rollo a una tela (escrito, escogido de la lista o escaneado con la pistola).
+  // Devuelve true si quedó agregado (para el pitido de bien o de error).
   const agregarRollo = (i, texto) => {
     // El Enter que manda la pistola después de un código ya agregado llega vacío: no borra el aviso.
     if (!String(texto ?? '').trim()) return false;
@@ -293,7 +294,8 @@ export default function OrdenCorteForm({
     const leido = leerCodigoRollo(texto);
     const info = leido ? rollosPorClave.get(`${leido.tipo}-${leido.id}`) : null;
     if (!info) {
-      cambiarFila('tendidos', i, { nuevoRollo: texto, errorRollo: texto.trim() ? 'No está en el inventario' : '' });
+      // El campo queda limpio: si no, el siguiente código de la pistola se pegaría al incorrecto.
+      cambiarFila('tendidos', i, { nuevoRollo: '', errorRollo: `Código incorrecto: "${texto.trim()}" no es de ningún rollo del inventario` });
       return false;
     }
     // El rollo debe ser de la tela escogida en esa fila.
@@ -302,20 +304,20 @@ export default function OrdenCorteForm({
         nuevoRollo: '',
         errorRollo: `${info.codigo} es de ${nombreTela(info.tela, info.color)}, no de ${nombreTela(t.tela, t.color)}`,
       });
-      return true;
+      return false;
     }
     if (usados.has(`${info.tipo}-${info.id}`)) {
       cambiarFila('tendidos', i, { nuevoRollo: '', errorRollo: `${info.codigo} ya está en el tendido` });
-      return true;
+      return false;
     }
     // Un rollo en corte en otra orden no se puede usar hasta que allá anoten cuánto se usó.
     if (info.enCorte) {
       cambiarFila('tendidos', i, { nuevoRollo: '', errorRollo: `${info.codigo} está en corte en la orden ${info.enCorte}: primero anoten allá cuánto se usó` });
-      return true;
+      return false;
     }
     if (info.metros === 0) {
       cambiarFila('tendidos', i, { nuevoRollo: '', errorRollo: `${info.codigo} ya se gastó todo (0 m)` });
-      return true;
+      return false;
     }
     const rollos = [...t.rollos, { tipo: info.tipo, id: info.id, ...usoVacio }];
     cambiarFila('tendidos', i, {
@@ -380,7 +382,7 @@ export default function OrdenCorteForm({
       }
     }
     if (!info) {
-      setEscaneo({ texto: '', error: `${String(texto).trim()} no está en el inventario de telas`, ok: '' });
+      setEscaneo({ texto: '', error: `Código incorrecto: "${String(texto).trim()}" no es de ningún rollo del inventario de telas. No se registró nada.`, ok: '' });
       return false;
     }
     if (usados.has(`${info.tipo}-${info.id}`)) {
@@ -710,7 +712,7 @@ export default function OrdenCorteForm({
                 // La pistola manda Enter al final: registra el rollo sin enviar el formulario.
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  escanearRollo(e.currentTarget.value);
+                  if (e.currentTarget.value.trim()) avisar(escanearRollo(e.currentTarget.value));
                 }
               }}
             />
@@ -1097,8 +1099,10 @@ export default function OrdenCorteForm({
                         placeholder={t.tela.trim() ? '+ ID rollo' : 'Escoge la tela primero'}
                         aria-label={`Agregar rollo a la tela ${i + 1}`}
                         onChange={(e) => {
-                          // Si lo escrito o escogido ya es un rollo del inventario, se agrega de una.
-                          const leido = leerCodigoRollo(e.target.value);
+                          // Si lo escogido de la lista (o pegado) ya es un rollo del inventario, se agrega de una.
+                          // Lo que llega letra por letra (teclado o pistola) espera al Enter: si no, con la
+                          // pistola "R-0002" se agregaría antes de que llegue el resto de "R-00029".
+                          const leido = e.nativeEvent?.inputType === 'insertText' ? null : leerCodigoRollo(e.target.value);
                           if (leido && rollosPorClave.has(`${leido.tipo}-${leido.id}`)) agregarRollo(i, e.target.value);
                           else cambiarFila('tendidos', i, { nuevoRollo: e.target.value, errorRollo: '' });
                         }}
@@ -1106,7 +1110,7 @@ export default function OrdenCorteForm({
                           // Enter (o la pistola, que manda Enter al final) agrega el rollo sin enviar el formulario.
                           if (e.key === 'Enter') {
                             e.preventDefault();
-                            agregarRollo(i, e.currentTarget.value);
+                            if (e.currentTarget.value.trim()) avisar(agregarRollo(i, e.currentTarget.value));
                           }
                         }}
                       />

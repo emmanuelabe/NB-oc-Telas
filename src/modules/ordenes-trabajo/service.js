@@ -198,7 +198,7 @@ export async function obtenerOrdenTrabajo(id) {
  */
 export async function escanearRolloExtendido(ordenId, texto, usuarioId) {
   const leido = leerCodigoRollo(texto);
-  if (!leido) return { ok: false, error: `"${String(texto ?? '').trim()}" no es el QR de un rollo. Escanea el QR del rollo (ej. R-00012).` };
+  if (!leido) return { ok: false, error: `Código incorrecto: "${String(texto ?? '').trim()}" no es de un rollo. Escanea el QR o el código de barras del rollo (ej. R-00012). No se registró nada.` };
   const o = await prisma.ordenTrabajo.findUnique({
     where: { id: ordenId },
     select: { estado: true, subprocesos: { select: { tipo: true, iniciadoEn: true } } },
