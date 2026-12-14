@@ -800,21 +800,32 @@ main img { cursor: zoom-in; }
 .chip.activo { border-color: var(--primario); background: var(--primario-claro); color: var(--primario); }
 
 /* ---------- Etiquetas QR (para pegar en los rollos) ---------- */
-/* Tamaño mediano: 2 etiquetas por fila y 4 filas por hoja carta. */
+/* Tamaño mediano: 2 etiquetas por fila y 4 filas por hoja carta. Arriba el QR y los datos; abajo el
+   código de barras (para la pistola lectora). */
 .hoja-etiquetas { display: grid; grid-template-columns: repeat(auto-fill, 96mm); gap: 4mm; }
 .etiqueta-qr {
-  width: 96mm; height: 60mm; box-sizing: border-box;
-  display: flex; gap: 4mm; align-items: center;
-  border: 1px dashed #999; border-radius: 3mm; padding: 3.5mm; background: #fff; color: #000;
+  width: 96mm; height: 62mm; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: center; gap: 1.5mm;
+  border: 1px dashed #999; border-radius: 3mm; padding: 3mm 3.5mm; background: #fff; color: #000;
   break-inside: avoid; page-break-inside: avoid;
 }
-.etiqueta-qr .qr { width: 52mm; height: 52mm; flex-shrink: 0; }
+.fila-etiqueta { display: flex; gap: 4mm; align-items: center; min-height: 0; }
+.etiqueta-qr .qr { width: 41mm; height: 41mm; flex-shrink: 0; }
 .etiqueta-qr .qr svg { width: 100%; height: 100%; display: block; }
 .datos-etiqueta { display: flex; flex-direction: column; gap: 1.2mm; min-width: 0; font-family: Arial, Helvetica, sans-serif; }
 .marca-etiqueta { font-size: 8.5pt; color: #666; text-transform: uppercase; letter-spacing: .05em; }
 .nombre-etiqueta { font-size: 14pt; font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; }
 .ref-etiqueta { font-size: 11pt; font-weight: 600; overflow-wrap: anywhere; }
 .linea-etiqueta { font-size: 10pt; }
+/* Con código de barras queda menos alto para los datos: letra un poco más pequeña. */
+.etiqueta-qr .datos-etiqueta { gap: .7mm; }
+.etiqueta-qr .nombre-etiqueta { font-size: 12.5pt; }
+.etiqueta-qr .ref-etiqueta { font-size: 10pt; }
+.etiqueta-qr .linea-etiqueta { font-size: 8.5pt; line-height: 1.15; }
+.barras-etiqueta { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
+.barras-etiqueta .barras { width: 62mm; height: 9mm; }
+.barras-etiqueta .barras svg { width: 100%; height: 100%; display: block; }
+.barras-etiqueta span { font-family: Arial, Helvetica, sans-serif; font-size: 8pt; letter-spacing: .1em; line-height: 1.1; }
 .pregunta-imprimir { border: 2px solid var(--primario); margin-bottom: 1rem; }
 /* Valor total de la orden, bien visible */
 .valor-destacado { background: var(--primario-claro); border: 2px solid var(--primario); border-radius: 12px; padding: .6rem .9rem; }
@@ -827,6 +838,7 @@ main img { cursor: zoom-in; }
   .hoja-etiquetas { grid-template-columns: 1fr; }
   .etiqueta-qr { width: 100%; height: auto; }
   .etiqueta-qr .qr { width: 45%; height: auto; aspect-ratio: 1; }
+  .barras-etiqueta .barras { width: 80%; height: 12mm; }
 }
 .qr-grande { display: flex; justify-content: center; }
 .qr-ampliable { cursor: zoom-in; }

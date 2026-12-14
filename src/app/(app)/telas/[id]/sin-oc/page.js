@@ -4,7 +4,7 @@ import { requerirRol } from '@/lib/auth';
 import { obtenerTela } from '@/modules/telas/service';
 import { listarRollosSinOc } from '@/modules/escaneos/service';
 import { solicitarRollosSinOcAction } from '@/modules/escaneos/actions';
-import { qrSinOcSvg } from '@/lib/qr';
+import { qrSinOcSvg, barrasSinOcSvg } from '@/lib/qr';
 import { slugTipo } from '@/lib/reglas';
 import { formatoNumero, formatoFechaHora } from '@/lib/formato';
 import EtiquetaQR from '@/components/EtiquetaQR';
@@ -35,7 +35,7 @@ export default async function RollosSinOcPage({ params, searchParams }) {
   );
   // Etiquetas: las recién solicitadas, o si no, las que aún no se han registrado.
   const paraImprimir = nuevos.size ? rollos.filter((r) => nuevos.has(r.id)) : rollos.filter((r) => !r.registradoEn);
-  const etiquetas = await Promise.all(paraImprimir.map(async (r) => ({ ...r, svg: await qrSinOcSvg(r.id) })));
+  const etiquetas = await Promise.all(paraImprimir.map(async (r) => ({ ...r, svg: await qrSinOcSvg(r.id), barras: barrasSinOcSvg(r.id) })));
   const titulo = `${tela.referencia}${tela.color ? ` · ${tela.color}` : ''}`;
 
   return (
@@ -66,6 +66,8 @@ export default async function RollosSinOcPage({ params, searchParams }) {
               <EtiquetaQR
                 key={r.id}
                 svg={r.svg}
+                barras={r.barras}
+                codigo={r.codigo}
                 tipo={tela.referencia}
                 color={tela.color}
                 lineas={[`ID ${r.codigo}`, 'QR solicitado sin OC', r.metraje !== null ? `${formatoNumero(r.metraje)} m` : tela.nombre]}
