@@ -868,11 +868,11 @@ main img { cursor: zoom-in; }
 .boton-escanear { display: block; width: 100%; padding: 1rem; font-size: 1.2rem; }
 .escaner-simple .camara-escaner { margin-top: .5rem; }
 .visor-qr img { background: #fff; padding: 12px; border-radius: 8px; width: min(85vw, 75vh); height: auto; }
-/* QR y código de barras juntos en el visor: los dos grandes, uno debajo del otro. */
-.visor-qr { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.visor-qr:has(.visor-barras) img:not(.visor-barras) { width: min(85vw, 52vh); }
-.visor-qr img.visor-barras { width: min(92vw, 900px); height: auto; padding: 16px 24px; cursor: default; }
-.visor-contenido.ampliada img.visor-barras { width: min(92vw, 900px); height: auto; }
+/* Etiqueta completa en el visor: igual a la impresa (siempre con su tamaño), agrandada con zoom. */
+.visor-etiqueta .etiqueta-qr { width: 96mm; height: 62mm; border: none; border-radius: 3mm; }
+.visor-etiqueta .etiqueta-qr .qr { width: 41mm; height: 41mm; aspect-ratio: auto; }
+.visor-etiqueta .barras-etiqueta .barras { width: 62mm; height: 9mm; }
+.visor-etiqueta .qr svg, .visor-etiqueta .barras svg { width: 100%; height: 100%; display: block; }
 .qr-grande svg { width: 240px; height: 240px; }
 .resumen-tipo { display: flex; gap: 1.5rem; align-items: flex-start; flex-wrap: wrap; }
 .resumen-tipo-tabla { flex: 1; min-width: 260px; }
