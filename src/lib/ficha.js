@@ -2,6 +2,7 @@
 // en la hoja de corte (unidades cortadas por talla, capas, metros extendidos, retazos y faltantes de
 // cada tela, y el promedio real por prenda). La usan la página para imprimir, el PDF y el Excel.
 import { TALLAS_CORTE, totalColor, totalesPorTalla, metrosExtendidos } from './corte';
+import { formatoMoneda } from './formato';
 
 /** Tallas de la ficha cuando Diseño no escribió ninguna. */
 export const TALLAS_FICHA = ['MINI', 'XXS', 'XS', 'S', 'M', 'L'];
@@ -34,11 +35,26 @@ function tallasDe(orden, porTalla) {
 }
 
 /**
+ * Precio y fecha de entrada de una tela sacados de los rollos que se usaron en la hoja de corte (su
+ * pedido y su verificación). Si los rollos vienen de pedidos con precios o fechas distintas, salen
+ * todos separados por " / ". entradas: [{ precio, fecha: 'AAAA-MM-DD' }].
+ */
+function deRollos(entradas) {
+  const distintos = (lista) => [...new Set(lista.filter((v) => v !== null && v !== undefined && v !== ''))];
+  const precios = distintos(entradas.map((e) => e.precio)).sort((a, b) => a - b);
+  const fechas = distintos(entradas.map((e) => e.fecha)).sort();
+  return {
+    precio: precios.map((p) => formatoMoneda(p)).join(' / '),
+    fechaEntrada: fechas.map((f) => f.split('-').reverse().join('/')).join(' / '),
+  };
+}
+
+/**
  * Filas de telas: cada tela de la ficha con lo que se tendió de ella en la hoja de corte (por nombre; si
  * la ficha trae la misma tela en varios colores, también por color). Las telas que se tendieron y no
  * estaban en la ficha salen al final.
  */
-function filasTelas(orden, hoja) {
+function filasTelas(orden, hoja, entradas = null) {
   const tendidos = hoja?.tendidos ?? [];
   const trazos = hoja?.trazos ?? [];
   const usados = new Set();
@@ -58,6 +74,8 @@ function filasTelas(orden, hoja) {
     );
     const unidades = colores.reduce((s, c) => s + totalColor(c.tallas), 0);
     const hayTendido = lista.length > 0;
+    // Precio y fecha de entrada: los que escribió el administrador; si no, los del pedido de sus rollos.
+    const pedido = entradas ? deRollos(lista.flatMap((t) => entradas[tendidos.indexOf(t)] ?? [])) : { precio: '', fechaEntrada: '' };
     return {
       tela: ficha?.tela || lista[0]?.tela || '',
       color: ficha?.color || colorTela || '',
@@ -72,8 +90,8 @@ function filasTelas(orden, hoja) {
       retazos: hayTendido ? retazos : null,
       faltante: hayTendido && lista.some((t) => t.metros !== null && t.metros !== '') ? r2(extendidos + retazos + sesgos - metros) : null,
       metros: hayTendido ? metros : null,
-      precio: ficha?.precio ?? '',
-      fechaEntrada: ficha?.fechaEntrada ?? '',
+      precio: ficha?.precio || pedido.precio,
+      fechaEntrada: ficha?.fechaEntrada || pedido.fechaEntrada,
       factura: ficha?.factura ?? '',
     };
   };
@@ -96,9 +114,10 @@ function filasTelas(orden, hoja) {
 
 /**
  * Todo lo de la ficha para imprimir. orden: la orden de trabajo; hoja: su hoja de corte (o null);
- * tiempos: tiemposDeOrdenTrabajo (o null).
+ * tiempos: tiemposDeOrdenTrabajo (o null); entradas: entradasDeHoja de la hoja (solo para el
+ * administrador, que es quien ve los precios; null = no se completan).
  */
-export function fichaParaImprimir(orden, hoja = null, tiempos = null) {
+export function fichaParaImprimir(orden, hoja = null, tiempos = null, entradas = null) {
   const cortado = hoja ? totalesPorTalla(hoja.colores) : null;
   const tallas = tallasDe(orden, cortado?.porTalla);
   const deTalla = (t) => orden.tallas.find((x) => String(x.talla ?? '').trim().toUpperCase() === t) ?? {};
@@ -133,7 +152,7 @@ export function fichaParaImprimir(orden, hoja = null, tiempos = null) {
     filaTallas,
     totalUnidades: cortado ? cortado.total : null,
     insumos,
-    telas: filasTelas(orden, hoja),
+    telas: filasTelas(orden, hoja, entradas),
     imagenes: orden.imagenes ?? [],
     hoja: hoja ? { id: hoja.id, codigo: hoja.codigo, personas: hoja.cortadores.map((c) => c.nombre) } : null,
     tiempos,

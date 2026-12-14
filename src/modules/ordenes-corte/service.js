@@ -308,6 +308,38 @@ export async function listarOrdenesCorte({
   });
 }
 
+/**
+ * Precio y fecha de entrada de los rollos de cada fila del tendido (en el orden de la hoja): el precio
+ * por metro del pedido (OC) y la fecha de llegada de su verificación. Los rollos sin OC no traen.
+ * Solo para el administrador (la ficha técnica los muestra donde Diseño no los escribió).
+ */
+export async function entradasDeHoja(ordenCorteId) {
+  const tendidos = await prisma.ordenCorteTendido.findMany({
+    where: { ordenCorteId },
+    orderBy: { posicion: 'asc' },
+    select: {
+      rollos: {
+        orderBy: { posicion: 'asc' },
+        select: {
+          recepcionRollo: {
+            select: {
+              detalle: { select: { recepcion: { select: { fechaLlegada: true } }, ordenDetalle: { select: { precioUnitario: true } } } },
+            },
+          },
+        },
+      },
+    },
+  });
+  return tendidos.map((t) =>
+    t.rollos
+      .filter((r) => r.recepcionRollo)
+      .map((r) => ({
+        precio: numero(r.recepcionRollo.detalle.ordenDetalle.precioUnitario),
+        fecha: deFechaDB(r.recepcionRollo.detalle.recepcion.fechaLlegada),
+      })),
+  );
+}
+
 export async function obtenerOrdenCorte(id) {
   const o = await prisma.ordenCorte.findUnique({ where: { id }, include: INCLUIR });
   return o ? aPlano(o) : null;
