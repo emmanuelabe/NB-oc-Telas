@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { obtenerEtiquetasOrden } from '@/modules/recepcion/service';
-import { qrRolloSvg } from '@/lib/qr';
+import { qrRolloSvg, barrasRolloSvg } from '@/lib/qr';
 import { formatoNumero, idRollo } from '@/lib/formato';
 import EtiquetaQR from './EtiquetaQR';
 import BotonImprimir from './BotonImprimir';
@@ -21,7 +21,7 @@ export default async function EtiquetasOrden({ id, volver }) {
     datos.telas.map(async (t) => ({
       ...t,
       // Cada rollo recibido tiene su propio QR.
-      rollos: await Promise.all(t.rollos.map(async (r) => ({ ...r, svg: await qrRolloSvg(r.id) }))),
+      rollos: await Promise.all(t.rollos.map(async (r) => ({ ...r, svg: await qrRolloSvg(r.id), barras: barrasRolloSvg(r.id) }))),
     })),
   );
   const etiquetas = telas.flatMap((t) =>
@@ -30,6 +30,8 @@ export default async function EtiquetasOrden({ id, volver }) {
           clave: `${t.ordenDetalleId}-${r.numero}`,
           t,
           svg: r.svg,
+          barras: r.barras,
+          codigo: idRollo(r.id),
           lineas: [
             `ID ${idRollo(r.id)} · rollo ${r.numero} de ${t.totalRollos ?? t.rollos.length}`,
             `${formatoNumero(r.metraje)} m`,
@@ -71,7 +73,7 @@ export default async function EtiquetasOrden({ id, volver }) {
           </div>
           <div className="hoja-etiquetas">
             {etiquetas.map((e) => (
-              <EtiquetaQR key={e.clave} svg={e.svg} tipo={e.t.referencia} color={e.t.color} lineas={e.lineas} />
+              <EtiquetaQR key={e.clave} svg={e.svg} barras={e.barras} codigo={e.codigo} tipo={e.t.referencia} color={e.t.color} lineas={e.lineas} />
             ))}
           </div>
         </>

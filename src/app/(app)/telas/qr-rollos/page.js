@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
 import { rollosRegistrados } from '@/modules/escaneos/service';
-import { qrRolloSvg, qrSinOcSvg } from '@/lib/qr';
+import { qrRolloSvg, qrSinOcSvg, barrasRolloSvg, barrasSinOcSvg } from '@/lib/qr';
 import { formatoNumero } from '@/lib/formato';
 import EtiquetaQR from '@/components/EtiquetaQR';
 import BotonImprimir from '@/components/BotonImprimir';
@@ -24,6 +24,7 @@ export default async function QrRollosInventarioPage({ searchParams }) {
     rollos.map(async (r) => ({
       ...r,
       svg: await (r.rolloId ? qrRolloSvg(r.rolloId) : qrSinOcSvg(r.rolloSinOcId)),
+      barras: r.rolloId ? barrasRolloSvg(r.rolloId) : barrasSinOcSvg(r.rolloSinOcId),
     })),
   );
 
@@ -49,6 +50,8 @@ export default async function QrRollosInventarioPage({ searchParams }) {
               <EtiquetaQR
                 key={r.id}
                 svg={r.svg}
+                barras={r.barras}
+                codigo={r.codigo}
                 tipo={r.referencia}
                 color={r.color}
                 lineas={[
