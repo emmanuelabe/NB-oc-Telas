@@ -22,8 +22,8 @@ const insumoSchema = z.object({
   porTalla: celda(300).optional(),
 });
 
-// Fila de la tabla de tallas: la proporción la pone Diseño; "real", si la anotan. Las unidades
-// cortadas salen de la hoja de corte.
+// Fila de la tabla de tallas: la proporción la pone Diseño; "real" la escribe Corte en la hoja de
+// corte (en la ficha solo se conserva). Las unidades cortadas salen de la hoja de corte.
 const tallaSchema = z.object({
   talla: celda(20),
   proporcion: celda(20),
