@@ -10,6 +10,7 @@ import CambiarFoto from './CambiarFoto';
 import BotonActivaTela from './BotonActivaTela';
 import { qrRolloSvg, qrSinOcSvg, barrasRolloSvg, barrasSinOcSvg } from '@/lib/qr';
 import { rollosRegistrados } from '@/modules/escaneos/service';
+import EtiquetaQR, { lineasEtiquetaRollo } from '@/components/EtiquetaQR';
 
 export const metadata = { title: 'Inventario Telas · Nauty Blue' };
 
@@ -205,11 +206,15 @@ export default async function TelasPage({ searchParams }) {
                             <td data-label="QR">
                               <div
                                 className="qr-ampliable codigos-tabla"
-                                data-titulo={`QR y código de barras del rollo ${r.codigo}`}
-                                title="Toca para ver el QR y el código de barras en grande"
+                                data-titulo={`Etiqueta del rollo ${r.codigo}`}
+                                title="Toca para ver la etiqueta en grande"
                               >
                                 <div className="qr-tabla" dangerouslySetInnerHTML={{ __html: qrs[r.id] }} />
                                 <div className="barras barras-tabla" dangerouslySetInnerHTML={{ __html: barras[r.id] }} />
+                                {/* La etiqueta (sin los dibujos) para verla en grande en el visor. */}
+                                <div hidden className="etiqueta-para-visor">
+                                  <EtiquetaQR tipo={r.referencia} color={r.color} codigo={r.codigo} lineas={lineasEtiquetaRollo(r)} />
+                                </div>
                               </div>
                             </td>
                             <td data-label="ID" className="celda-titulo">{r.codigo}</td>

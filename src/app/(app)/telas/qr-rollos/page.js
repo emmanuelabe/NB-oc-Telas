@@ -2,8 +2,7 @@ import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
 import { rollosRegistrados } from '@/modules/escaneos/service';
 import { qrRolloSvg, qrSinOcSvg, barrasRolloSvg, barrasSinOcSvg } from '@/lib/qr';
-import { formatoNumero } from '@/lib/formato';
-import EtiquetaQR from '@/components/EtiquetaQR';
+import EtiquetaQR, { lineasEtiquetaRollo } from '@/components/EtiquetaQR';
 import BotonImprimir from '@/components/BotonImprimir';
 
 export const metadata = { title: 'QR de los rollos · Nauty Blue' };
@@ -54,11 +53,7 @@ export default async function QrRollosInventarioPage({ searchParams }) {
                 codigo={r.codigo}
                 tipo={r.referencia}
                 color={r.color}
-                lineas={[
-                  r.rollo ? `ID ${r.codigo} · rollo ${r.rollo} de ${r.totalRollos}` : `ID ${r.codigo}`,
-                  r.saldo !== null ? `${formatoNumero(r.saldo)} m` : 'Sin metros',
-                  r.numero ? `OC ${r.numero}` : 'Sin OC',
-                ]}
+                lineas={lineasEtiquetaRollo(r)}
               />
             ))}
           </div>
