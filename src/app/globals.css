@@ -844,6 +844,9 @@ main img { cursor: zoom-in; }
 .qr-ampliable { cursor: zoom-in; }
 .qr-tabla { width: 56px; height: 56px; }
 .qr-tabla svg { width: 100%; height: 100%; display: block; }
+.codigos-tabla { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; }
+.barras-tabla { width: 96px; height: 22px; }
+.barras-tabla svg { width: 100%; height: 100%; display: block; }
 /* Ficha de lo escaneado: la tela y su pedido */
 .ficha-escaneo { max-width: 620px; margin-left: auto; margin-right: auto; }
 .ficha-tela { display: flex; gap: 1rem; align-items: flex-start; }
@@ -865,6 +868,11 @@ main img { cursor: zoom-in; }
 .boton-escanear { display: block; width: 100%; padding: 1rem; font-size: 1.2rem; }
 .escaner-simple .camara-escaner { margin-top: .5rem; }
 .visor-qr img { background: #fff; padding: 12px; border-radius: 8px; width: min(85vw, 75vh); height: auto; }
+/* QR y código de barras juntos en el visor: los dos grandes, uno debajo del otro. */
+.visor-qr { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.visor-qr:has(.visor-barras) img:not(.visor-barras) { width: min(85vw, 52vh); }
+.visor-qr img.visor-barras { width: min(92vw, 900px); height: auto; padding: 16px 24px; cursor: default; }
+.visor-contenido.ampliada img.visor-barras { width: min(92vw, 900px); height: auto; }
 .qr-grande svg { width: 240px; height: 240px; }
 .resumen-tipo { display: flex; gap: 1.5rem; align-items: flex-start; flex-wrap: wrap; }
 .resumen-tipo-tabla { flex: 1; min-width: 260px; }
