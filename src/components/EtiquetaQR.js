@@ -18,7 +18,7 @@ export default function EtiquetaQR({ svg, barras, codigo, tipo, color, lineas = 
   return (
     <div className="etiqueta-qr">
       <div className="fila-etiqueta">
-        <div className="qr qr-ampliable" data-titulo={`QR de ${tipo}${color ? ` · ${color}` : ''}`} dangerouslySetInnerHTML={{ __html: svg }} />
+        <div className="qr qr-ampliable" data-titulo={`QR de ${tipo}${color ? ` · ${color}` : ''}`} dangerouslySetInnerHTML={{ __html: svg ?? '' }} />
         <div className="datos-etiqueta">
           <div className="marca-etiqueta">Nauty Blue</div>
           <div className="nombre-etiqueta">Tela: {tipo}</div>
