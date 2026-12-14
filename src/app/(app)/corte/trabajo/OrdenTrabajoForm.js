@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 
 // Columnas de las tablas de la ficha técnica (como en la hoja de Diseño).
 const INSUMO = { insumo: '', medida: '', cantidad: '', medidas: {} };
+// "real" no se escribe aquí (sale de la hoja de corte), pero se conserva al guardar la ficha.
 const TALLA = { talla: '', proporcion: '', real: '' };
 const TELA = { tela: '', color: '', ancho: '', largoTrazo: '', promedioTeorico: '', precio: '', fechaEntrada: '', factura: '' };
 const TALLAS_FICHA = ['MINI', 'XXS', 'XS', 'S', 'M', 'L'];
@@ -204,11 +205,10 @@ export default function OrdenTrabajoForm({ inicial = null, guardar, textoBoton =
           vacia={TALLA}
           maximo={20}
           onCambio={(l) => cambiar('tallas', l)}
-          ayuda="Las unidades cortadas de cada talla salen solas de la hoja de corte."
+          ayuda="La proporción real y las unidades cortadas de cada talla se llenan en la hoja de corte, al final del proceso."
           columnas={[
             { campo: 'talla', titulo: 'Talla', max: 20 },
             { campo: 'proporcion', titulo: 'Proporción', max: 20, ejemplo: 'Ej.: 1 1/2' },
-            { campo: 'real', titulo: 'Real', max: 20 },
           ]}
         />
         <TablaFicha
