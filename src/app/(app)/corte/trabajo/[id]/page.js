@@ -7,7 +7,7 @@ import { textoSalida } from '@/lib/jornada';
 import { SUBPROCESOS, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, resumenTiempos, trazoTerminado, personasDe, estadoSubproceso, sinPrecios } from '@/lib/trabajo';
 import { fichaParaImprimir } from '@/lib/ficha';
 import { obtenerOrdenTrabajo, ocupacionPersonal, tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
-import { obtenerOrdenCorte } from '@/modules/ordenes-corte/service';
+import { obtenerOrdenCorte, entradasDeHoja } from '@/modules/ordenes-corte/service';
 import { listarCortadores } from '@/modules/cortadores/service';
 import { iniciarOrdenTrabajoAction, anularOrdenTrabajoAction } from '@/modules/ordenes-trabajo/actions';
 import { ResumenVivo } from '../TiempoVivo';
@@ -37,8 +37,14 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
   const terminados = o.subprocesos.filter((s) => s.terminadoEn).length;
   const hoja = o.ordenCorte;
   // La ficha técnica de abajo se llena sola con lo que Corte anotó en la hoja de corte.
-  const [hojaCompleta, tiempos] = await Promise.all([hoja ? obtenerOrdenCorte(hoja.id) : null, tiemposDeOrdenTrabajo(o.id)]);
-  const ficha = fichaParaImprimir(sesion.rol === 'ADMIN' ? o : sinPrecios(o), hojaCompleta, tiempos);
+  const esAdmin = sesion.rol === 'ADMIN';
+  const [hojaCompleta, tiempos, entradas] = await Promise.all([
+    hoja ? obtenerOrdenCorte(hoja.id) : null,
+    tiemposDeOrdenTrabajo(o.id),
+    // Precio y fecha de entrada de las telas sacados de sus rollos (solo los ve el administrador).
+    esAdmin && hoja ? entradasDeHoja(hoja.id) : null,
+  ]);
+  const ficha = fichaParaImprimir(esAdmin ? o : sinPrecios(o), hojaCompleta, tiempos, entradas);
   // Rollos escaneados en Extendido que todavía no están en la hoja de corte (hay que pasarlos a la hoja).
   const sinHoja = o.rollos.filter((x) => !x.enHoja).length;
   const listoParaFinalizar = terminados === 4 && hoja && hoja.porAnotar === 0 && sinHoja === 0;
