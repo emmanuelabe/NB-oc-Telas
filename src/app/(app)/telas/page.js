@@ -8,7 +8,7 @@ import NuevaTelaForm from './NuevaTelaForm';
 import ListaTelas from './ListaTelas';
 import CambiarFoto from './CambiarFoto';
 import BotonActivaTela from './BotonActivaTela';
-import { qrRolloSvg, qrSinOcSvg } from '@/lib/qr';
+import { qrRolloSvg, qrSinOcSvg, barrasRolloSvg, barrasSinOcSvg } from '@/lib/qr';
 import { rollosRegistrados } from '@/modules/escaneos/service';
 
 export const metadata = { title: 'Inventario Telas · Nauty Blue' };
@@ -55,6 +55,8 @@ export default async function TelasPage({ searchParams }) {
   const qrs = Object.fromEntries(
     await Promise.all(rollos.map(async (r) => [r.id, await (r.rolloId ? qrRolloSvg(r.rolloId) : qrSinOcSvg(r.rolloSinOcId))])),
   );
+  // Y su código de barras (para la pistola lectora), con el ID del rollo.
+  const barras = Object.fromEntries(rollos.map((r) => [r.id, r.rolloId ? barrasRolloSvg(r.rolloId) : barrasSinOcSvg(r.rolloSinOcId)]));
   const extra = `${busqueda ? `&q=${encodeURIComponent(busqueda)}` : ''}${proveedor ? `&prov=${encodeURIComponent(proveedor)}` : ''}`;
   const enlace = (telaId) => `/telas?tipo=${elegida.slug}${telaId ? `&tela=${telaId}` : ''}${extra}`;
 
@@ -202,11 +204,13 @@ export default async function TelasPage({ searchParams }) {
                           <tr key={r.id}>
                             <td data-label="QR">
                               <div
-                                className="qr-tabla qr-ampliable"
-                                data-titulo={`QR del rollo ${r.codigo}`}
-                                title="Toca para ver el QR en grande"
-                                dangerouslySetInnerHTML={{ __html: qrs[r.id] }}
-                              />
+                                className="qr-ampliable codigos-tabla"
+                                data-titulo={`QR y código de barras del rollo ${r.codigo}`}
+                                title="Toca para ver el QR y el código de barras en grande"
+                              >
+                                <div className="qr-tabla" dangerouslySetInnerHTML={{ __html: qrs[r.id] }} />
+                                <div className="barras barras-tabla" dangerouslySetInnerHTML={{ __html: barras[r.id] }} />
+                              </div>
                             </td>
                             <td data-label="ID" className="celda-titulo">{r.codigo}</td>
                             <td data-label="Color">{r.color ?? r.referencia}</td>
