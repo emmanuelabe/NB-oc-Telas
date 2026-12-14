@@ -24,6 +24,8 @@ const colorSchema = z.object({
   color: texto(80, 'El color es muy largo').pipe(z.string().min(1, 'Escoge el color')),
   tallas: z.object(Object.fromEntries(TALLAS_CORTE.map((t) => [t, enteroOpc(`Cantidad no válida en talla ${t}`)]))),
   observacion: textoOpc(300, 'La observación es muy larga'),
+  // Código del rollo escaneado del que salió la fila (ej. R-00029), si salió de uno.
+  rollo: textoOpc(20, 'El código del rollo es muy largo'),
 });
 
 const trazoSchema = z.object({

@@ -229,7 +229,10 @@ export default async function OrdenCortePage({ params, searchParams }) {
               {o.colores.map((c, i) => (
                 <tr key={i}>
                   <td>{c.tela || '—'}</td>
-                  <td><strong>{c.color || '—'}</strong></td>
+                  <td>
+                    <strong>{c.color || '—'}</strong>
+                    {c.rollo && <div className="nota">Rollo {c.rollo}</div>}
+                  </td>
                   {TALLAS_CORTE.map((t) => <td key={t} className="num">{n(c.tallas[t])}</td>)}
                   <td className="num"><strong>{formatoNumero(totalColor(c.tallas))}</strong></td>
                   <td>{c.observacion}</td>
