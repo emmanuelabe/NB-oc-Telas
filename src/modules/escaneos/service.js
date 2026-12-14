@@ -235,7 +235,7 @@ export async function registrarEscaneo(usuarioId, codigo, { soloConsulta = false
   // QR de un rollo: se registra una sola vez.
   if (leido.rolloId) {
     const info = await infoRollo(leido.rolloId);
-    if (!info) return { ok: false, error: `El código "${texto}" no corresponde a ningún rollo` };
+    if (!info) return { ok: false, error: `Código incorrecto: "${texto}" no corresponde a ningún rollo. No se registró nada.` };
     if (info.rollo.devuelto) return { ok: false, error: `El rollo ${info.rollo.codigo} se devolvió al proveedor: no entra al inventario` };
     if (info.rollo.registradoEn) return { ok: true, registrado: false, info };
     if (soloConsulta) return { ok: true, registrado: null, info };
@@ -260,7 +260,7 @@ export async function registrarEscaneo(usuarioId, codigo, { soloConsulta = false
   // QR de un rollo solicitado sin orden de compra: también se registra una sola vez.
   if (leido.rolloSinOcId) {
     const info = await infoSinOc(leido.rolloSinOcId);
-    if (!info) return { ok: false, error: `El código "${texto}" no corresponde a ningún rollo` };
+    if (!info) return { ok: false, error: `Código incorrecto: "${texto}" no corresponde a ningún rollo. No se registró nada.` };
     if (info.rollo.registradoEn) return { ok: true, registrado: false, info };
     if (soloConsulta) return { ok: true, registrado: null, info };
     try {
@@ -277,14 +277,14 @@ export async function registrarEscaneo(usuarioId, codigo, { soloConsulta = false
   // QR de la tela de un pedido: solo información.
   if (leido.ordenDetalleId) {
     const info = await infoTelaPedido(leido.ordenDetalleId);
-    if (!info) return { ok: false, error: `El código "${texto}" no corresponde a ningún pedido` };
+    if (!info) return { ok: false, error: `Código incorrecto: "${texto}" no corresponde a ningún pedido. No se registró nada.` };
     return { ok: true, registrado: null, info };
   }
 
   // QR de una tela en su color: solo información (la tela y su último pedido).
   if (leido.telaId) {
     const existe = await prisma.tela.findUnique({ where: { id: leido.telaId }, select: { id: true } });
-    if (!existe) return { ok: false, error: `El código "${texto}" no corresponde a ninguna tela registrada` };
+    if (!existe) return { ok: false, error: `Código incorrecto: "${texto}" no es de ningún rollo ni de ninguna tela registrada. No se registró nada.` };
     return { ok: true, registrado: null, info: await infoTelaColor(existe.id) };
   }
 
@@ -296,7 +296,7 @@ export async function registrarEscaneo(usuarioId, codigo, { soloConsulta = false
   const tela = leido.tipo
     ? telas.find((t) => slugTipo(t.nombre) === leido.tipo)
     : telas.find((t) => t.referencia === leido.referencia);
-  if (!tela) return { ok: false, error: `El código "${texto}" no corresponde a ninguna tela registrada` };
+  if (!tela) return { ok: false, error: `Código incorrecto: "${texto}" no es de ningún rollo ni de ninguna tela registrada. No se registró nada.` };
   return { ok: true, registrado: null, info: await infoTelaColor(tela.id) };
 }
 

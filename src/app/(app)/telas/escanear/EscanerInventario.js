@@ -337,7 +337,8 @@ export default function EscanerInventario({ recientesIniciales, registrar, quita
     if (!mensaje) return;
     setEnPausa(true);
     const t = setTimeout(() => setEnPausa(false), PAUSA_TRAS_LEER);
-    const borrar = setTimeout(() => setMensaje(null), DURACION_AVISO);
+    // Los errores se quedan a la vista hasta el siguiente escaneo, para que se alcancen a leer.
+    const borrar = mensaje.tipo === 'error' ? null : setTimeout(() => setMensaje(null), DURACION_AVISO);
     return () => {
       clearTimeout(t);
       clearTimeout(borrar);

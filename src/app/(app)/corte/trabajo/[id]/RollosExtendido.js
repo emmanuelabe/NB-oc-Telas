@@ -27,7 +27,8 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
       const r = await rolloExtendidoAction(ordenId, 'agregar', { codigo: t });
       avisar(Boolean(r?.ok));
       setMensaje(r?.ok ? { tipo: 'ok', texto: `${r.codigo} anotado: queda en corte para esta orden` } : { tipo: 'error', texto: r?.error ?? 'No se pudo anotar' });
-      if (r?.ok) setCodigo('');
+      // Siempre queda limpio: si no, el siguiente código de la pistola se pegaría al incorrecto.
+      setCodigo('');
     });
   };
   const agregarRef = useRef(agregar);
