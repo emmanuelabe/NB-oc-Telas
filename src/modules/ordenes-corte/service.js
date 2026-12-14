@@ -146,7 +146,7 @@ function aPlano(o) {
   });
   const colores = o.colores
     .sort((a, b) => a.posicion - b.posicion)
-    .map((c) => ({ tela: c.tela ?? '', color: c.color, tallas: c.tallas ?? {}, observacion: c.observacion ?? '' }));
+    .map((c) => ({ tela: c.tela ?? '', color: c.color, rollo: c.rollo ?? '', tallas: c.tallas ?? {}, observacion: c.observacion ?? '' }));
   const tendidos = o.tendidos
     .sort((a, b) => a.posicion - b.posicion)
     .map((t) => ({
@@ -354,6 +354,7 @@ function datosHijos(datos) {
         posicion: i + 1,
         tela: c.tela,
         color: c.color,
+        rollo: c.rollo || null,
         // Solo se guardan las tallas con cantidad.
         tallas: Object.fromEntries(Object.entries(c.tallas).filter(([, n]) => n)),
         observacion: c.observacion,

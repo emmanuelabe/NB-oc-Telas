@@ -126,7 +126,7 @@ function partesOrden(o, salidas, tiempos = null) {
     descripcion: 'Prendas por color y talla',
     columnas: [
       { clave: 'tela', titulo: 'Tela', ancho: 13, valor: (f) => f.tela || '—' },
-      { clave: 'color', titulo: 'Color', ancho: 11, valor: (f) => lineas(f.color || '—') },
+      { clave: 'color', titulo: 'Color', ancho: 11, valor: (f) => lineas(f.color || '—', f.rollo && `Rollo ${f.rollo}`) },
       ...TALLAS_CORTE.map((t) => ({ clave: `talla-${t}`, titulo: t, ancho: t.length > 4 ? 6.5 : 5, formato: ENTERO, valor: (f) => n(f.tallas[t]) })),
       { clave: 'total', titulo: 'Total', ancho: 6.5, formato: ENTERO, valor: (f) => totalColor(f.tallas) },
       { clave: 'observacion', titulo: 'Observaciones', ancho: 15 },

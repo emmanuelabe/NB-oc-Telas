@@ -26,7 +26,7 @@ import { leerCodigoQr, slugTipo } from '@/lib/reglas';
 import { Camara, avisar } from '@/app/(app)/telas/escanear/EscanerInventario';
 
 const aTexto = (v) => (v === null || v === undefined ? '' : String(v));
-const colorVacio = (tela = '') => ({ tela, color: '', tallas: {}, observacion: '' });
+const colorVacio = (tela = '') => ({ tela, color: '', rollo: '', tallas: {}, observacion: '' });
 const tendidoVacio = (numTrazos) => ({
   rollos: [],
   nuevoRollo: '',
@@ -39,18 +39,27 @@ const tendidoVacio = (numTrazos) => ({
   sesgo: '',
 });
 const trazoVacio = () => ({ largo: '', espigas: '' });
+const sinTallas = (c) => !Object.values(c.tallas ?? {}).some((v) => String(v ?? '').trim());
 /**
- * Prendas por color (paso 3) con la tela y el color de un rollo escaneado: si ya hay una fila de esa
- * tela y color, queda igual; si hay una de esa tela sin color (o una fila vacía), se le pone; si no,
- * se agrega una fila nueva. Las tallas las llena el encargado.
+ * Prendas por color (paso 3): una fila por cada rollo escaneado, con su tela, su color y el código del
+ * rollo. Si el rollo ya tiene fila, queda igual; si hay una fila sin rollo y sin tallas de esa tela (y
+ * sin color o del mismo color) o una fila vacía, se usa esa; si no, se agrega una nueva.
+ * Las tallas las llena el encargado.
  */
-const conColorDeRollo = (colores, tela, color = '') => {
-  if (colores.some((c) => c.tela === tela && (c.color || '') === color)) return colores;
-  const vacias = (c) => !Object.values(c.tallas ?? {}).some((v) => String(v).trim());
-  let i = colores.findIndex((c) => c.tela === tela && !c.color);
-  if (i < 0) i = colores.findIndex((c) => !c.tela && !c.color && vacias(c));
-  if (i >= 0) return colores.map((c, j) => (j === i ? { ...c, tela, color } : c));
-  return [...colores, { ...colorVacio(tela), color }];
+const conFilaDeRollo = (colores, tela, color = '', codigo = '') => {
+  if (codigo && colores.some((c) => c.rollo === codigo)) return colores;
+  const libre = (c) => !c.rollo && sinTallas(c);
+  let i = colores.findIndex((c) => libre(c) && c.tela === tela && (c.color || '') === color);
+  if (i < 0) i = colores.findIndex((c) => libre(c) && c.tela === tela && !c.color);
+  if (i < 0) i = colores.findIndex((c) => libre(c) && !c.tela && !c.color);
+  if (i >= 0) return colores.map((c, j) => (j === i ? { ...c, tela, color, rollo: codigo } : c));
+  return [...colores, { ...colorVacio(tela), color, rollo: codigo }];
+};
+/** Al quitar un rollo del tendido, su fila de prendas se quita si no tiene tallas (si tiene, queda sin rollo). */
+const sinFilaDeRollo = (colores, codigo) => {
+  if (!codigo || !colores.some((c) => c.rollo === codigo)) return colores;
+  const quedan = colores.filter((c) => c.rollo !== codigo || !sinTallas(c)).map((c) => (c.rollo === codigo ? { ...c, rollo: '' } : c));
+  return quedan.length ? quedan : [colorVacio()];
 };
 // Lo anotado de un rollo en el formulario: metros usados, "se gastó todo" o (sin metros) cuántos quedaron.
 const usoVacio = { usados: '', gastoTodo: false, quedan: '' };
@@ -102,6 +111,7 @@ function estadoInicial(inicial, hoy, ordenTrabajo = null) {
       ? inicial.colores.map((c) => ({
           tela: c.tela ?? '',
           color: c.color,
+          rollo: c.rollo ?? '',
           observacion: c.observacion ?? '',
           tallas: Object.fromEntries(TALLAS_CORTE.map((t) => [t, aTexto(c.tallas?.[t])])),
         }))
@@ -227,7 +237,7 @@ export default function OrdenCorteForm({
       setD((x) => ({ ...x, referencia: x.referencia || ordenTrabajo.telas[0] }));
     }
     if (pendientes.length) {
-      setD((x) => meterRollos(x, pendientes, !inicial));
+      setD((x) => meterRollos(x, pendientes));
       setRollosTraidos(pendientes.length);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -236,16 +246,16 @@ export default function OrdenCorteForm({
    * Pone en el tendido los rollos dados ([{ tipo, id }]) que aún no estén: en la fila de su tela y
    * color (si no hay, se crea). Con `colores`, las prendas por color arrancan con esas telas y colores.
    */
-  const meterRollos = (x, lista, colores = false) => {
-    let { tendidos, telas } = x;
+  const meterRollos = (x, lista) => {
+    let { tendidos, telas, colores: filasColor } = x;
     const ya = new Set(tendidos.flatMap((t) => t.rollos.map((r) => `${r.tipo}-${r.id}`)));
-    const pares = [];
     for (const r of lista) {
       const info = rollosPorClave.get(`${r.tipo}-${r.id}`);
       if (!info || ya.has(`${r.tipo}-${r.id}`)) continue;
       ya.add(`${r.tipo}-${r.id}`);
       if (!telas.includes(info.tela)) telas = [...telas, info.tela];
-      if (!pares.some((p) => p.tela === info.tela && p.color === (info.color ?? ''))) pares.push({ tela: info.tela, color: info.color ?? '' });
+      // Prendas por color: una fila por rollo, con su color y su código.
+      filasColor = conFilaDeRollo(filasColor, info.tela, info.color ?? '', info.codigo);
       let i = tendidos.findIndex((t) => mismaTela(info, t));
       if (i < 0) {
         const fila = { ...tendidoVacio(x.trazos.length), tela: info.tela, color: info.color ?? '' };
@@ -256,12 +266,6 @@ export default function OrdenCorteForm({
       const rollos = [...tendidos[i].rollos, { tipo: info.tipo, id: info.id, ...usoVacio }];
       tendidos = tendidos.map((t, j) => (j === i ? { ...t, rollos, metros: metrosDeRollos(rollos, t.metros) } : t));
     }
-    // Prendas por color: si aún no hay ninguna anotada, una fila por cada tela y color de los rollos.
-    const sinPrendas = x.colores.every((c) => !c.color && !Object.values(c.tallas ?? {}).some((v) => String(v).trim()));
-    const filasColor =
-      colores && sinPrendas && pares.length
-        ? pares.map((p) => ({ ...colorVacio(p.tela), color: p.color }))
-        : pares.reduce((lista, p) => conColorDeRollo(lista, p.tela, p.color), x.colores);
     return { ...x, telas, tendidos, colores: filasColor, referencia: x.referencia || telas[0] || '' };
   };
   const nombreTela = (tela, color) => (color ? `${tela} · ${color}` : tela);
@@ -320,12 +324,15 @@ export default function OrdenCorteForm({
       errorRollo: '',
       metros: metrosDeRollos(rollos, t.metros),
     });
+    setD((x) => ({ ...x, colores: conFilaDeRollo(x.colores, info.tela, info.color ?? '', info.codigo) }));
     return true;
   };
   const quitarRollo = (i, k) => {
     const t = d.tendidos[i];
+    const codigo = infoRollo(t.rollos[k])?.codigo;
     const rollos = t.rollos.filter((_, j) => j !== k);
     cambiarFila('tendidos', i, { rollos, errorRollo: '', metros: rollos.length ? metrosDeRollos(rollos, t.metros) : t.metros });
+    setD((x) => ({ ...x, colores: sinFilaDeRollo(x.colores, codigo) }));
   };
   /**
    * Escaneo del QR en "Datos de la orden": registra el rollo en la orden. Su tela (referencia) se
@@ -408,7 +415,7 @@ export default function OrdenCorteForm({
         j === i ? { ...t, rollos, nuevoRollo: '', errorRollo: '', metros: metrosDeRollos(rollos, t.metros) } : t,
       );
       // El paso 3 (prendas por color y talla) también queda con la tela y el color del rollo.
-      return { ...x, referencia: x.referencia || info.tela, tendidos, colores: conColorDeRollo(x.colores, info.tela, info.color ?? '') };
+      return { ...x, referencia: x.referencia || info.tela, tendidos, colores: conFilaDeRollo(x.colores, info.tela, info.color ?? '', info.codigo) };
     });
     const metros = info.metros === null || info.metros === undefined ? 'sin metros' : `${formatoNumero(info.metros)} m`;
     setEscaneo({ texto: '', error: '', ok: `${info.codigo} registrado: ${nombreTela(info.tela, info.color)} · ${metros}` });
@@ -877,6 +884,7 @@ export default function OrdenCorteForm({
                         <option key={col || '(sin color)'} value={col}>{col || '(sin color)'}</option>
                       ))}
                     </select>
+                    {c.rollo && <div className="nota">Rollo {c.rollo}</div>}
                   </td>
                   {TALLAS_CORTE.map((t) => (
                     <td key={t}>

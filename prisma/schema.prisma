@@ -136,6 +136,7 @@ model OrdenCorteColor {
   posicion     Int
   tela         String?    @db.VarChar(150) // referencia de la tela (una de las telas de la orden)
   color        String     @db.VarChar(80)  // color de esa tela (de los guardados en Telas)
+  rollo        String?    @db.VarChar(20)  // código del rollo escaneado de esta fila (ej. R-00029), si salió de un rollo
   tallas       Json
   observacion  String?    @db.VarChar(300)
 
