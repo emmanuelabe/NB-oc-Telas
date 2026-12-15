@@ -1,7 +1,7 @@
 // Hojas de Excel de los reportes: encabezado de la empresa, título del reporte, una tabla y sus totales.
 // Se imprimen verticales en tamaño carta, a lo ancho de la hoja.
 import ExcelJS from 'exceljs';
-import { EMPRESA, ROSA, GRIS, ROJO, aLaDerecha, leerLogo } from './comun';
+import { EMPRESA, ROSA, GRIS, ROJO, aLaDerecha, leerLogo, valorExcel } from './comun';
 
 const FILA_ENCABEZADO = 10; // fila de los títulos de las columnas (arriba va el encabezado de la empresa)
 
@@ -98,7 +98,7 @@ export function agregarHoja(
 
   const borde = { bottom: { style: 'hair', color: { argb: 'FFD9D9D9' } } };
   filas.forEach((f, i) => {
-    const fila = hoja.addRow(columnas.map((c) => (c.valor ? c.valor(f) : f[c.clave] ?? null)));
+    const fila = hoja.addRow(columnas.map((c) => valorExcel(c.valor ? c.valor(f) : f[c.clave] ?? null, c.formato)));
     fila.height = Math.max(16, ...columnas.map((c, k) => altoCelda(fila.getCell(k + 1).value, c))) + 4;
     fila.eachCell({ includeEmpty: true }, (celda, n) => {
       celda.border = borde;
@@ -118,7 +118,7 @@ export function agregarHoja(
   } else {
     if (filtro) hoja.autoFilter = { from: { row: FILA_ENCABEZADO, column: 1 }, to: { row: FILA_ENCABEZADO + filas.length, column: ultima } };
     if (totales) {
-      const fila = hoja.addRow(columnas.map((c, i) => totales[c.clave] ?? (i === 0 ? 'Total' : null)));
+      const fila = hoja.addRow(columnas.map((c, i) => valorExcel(totales[c.clave] ?? (i === 0 ? 'Total' : null), c.formato)));
       fila.font = { bold: true, size: 10 };
       fila.height = Math.max(16, ...columnas.map((c, k) => altoCelda(fila.getCell(k + 1).value, c))) + 4;
       fila.eachCell({ includeEmpty: true }, (celda, n) => {

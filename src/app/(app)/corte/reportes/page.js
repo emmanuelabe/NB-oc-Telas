@@ -1,15 +1,18 @@
 import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
+import { textoTiempo, MINUTOS } from '@/modules/reportes/comun';
 import { formatoNumero, formatoFechaHora } from '@/lib/formato';
 import { SUBPROCESOS, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, duracionCorta } from '@/lib/trabajo';
-import { AGRUPAR, atajosCortes, leerFiltros, consultaFiltros, reporteCortes } from '@/modules/reportes/cortes';
+import { AGRUPAR, atajosCortes, leerFiltros, consultaFiltros, reporteCortes, textoDiferencia } from '@/modules/reportes/cortes';
 
 export const metadata = { title: 'Reportes cortes · Nauty Blue' };
 
 /** Horas (decimal) -> "1 h 30 min". */
 const enHoras = (h) => (h ? duracionCorta(h * 3600) : '—');
-const enMinutos = (m) => (m === null || m === undefined ? '—' : `${formatoNumero(m)} min`);
+/** Minutos -> "6 min 30 s" (nunca en decimal). */
+const enMinutos = (m) => (m === null || m === undefined || m === '' ? '—' : textoTiempo(Number(m), MINUTOS));
 const enMetros = (m) => (m ? `${formatoNumero(m)} m` : '—');
+const enConsumo = (m) => (m ? `${new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 }).format(m)} m` : '—');
 const plural = (n, uno, varios) => `${formatoNumero(n)} ${n === 1 ? uno : varios}`;
 
 /**
@@ -20,7 +23,8 @@ export default async function ReportesCortesPage({ searchParams }) {
   await requerirRol('ADMIN', 'CORTE');
   const filtros = leerFiltros(await searchParams);
   const datos = await reporteCortes(filtros);
-  const { cortadoresLista, totales, grupos, subprocesos, trabajadores, ordenes, personasOrden, autorizaciones } = datos;
+  const { cortadoresLista, totales, grupos, subprocesos, trabajadores, ordenes, personasOrden, autorizaciones, telasOrden, tallasUsadas } = datos;
+  const conHoja = ordenes.filter((o) => o.tieneHoja);
   const { periodo, agrupar } = filtros;
   const consulta = consultaFiltros(filtros);
   const nombreGrupo = AGRUPAR[agrupar];
@@ -109,8 +113,14 @@ export default async function ReportesCortesPage({ searchParams }) {
           <div><span>OP finalizadas</span><strong>{totales.finalizadas}</strong></div>
           <div><span>Trazos</span><strong>{formatoNumero(totales.trazos)}</strong></div>
           <div><span>Metros de trazo</span><strong>{enMetros(totales.metrosTrazo)}</strong></div>
-          <div><span>Prendas cortadas</span><strong>{formatoNumero(totales.prendas)}</strong></div>
-          <div><span>Tela usada</span><strong>{enMetros(totales.metrosUsados)}</strong></div>
+          <div><span>Capas</span><strong>{formatoNumero(totales.capas)}</strong></div>
+          <div><span>Metros extendidos</span><strong>{enMetros(totales.extendidos)}</strong></div>
+          <div><span>Metros de tela (hojas)</span><strong>{enMetros(totales.entregados)}</strong></div>
+          <div><span>Retazos</span><strong>{enMetros(totales.retazos)}</strong></div>
+          <div><span>Sobrante / faltante</span><strong style={{ fontSize: '1.15rem' }}>{textoDiferencia(totales.diferencia) || '—'}</strong></div>
+          <div><span>Prendas cortadas</span><strong>{formatoNumero(totales.cortadas)}</strong></div>
+          <div><span>Metros por prenda</span><strong>{enConsumo(totales.consumo)}</strong></div>
+          <div><span>Tela usada (rollos)</span><strong>{enMetros(totales.metrosUsados)}</strong></div>
           <div><span>Rollos fuera de orden</span><strong className={totales.fueraDeOrden ? 'texto-error' : undefined}>{totales.fueraDeOrden}</strong></div>
         </div>
       </section>
@@ -118,7 +128,7 @@ export default async function ReportesCortesPage({ searchParams }) {
       <section className="panel" aria-labelledby="r-grupos" style={{ marginTop: '1rem' }}>
         <div className="panel-cabeza">
           <h2 id="r-grupos">Por {nombreGrupo.toLowerCase()}</h2>
-          <p>Horas-persona de cada subproceso, OP trabajadas, personas y trazos. Los trazos cuentan el día en que terminó el Trazo, con los trazos de su hoja de corte.</p>
+          <p>Horas-persona de cada subproceso, OP trabajadas, personas y trazos. Trazos, capas, metros extendidos y prendas salen de la hoja de corte y cuentan el día en que terminó el Trazo de esa orden.</p>
         </div>
         {grupos.length === 0 ? (
           <p className="vacio-panel">No hubo trabajo registrado con estos filtros.</p>
@@ -134,6 +144,9 @@ export default async function ReportesCortesPage({ searchParams }) {
                   <th scope="col" className="num">Personas</th>
                   <th scope="col" className="num">Trazos</th>
                   <th scope="col" className="num">Metros de trazo</th>
+                  <th scope="col" className="num">Capas</th>
+                  <th scope="col" className="num">Metros extendidos</th>
+                  <th scope="col" className="num">Prendas</th>
                 </tr>
               </thead>
               <tbody>
@@ -146,6 +159,9 @@ export default async function ReportesCortesPage({ searchParams }) {
                     <td data-label="Personas" className="num">{g.personas}</td>
                     <td data-label="Trazos" className="num"><strong>{g.trazos || '—'}</strong></td>
                     <td data-label="Metros de trazo" className="num">{enMetros(g.metrosTrazo)}</td>
+                    <td data-label="Capas" className="num">{g.capas || '—'}</td>
+                    <td data-label="Metros extendidos" className="num">{enMetros(g.extendidos)}</td>
+                    <td data-label="Prendas" className="num">{g.cortadas ? formatoNumero(g.cortadas) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -303,6 +319,139 @@ export default async function ReportesCortesPage({ searchParams }) {
           </div>
         )}
       </section>
+
+      <section className="panel" aria-labelledby="r-ref" style={{ marginTop: '1rem' }}>
+        <div className="panel-cabeza">
+          <h2 id="r-ref">Por referencia (hoja de corte)</h2>
+          <p>Lo real que se anotó en la hoja de corte de cada referencia: trazos y su largo, capas, metros extendidos, retazos, sobrante o faltante, prendas y consumo por prenda.</p>
+        </div>
+        {conHoja.length === 0 ? (
+          <p className="vacio-panel">Ninguna orden tiene hoja de corte todavía con estos filtros.</p>
+        ) : (
+          <div className="tabla-contenedor">
+            <table className="tabla-apilable">
+              <thead>
+                <tr>
+                  <th scope="col">OP · referencia</th>
+                  <th scope="col" className="num">Trazos</th>
+                  <th scope="col">Largo de cada trazo</th>
+                  <th scope="col" className="num">Capas</th>
+                  <th scope="col" className="num">Metros de tela</th>
+                  <th scope="col" className="num">Metros extendidos</th>
+                  <th scope="col" className="num">Retazos</th>
+                  <th scope="col">Sobrante / faltante</th>
+                  <th scope="col" className="num">Prendas</th>
+                  <th scope="col" className="num">Metros por prenda</th>
+                </tr>
+              </thead>
+              <tbody>
+                {conHoja.map((o) => (
+                  <tr key={o.id}>
+                    <td data-label="OP · referencia" style={{ minWidth: '10rem' }}>
+                      <Link href={`/corte/trabajo/${o.id}`}>{o.op} · {o.referencia}</Link>
+                      {o.descripcion && <><br /><span className="ayuda">{o.descripcion.slice(0, 60)}</span></>}
+                      {o.lotesDiferentes && <><br /><span className="nota">Lotes diferentes</span></>}
+                    </td>
+                    <td data-label="Trazos" className="num"><strong>{o.trazos}</strong></td>
+                    <td data-label="Largo de cada trazo" style={{ whiteSpace: 'nowrap' }}>{o.largos ? o.largos.split(' · ').map((l, i) => <span key={i}>{i > 0 && <br />}{l}</span>) : '—'}{o.metrosTrazo > 0 && <><br /><span className="ayuda">Total {enMetros(o.metrosTrazo)}</span></>}</td>
+                    <td data-label="Capas" className="num">{o.capas || '—'}</td>
+                    <td data-label="Metros de tela" className="num">{enMetros(o.entregados)}</td>
+                    <td data-label="Metros extendidos" className="num">{enMetros(o.extendidos)}</td>
+                    <td data-label="Retazos" className="num">{enMetros(o.retazos + o.sesgos)}</td>
+                    <td data-label="Sobrante / faltante" className={o.diferencia > 0 ? 'texto-error' : undefined}>{textoDiferencia(o.diferencia) || '—'}</td>
+                    <td data-label="Prendas" className="num">
+                      {o.cortadas ? formatoNumero(o.cortadas) : '—'}
+                      {o.prendasFicha > 0 && <><br /><span className="ayuda">ficha: {formatoNumero(o.prendasFicha)}{o.difPrendas ? ` (${o.difPrendas > 0 ? '+' : ''}${o.difPrendas})` : ''}</span></>}
+                    </td>
+                    <td data-label="Metros por prenda" className="num">{enConsumo(o.consumo)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="r-telas" style={{ marginTop: '1rem' }}>
+        <div className="panel-cabeza">
+          <h2 id="r-telas">Telas por OP</h2>
+          <p>Cada tela de cada hoja de corte, con el consumo real por prenda contra el promedio de la ficha.</p>
+        </div>
+        {telasOrden.length === 0 ? (
+          <p className="vacio-panel">Ninguna orden tiene hoja de corte todavía con estos filtros.</p>
+        ) : (
+          <div className="tabla-contenedor">
+            <table className="tabla-apilable">
+              <thead>
+                <tr>
+                  <th scope="col">OP</th>
+                  <th scope="col">Tela</th>
+                  <th scope="col" className="num">Rollos</th>
+                  <th scope="col" className="num">Capas</th>
+                  <th scope="col" className="num">Metros de tela</th>
+                  <th scope="col" className="num">Metros extendidos</th>
+                  <th scope="col" className="num">Retazos</th>
+                  <th scope="col">Sobrante / faltante</th>
+                  <th scope="col" className="num">Prendas</th>
+                  <th scope="col" className="num">Promedio ficha</th>
+                  <th scope="col" className="num">Consumo real</th>
+                </tr>
+              </thead>
+              <tbody>
+                {telasOrden.map((t, i) => (
+                  <tr key={i}>
+                    <td data-label="OP"><Link href={`/corte/trabajo/${t.ordenId}`}>{t.op} · {t.referencia}</Link></td>
+                    <td data-label="Tela">{t.tela}{t.color ? ` · ${t.color}` : ''}{!t.enFicha && <><br /><span className="texto-error nota">No está en la ficha</span></>}</td>
+                    <td data-label="Rollos" className="num">{t.rollos || '—'}</td>
+                    <td data-label="Capas" className="num">{t.capas || '—'}</td>
+                    <td data-label="Metros de tela" className="num">{enMetros(t.entregados)}</td>
+                    <td data-label="Metros extendidos" className="num">{enMetros(t.extendidos)}</td>
+                    <td data-label="Retazos" className="num">{enMetros(t.retazos)}</td>
+                    <td data-label="Sobrante / faltante" className={t.diferencia > 0 ? 'texto-error' : undefined}>{textoDiferencia(t.diferencia) || '—'}</td>
+                    <td data-label="Prendas" className="num">{t.prendas ? formatoNumero(t.prendas) : '—'}</td>
+                    <td data-label="Promedio ficha" className="num">{t.promedioTeorico ? `${t.promedioTeorico} m` : '—'}</td>
+                    <td data-label="Consumo real" className="num">{enConsumo(t.consumo)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {conHoja.length > 0 && tallasUsadas.length > 0 && (
+        <section className="panel" aria-labelledby="r-tallas" style={{ marginTop: '1rem' }}>
+          <div className="panel-cabeza">
+            <h2 id="r-tallas">Prendas por talla</h2>
+            <p>Prendas cortadas de cada talla, según la hoja de corte.</p>
+          </div>
+          <div className="tabla-contenedor">
+            <table className="tabla-apilable">
+              <thead>
+                <tr>
+                  <th scope="col">OP</th>
+                  {tallasUsadas.map((t) => <th key={t} scope="col" className="num">{t}</th>)}
+                  <th scope="col" className="num">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {conHoja.map((o) => (
+                  <tr key={o.id}>
+                    <td data-label="OP"><Link href={`/corte/trabajo/${o.id}`}>{o.op} · {o.referencia}</Link></td>
+                    {tallasUsadas.map((t) => <td key={t} data-label={t} className="num">{o.porTalla[t] || '—'}</td>)}
+                    <td data-label="Total" className="num"><strong>{formatoNumero(o.cortadas)}</strong></td>
+                  </tr>
+                ))}
+                <tr>
+                  <td data-label="OP"><strong>Total</strong></td>
+                  {tallasUsadas.map((t) => <td key={t} data-label={t} className="num"><strong>{formatoNumero(conHoja.reduce((s, o) => s + o.porTalla[t], 0))}</strong></td>)}
+                  <td data-label="Total" className="num"><strong>{formatoNumero(totales.cortadas)}</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className="panel" aria-labelledby="r-fuera" style={{ marginTop: '1rem' }}>
         <div className="panel-cabeza">

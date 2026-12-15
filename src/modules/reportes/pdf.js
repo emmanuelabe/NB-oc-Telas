@@ -2,7 +2,7 @@
 // columnas que el Excel (así el PDF y el Excel de un reporte traen lo mismo).
 import path from 'node:path';
 import pdfmake from 'pdfmake';
-import { EMPRESA, ROSA, GRIS, ROJO, MONEDA, METROS, ENTERO, FECHA, aLaDerecha, leerLogo } from './comun';
+import { EMPRESA, ROSA, GRIS, ROJO, MONEDA, METROS, ENTERO, FECHA, HORAS, MINUTOS, textoTiempo, aLaDerecha, leerLogo } from './comun';
 
 // Fuente Roboto que trae pdfmake. Solo se leen archivos de esa carpeta y nada de internet.
 const FUENTES = path.join(process.cwd(), 'node_modules', 'pdfmake', 'fonts', 'Roboto');
@@ -39,6 +39,7 @@ function texto(v, formato) {
     if (formato === MONEDA) return `$${pesos.format(v)}`;
     if (formato === METROS) return metros.format(v);
     if (formato === ENTERO) return String(Math.round(v));
+    if (formato === HORAS || formato === MINUTOS) return textoTiempo(v, formato);
     return numero.format(v);
   }
   return String(v);

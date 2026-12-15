@@ -9,7 +9,7 @@ import { formatoFechaHora } from '@/lib/formato';
 import { SUBPROCESOS, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, CIERRES_TRAMO, segundosPersona, resumenTiempos } from '@/lib/trabajo';
 import { totalesPorTalla } from '@/lib/corte';
 import { redondear } from '@/lib/reglas';
-import { lineas, paraArchivo, METROS, ENTERO } from './comun';
+import { lineas, paraArchivo, METROS, ENTERO, HORAS, MINUTOS } from './comun';
 import { semanaDelAno } from './llegadas';
 import { nuevoLibro, agregarHoja, bufferDeLibro } from './excel';
 import { encabezadoPdf, tablaPdf, generarPdf } from './pdf';
@@ -145,17 +145,15 @@ export async function reporteTiemposCorte(periodo, ahora = Date.now()) {
 // ---------- Descargas: Excel y PDF ----------
 
 const NOMBRE_REPORTE = 'Reporte de tiempos de corte';
-const HORAS = METROS; // dos decimales
 const VACIO = 'No hubo tiempos registrados en este periodo.';
 
 function partesTiempos({ periodo, cortadores, ordenes, promedio, totales }) {
   const datosTxt = `Periodo: ${periodo.titulo.charAt(0).toLowerCase()}${periodo.titulo.slice(1)}`;
   const notaTxt = [
-    'Horas en decimal (1,50 = 1 h 30 min)',
     'Horas-persona = suma de lo que trabajó cada persona',
     `Generado el ${formatoFechaHora(new Date())}`,
   ].join('  ·  ');
-  const colsTipo = SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: `${NOMBRE_SUBPROCESO[tipo]} (h)`, ancho: 9, formato: HORAS }));
+  const colsTipo = SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: `${NOMBRE_SUBPROCESO[tipo]}`, ancho: 9, formato: HORAS }));
   const sumaCol = (lista, clave) => redondear(lista.reduce((s, x) => s + (x[clave] ?? 0), 0));
 
   const filaPromedio = {
@@ -172,9 +170,9 @@ function partesTiempos({ periodo, cortadores, ordenes, promedio, totales }) {
       columnas: [
         { clave: 'nombre', titulo: 'Persona', ancho: 22, valor: (f) => lineas(f.nombre, f.cargo) },
         ...colsTipo,
-        { clave: 'total', titulo: 'Total (h)', ancho: 9, formato: HORAS },
+        { clave: 'total', titulo: 'Total', ancho: 9, formato: HORAS },
         { clave: 'dias', titulo: 'Días trabajados', ancho: 8, formato: ENTERO },
-        { clave: 'promedioDia', titulo: 'Promedio por día (h)', ancho: 9, formato: HORAS },
+        { clave: 'promedioDia', titulo: 'Promedio por día', ancho: 9, formato: HORAS },
         { clave: 'ordenes', titulo: 'OP trabajadas', ancho: 8, formato: ENTERO },
       ],
       filas: cortadores,
@@ -188,9 +186,9 @@ function partesTiempos({ periodo, cortadores, ordenes, promedio, totales }) {
         { clave: 'op', titulo: 'OP · referencia', ancho: 14, valor: (f) => lineas(`${f.op} · ${f.referencia}`, f.estado) },
         ...colsTipo,
         { clave: 'horasPersona', titulo: 'Horas-persona', ancho: 9, formato: HORAS },
-        { clave: 'principioAFin', titulo: 'De principio a fin (h)', ancho: 9, formato: HORAS },
+        { clave: 'principioAFin', titulo: 'De principio a fin', ancho: 9, formato: HORAS },
         { clave: 'prendas', titulo: 'Prendas', ancho: 8, valor: (f) => (f.prendas ? lineas(String(f.prendas), f.origenPrendas) : '') },
-        { clave: 'minPrenda', titulo: 'Min-persona por prenda', ancho: 9, formato: HORAS },
+        { clave: 'minPrenda', titulo: 'Min-persona por prenda', ancho: 9, formato: MINUTOS },
       ],
       filas: ordenes,
       totales: {
@@ -205,8 +203,8 @@ function partesTiempos({ periodo, cortadores, ordenes, promedio, totales }) {
       contenidoTxt: 'Hoja 3 de 3 · Minutos-persona que toma cada prenda, por subproceso',
       columnas: [
         { clave: 'concepto', titulo: 'Concepto', ancho: 30 },
-        ...SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: `${NOMBRE_SUBPROCESO[tipo]} (min)`, ancho: 9, formato: HORAS })),
-        { clave: 'total', titulo: 'Total (min)', ancho: 9, formato: HORAS },
+        ...SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: NOMBRE_SUBPROCESO[tipo], ancho: 9, formato: MINUTOS })),
+        { clave: 'total', titulo: 'Total', ancho: 9, formato: MINUTOS },
       ],
       filas: promedio.ordenes ? [filaPromedio] : [],
       vacio: 'Ninguna orden con prendas se finalizó con tiempo en este periodo.',
@@ -378,8 +376,8 @@ function partesPersona({ cortador, periodo, op, semanas, dias, ordenes, registro
   const datosTxt = op
     ? `Persona: ${cortador.nombre} (${cortador.cargo}) · OP buscada: ${op} (todas las fechas)`
     : `Persona: ${cortador.nombre} (${cortador.cargo}) · Periodo: ${periodo.titulo.charAt(0).toLowerCase()}${periodo.titulo.slice(1)}`;
-  const notaTxt = ['Horas en decimal (1,50 = 1 h 30 min)', `Generado el ${formatoFechaHora(new Date())}`].join('  ·  ');
-  const colsTipo = SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: `${NOMBRE_SUBPROCESO[tipo]} (h)`, ancho: 8, formato: HORAS }));
+  const notaTxt = [`Generado el ${formatoFechaHora(new Date())}`].join('  ·  ');
+  const colsTipo = SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: `${NOMBRE_SUBPROCESO[tipo]}`, ancho: 8, formato: HORAS }));
   const totalTipos = { ...Object.fromEntries(SUBPROCESOS.map((t) => [t, total[t]])), total: total.total };
   const partes = [
     {
@@ -389,9 +387,9 @@ function partesPersona({ cortador, periodo, op, semanas, dias, ordenes, registro
       columnas: [
         { clave: 'titulo', titulo: 'Semana', ancho: 16, valor: (f) => lineas(f.titulo, f.rango) },
         ...colsTipo,
-        { clave: 'total', titulo: 'Total (h)', ancho: 8, formato: HORAS },
+        { clave: 'total', titulo: 'Total', ancho: 8, formato: HORAS },
         { clave: 'dias', titulo: 'Días', ancho: 6, formato: ENTERO },
-        { clave: 'promedioDia', titulo: 'Promedio por día (h)', ancho: 9, formato: HORAS },
+        { clave: 'promedioDia', titulo: 'Promedio por día', ancho: 9, formato: HORAS },
         { clave: 'ordenes', titulo: 'OP', ancho: 6, formato: ENTERO },
       ],
       filas: semanas,
@@ -406,7 +404,7 @@ function partesPersona({ cortador, periodo, op, semanas, dias, ordenes, registro
         { clave: 'entrada', titulo: 'Empezó', ancho: 10 },
         { clave: 'salida', titulo: 'Terminó', ancho: 10 },
         ...colsTipo,
-        { clave: 'total', titulo: 'Total (h)', ancho: 8, formato: HORAS },
+        { clave: 'total', titulo: 'Total', ancho: 8, formato: HORAS },
         { clave: 'ordenes', titulo: 'OP', ancho: 6, formato: ENTERO },
       ],
       filas: dias,
@@ -421,7 +419,7 @@ function partesPersona({ cortador, periodo, op, semanas, dias, ordenes, registro
         { clave: 'empezo', titulo: 'Empezó', ancho: 11 },
         { clave: 'termino', titulo: 'Terminó', ancho: 11 },
         ...colsTipo,
-        { clave: 'total', titulo: 'Total (h)', ancho: 8, formato: HORAS },
+        { clave: 'total', titulo: 'Total', ancho: 8, formato: HORAS },
         { clave: 'dias', titulo: 'Días', ancho: 6, formato: ENTERO },
       ],
       filas: ordenes,

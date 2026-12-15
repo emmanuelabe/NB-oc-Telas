@@ -18,6 +18,24 @@ export const METROS = '#,##0.00';
 export const ENTERO = '0';
 export const NUMERO = 'General'; // número tal cual (ej. capas: 12; retazo: 1,5)
 export const FECHA = 'dd/mm/yyyy';
+// Tiempos: el dato va en horas (HORAS) o en minutos (MINUTOS) y se muestra como "1 h 30 min" o
+// "6 min 30 s", nunca en decimal. En Excel queda como tiempo de verdad (se puede sumar).
+export const HORAS = '[h] "h" mm "min"';
+export const MINUTOS = '[m] "min" ss "s"';
+/** Valor que va en la celda de Excel: los tiempos pasan a fracción de día (así los lee Excel). */
+export const valorExcel = (v, formato) =>
+  typeof v !== 'number' ? v : formato === HORAS ? v / 24 : formato === MINUTOS ? v / 1440 : v;
+/** Un tiempo como texto: horas -> "1 h 30 min"; minutos -> "6 min 30 s". */
+export function textoTiempo(v, formato) {
+  if (formato === HORAS) {
+    const min = Math.round(v * 60);
+    const h = Math.floor(min / 60);
+    return h ? `${h} h ${String(min % 60).padStart(2, '0')} min` : `${min % 60} min`;
+  }
+  const s = Math.round(v * 60);
+  const m = Math.floor(s / 60);
+  return m ? `${m} min ${String(s % 60).padStart(2, '0')} s` : `${s % 60} s`;
+}
 
 /** ¿La columna va alineada a la derecha? (las de números, o las marcadas con derecha; las fechas no). */
 export const aLaDerecha = (columna) => Boolean(columna.derecha) || (Boolean(columna.formato) && columna.formato !== FECHA);

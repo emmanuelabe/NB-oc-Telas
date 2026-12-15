@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
+import { textoTiempo, MINUTOS } from '@/modules/reportes/comun';
 import { formatoNumero } from '@/lib/formato';
 import { SUBPROCESOS, NOMBRE_SUBPROCESO, duracionCorta } from '@/lib/trabajo';
 import { atajosPeriodo, leerPeriodo } from '@/modules/reportes/llegadas';
@@ -9,8 +10,8 @@ export const metadata = { title: 'Tiempos de corte · Nauty Blue' };
 
 /** Horas (decimal) -> "1 h 30 min". */
 const enHoras = (h) => (h ? duracionCorta(h * 3600) : '—');
-/** Minutos (decimal) -> "2,5 min". */
-const enMinutos = (m) => (m === null || m === undefined || m === '' ? '—' : `${formatoNumero(m)} min`);
+/** Minutos -> "6 min 30 s" (nunca en decimal). */
+const enMinutos = (m) => (m === null || m === undefined || m === '' ? '—' : textoTiempo(Number(m), MINUTOS));
 
 /**
  * Reporte de tiempos de la sala de corte: horas por cortador, tiempos por OP y el promedio de
