@@ -99,7 +99,7 @@ export default async function TiemposCortePage({ searchParams }) {
       <section className="panel" aria-labelledby="t-cortadores" style={{ marginTop: '1rem' }}>
         <div className="panel-cabeza">
           <h2 id="t-cortadores">Horas por cortador</h2>
-          <p>Lo que trabajó cada persona en el periodo, por subproceso.</p>
+          <p>Lo que trabajó cada persona en el periodo, por subproceso. Toca un nombre para ver su detalle por semana, día y OP.</p>
         </div>
         {cortadores.length === 0 ? (
           <p className="vacio-panel">No hubo tiempos registrados en este periodo.</p>
@@ -119,7 +119,7 @@ export default async function TiemposCortePage({ searchParams }) {
               <tbody>
                 {cortadores.map((c) => (
                   <tr key={c.id}>
-                    <td data-label="Persona">{c.nombre}<br /><span className="ayuda">{c.cargo}</span></td>
+                    <td data-label="Persona"><Link href={`/corte/tiempos/persona?${new URLSearchParams({ id: String(c.id), desde: periodo.desde, hasta: periodo.hasta })}`}>{c.nombre}</Link><br /><span className="ayuda">{c.cargo}</span></td>
                     {SUBPROCESOS.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enHoras(c[t])}</td>)}
                     <td data-label="Total" className="num"><strong>{enHoras(c.total)}</strong></td>
                     <td data-label="Días" className="num">{c.dias}</td>
