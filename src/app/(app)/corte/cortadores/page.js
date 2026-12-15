@@ -48,6 +48,7 @@ export default async function CortadoresPage() {
                     <span className={`etiqueta ${c.activo ? 'activo' : 'inactivo'}`}>{c.activo ? 'Activo' : 'Inactivo'}</span>
                   </td>
                   <td style={{ display: 'flex', gap: '.5rem', justifyContent: 'flex-end' }}>
+                    <Link href={`/corte/tiempos/persona?id=${c.id}`} className="boton secundario pequeno">Tiempos</Link>
                     <Link href={`/corte/cortadores/${c.id}`} className="boton secundario pequeno">Editar</Link>
                     <form action={cambiarActivoCortadorAction}>
                       <input type="hidden" name="id" value={c.id} />
