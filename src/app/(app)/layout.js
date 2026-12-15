@@ -80,6 +80,7 @@ export default async function AppLayout({ children }) {
             { href: '/corte/trabajo', texto: 'Órdenes de trabajo', aviso: pendientesTrabajo },
             ...(rol === 'ADMIN' ? [{ href: '/corte/trabajo/nueva', texto: 'Nueva orden de trabajo' }] : []),
             { href: '/corte/fichas', texto: 'Buscar fichas técnicas' },
+            { href: '/corte/tiempos', texto: 'Tiempos de corte' },
           ],
         },
         // Para consultar los rollos (sin cambiar nada); el administrador los ve en Entrada de telas.
