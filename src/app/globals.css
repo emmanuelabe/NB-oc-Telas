@@ -968,13 +968,3 @@ main img { cursor: zoom-in; }
   .tarjeta { border: none; padding: 0; margin: 0; box-shadow: none; }
   .etiqueta-qr { border-color: #bbb; }
 }
-
-/* Brother QL-800: una etiqueta de 96 × 62 mm por página, en el rollo continuo de 62 mm (la
-   impresora corta entre una y otra). Sin borde: el corte ya marca el contorno. */
-@media print {
-  @page brother { size: 96mm 62mm; margin: 0; }
-  html.modo-brother body, html.modo-brother .etiqueta-qr { page: brother; }
-  html.modo-brother .hoja-etiquetas { display: block; }
-  html.modo-brother .etiqueta-qr { border: none; border-radius: 0; break-after: page; page-break-after: always; }
-  html.modo-brother .etiqueta-qr:last-child { break-after: auto; page-break-after: auto; }
-}

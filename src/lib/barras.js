@@ -26,6 +26,9 @@ function codigos(texto) {
   return [INICIO_B, ...valores, control, 106];
 }
 
+/** Anchos seguidos (barra, espacio, barra, ...) de todo el código, sin las zonas en blanco. */
+export const barrasPatron = (texto) => codigos(String(texto)).map((c) => PATRONES[c]).join('');
+
 /** Devuelve el código de barras como texto SVG (nítido al imprimir a cualquier tamaño). */
 export function barrasSvg(texto) {
   let x = MARGEN;

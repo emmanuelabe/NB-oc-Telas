@@ -16,7 +16,14 @@ export const lineasEtiquetaRollo = (r) => [
  */
 export default function EtiquetaQR({ svg, barras, codigo, tipo, color, lineas = [] }) {
   return (
-    <div className="etiqueta-qr">
+    <div
+      className="etiqueta-qr"
+      // Datos para imprimir directo en la Brother (el servidor redibuja la etiqueta con ellos).
+      data-codigo={codigo || undefined}
+      data-tipo={tipo}
+      data-color={color || ''}
+      data-lineas={JSON.stringify(lineas)}
+    >
       <div className="fila-etiqueta">
         <div className="qr qr-ampliable" data-titulo={`QR de ${tipo}${color ? ` · ${color}` : ''}`} dangerouslySetInnerHTML={{ __html: svg ?? '' }} />
         <div className="datos-etiqueta">
