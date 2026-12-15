@@ -277,13 +277,20 @@ function agrupar(tramos, clave, extra, ahora) {
  * - ordenes: una fila por OP en la que trabajó
  * - registros: cada tramo (empezó, paró, OP, subproceso, duración y por qué paró)
  */
-export async function reportePersona(cortadorId, periodo, ahora = Date.now()) {
+export async function reportePersona(cortadorId, periodo, { op = '' } = {}, ahora = Date.now()) {
   const cortador = await prisma.cortador.findUnique({ where: { id: cortadorId }, select: { id: true, nombre: true, cargo: true, documento: true } });
   if (!cortador) return null;
   const desde = inicioDia(periodo.desde);
   const hasta = new Date(inicioDia(periodo.hasta).getTime() + 24 * 3600 * 1000);
+  // Con OP se busca en todas las fechas (por número de OP o referencia); sin OP, en el periodo.
+  const buscaOp = String(op ?? '').trim();
   const lista = await prisma.tramoTrabajo.findMany({
-    where: { cortadorId, inicio: { gte: desde, lt: hasta } },
+    where: buscaOp
+      ? {
+          cortadorId,
+          subproceso: { orden: { OR: [{ op: { contains: buscaOp, mode: 'insensitive' } }, { referencia: { contains: buscaOp, mode: 'insensitive' } }] } },
+        }
+      : { cortadorId, inicio: { gte: desde, lt: hasta } },
     orderBy: { inicio: 'asc' },
     select: {
       inicio: true,
@@ -325,6 +332,13 @@ export async function reportePersona(cortadorId, periodo, ahora = Date.now()) {
     titulo: `${g.tramos[0].op} · ${g.tramos[0].referencia}`,
     primerDia: diaCorto(g.tramos[0].dia),
     ultimoDia: diaCorto(g.tramos[g.tramos.length - 1].dia),
+    empezo: `${diaCorto(g.tramos[0].dia)} ${horaCorta(g.tramos[0].inicio)}`,
+    termino: g.tramos.some((t) => !t.fin)
+      ? 'Trabajando'
+      : (() => {
+          const ultimo = Math.max(...g.tramos.map((t) => new Date(t.fin).getTime()));
+          return `${diaCorto(diaColombia(ultimo))} ${horaCorta(ultimo)}`;
+        })(),
   }), ahora);
 
   const registros = tramos.map((t) => ({
@@ -346,11 +360,24 @@ export async function reportePersona(cortadorId, periodo, ahora = Date.now()) {
     ordenes: new Set(tramos.map((t) => t.ordenId)).size,
   };
   total.promedioDia = total.dias ? redondear(total.total / total.dias) : 0;
-  return { cortador, periodo, semanas, dias, ordenes, registros, total };
+  return { cortador, periodo, op: buscaOp, semanas, dias, ordenes, registros, total };
 }
 
-function partesPersona({ cortador, periodo, semanas, dias, ordenes, registros, total }) {
-  const datosTxt = `Persona: ${cortador.nombre} (${cortador.cargo}) · Periodo: ${periodo.titulo.charAt(0).toLowerCase()}${periodo.titulo.slice(1)}`;
+/** OP en las que ha trabajado una persona (para sugerirlas en el buscador), las más recientes primero. */
+export async function opsDePersona(cortadorId) {
+  const filas = await prisma.ordenTrabajo.findMany({
+    where: { subprocesos: { some: { tramos: { some: { cortadorId } } } } },
+    orderBy: { id: 'desc' },
+    take: 300,
+    select: { op: true, referencia: true },
+  });
+  return filas;
+}
+
+function partesPersona({ cortador, periodo, op, semanas, dias, ordenes, registros, total }) {
+  const datosTxt = op
+    ? `Persona: ${cortador.nombre} (${cortador.cargo}) · OP buscada: ${op} (todas las fechas)`
+    : `Persona: ${cortador.nombre} (${cortador.cargo}) · Periodo: ${periodo.titulo.charAt(0).toLowerCase()}${periodo.titulo.slice(1)}`;
   const notaTxt = ['Horas en decimal (1,50 = 1 h 30 min)', `Generado el ${formatoFechaHora(new Date())}`].join('  ·  ');
   const colsTipo = SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: `${NOMBRE_SUBPROCESO[tipo]} (h)`, ancho: 8, formato: HORAS }));
   const totalTipos = { ...Object.fromEntries(SUBPROCESOS.map((t) => [t, total[t]])), total: total.total };
@@ -390,7 +417,9 @@ function partesPersona({ cortador, periodo, semanas, dias, ordenes, registros, t
       titulo: 'Por OP',
       contenidoTxt: 'Hoja 3 de 4 · Horas en cada OP (solo lo de esta persona)',
       columnas: [
-        { clave: 'titulo', titulo: 'OP · referencia', ancho: 16, valor: (f) => lineas(f.titulo, f.primerDia === f.ultimoDia ? f.primerDia : `${f.primerDia} al ${f.ultimoDia}`) },
+        { clave: 'titulo', titulo: 'OP · referencia', ancho: 14 },
+        { clave: 'empezo', titulo: 'Empezó', ancho: 11 },
+        { clave: 'termino', titulo: 'Terminó', ancho: 11 },
         ...colsTipo,
         { clave: 'total', titulo: 'Total (h)', ancho: 8, formato: HORAS },
         { clave: 'dias', titulo: 'Días', ancho: 6, formato: ENTERO },
@@ -438,5 +467,5 @@ export async function pdfPersona(datos) {
 }
 
 /** Nombre del archivo, ej. "tiempos-ana-ruiz-2026-12-07-a-2026-12-13.xlsx". */
-export const nombreArchivoPersona = (cortador, periodo, extension = 'xlsx') =>
-  `tiempos-${paraArchivo(cortador.nombre).toLowerCase()}-${periodo.desde}-a-${periodo.hasta}.${extension}`;
+export const nombreArchivoPersona = (cortador, periodo, extension = 'xlsx', op = '') =>
+  `tiempos-${paraArchivo(cortador.nombre).toLowerCase()}-${op ? `op-${paraArchivo(op)}` : `${periodo.desde}-a-${periodo.hasta}`}.${extension}`;
