@@ -321,7 +321,7 @@ export async function liberarSalidasOrden(tx, ordenCorteId) {
  * con los metros que tenía) aunque todavía no haya hoja de corte. rollo: { tipo, id }.
  * -> { ok, codigo } o { ok: false, error }
  */
-export async function sacarRolloParaTrabajo({ ordenTrabajoId, rollo, usuarioId }) {
+export async function sacarRolloParaTrabajo({ ordenTrabajoId, rollo, usuarioId, autorizacion = null }) {
   const codigo = codigoRollo(rollo.tipo, rollo.id);
   return prisma.$transaction(async (tx) => {
     await bloquearRollos(tx, [rollo]);
@@ -329,12 +329,94 @@ export async function sacarRolloParaTrabajo({ ordenTrabajoId, rollo, usuarioId }
     if (ya) return { ok: false, error: `${codigo} ya está anotado en esta orden de trabajo` };
     const { errores, pasos } = await planearSalidas(tx, null, [{ tipo: rollo.tipo, id: rollo.id }]);
     if (errores.length) return { ok: false, error: errores.join(' ') };
+    // La tela del rollo debe ser una de las de la ficha; si no, solo entra con la autorización del
+    // administrador de cortes (nombre y cédula).
+    const revision = await revisarTelaRollo(tx, ordenTrabajoId, rollo);
+    if (revision.fuera && !autorizacion) {
+      return {
+        ok: false,
+        fueraDeOrden: true,
+        codigo,
+        tela: revision.tela,
+        color: revision.color,
+        telasOrden: revision.telasOrden,
+        error: `${codigo} es ${revision.tela}${revision.color ? ` ${revision.color}` : ''}, que no es una tela de esta orden de trabajo. Solo el administrador de cortes lo puede autorizar.`,
+      };
+    }
     const p = pasos[0];
     await tx.salidaRollo.create({
-      data: { ...dondeRollo(rollo.tipo, rollo.id), ordenTrabajoId, ordenCorteId: null, metrosAntes: p.metrosAntes, sacadoPorId: usuarioId },
+      data: {
+        ...dondeRollo(rollo.tipo, rollo.id),
+        ordenTrabajoId,
+        ordenCorteId: null,
+        metrosAntes: p.metrosAntes,
+        sacadoPorId: usuarioId,
+        ...(revision.fuera
+          ? { fueraDeOrden: true, autorizaNombre: autorizacion.nombre, autorizaCedula: autorizacion.cedula, autorizaMotivo: autorizacion.motivo || null }
+          : {}),
+      },
     });
-    return { ok: true, codigo };
+    return { ok: true, codigo, autorizado: revision.fuera };
   });
+}
+
+const normal = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toUpperCase();
+
+/** Telas de la ficha de una orden de trabajo: [{ tela, color }] (solo las que tienen nombre). */
+async function telasDeOrden(db, ordenTrabajoId) {
+  const ot = await db.ordenTrabajo.findUnique({ where: { id: ordenTrabajoId }, select: { telas: true } });
+  return (Array.isArray(ot?.telas) ? ot.telas : [])
+    .map((t) => ({ tela: String(t?.tela ?? '').trim(), color: String(t?.color ?? '').trim() }))
+    .filter((t) => t.tela);
+}
+
+/**
+ * ¿La tela (y el color) del rollo es una de las de la ficha? Coincide por nombre exacto (sin importar
+ * mayúsculas ni tildes); si la ficha y el rollo dicen color, el color también debe ser el mismo.
+ * Si la ficha no tiene telas escritas, no hay contra qué comparar y se deja pasar.
+ */
+export function telaEnOrden(telasOrden, { tela, color }) {
+  if (!telasOrden.length) return true;
+  return telasOrden.some((t) => normal(t.tela) === normal(tela) && (!t.color || !color || normal(t.color) === normal(color)));
+}
+
+/** Tela de un rollo (de pedido o sin OC): { tela, color } o null si no existe. */
+async function telaDeRollo(db, rollo) {
+  const t =
+    rollo.tipo === 'R'
+      ? (await db.recepcionRollo.findUnique({ where: { id: rollo.id }, select: { detalle: { select: { ordenDetalle: { select: { tela: { select: { referencia: true, color: true } } } } } } } }))?.detalle
+          ?.ordenDetalle?.tela
+      : (await db.rolloSinOc.findUnique({ where: { id: rollo.id }, select: { tela: { select: { referencia: true, color: true } } } }))?.tela;
+  return t ? { tela: t.referencia, color: t.color ?? '' } : null;
+}
+
+/** Revisa si un rollo es de una tela que no está en la ficha: { fuera, tela, color, telasOrden }. */
+async function revisarTelaRollo(db, ordenTrabajoId, rollo) {
+  const [telasOrden, tela] = await Promise.all([telasDeOrden(db, ordenTrabajoId), telaDeRollo(db, rollo)]);
+  if (!tela) return { fuera: false, telasOrden };
+  return { fuera: !telaEnOrden(telasOrden, tela), ...tela, telasOrden };
+}
+
+/**
+ * Rollos de la hoja de cierre de una orden de trabajo que no son de una tela de su ficha y que no
+ * pasaron por Extendido (allá es donde el administrador autoriza). Devuelve los errores (texto).
+ */
+export async function rollosFueraDeOrden(ordenTrabajoId, rollos, db = prisma) {
+  const telasOrden = await telasDeOrden(db, ordenTrabajoId);
+  if (!telasOrden.length || !rollos.length) return [];
+  const salidas = await db.salidaRollo.findMany({ where: { ordenTrabajoId }, select: { recepcionRolloId: true, rolloSinOcId: true } });
+  const ya = new Set(salidas.map(claveSalida));
+  const errores = [];
+  for (const r of rollos) {
+    if (ya.has(claveRollo(r.tipo, r.id))) continue;
+    const tela = await telaDeRollo(db, r);
+    if (tela && !telaEnOrden(telasOrden, tela)) {
+      errores.push(
+        `El rollo ${codigoRollo(r.tipo, r.id)} es ${tela.tela}${tela.color ? ` ${tela.color}` : ''}, que no es una tela de esta orden de trabajo: escanéenlo en Extendido para que el administrador de cortes lo autorice.`,
+      );
+    }
+  }
+  return errores;
 }
 
 /**
@@ -368,6 +450,10 @@ const SELECT_SALIDA = {
   metrosUsados: true,
   metrosQuedan: true,
   cerradoEn: true,
+  fueraDeOrden: true,
+  autorizaNombre: true,
+  autorizaCedula: true,
+  autorizaMotivo: true,
   sacadoPor: { select: { nombre: true } },
   cerradoPor: { select: { nombre: true } },
   ordenCorte: { select: { id: true, op: true, referencia: true } },
@@ -391,6 +477,7 @@ function datosSalida(s) {
     metrosQuedan: num(s.metrosQuedan),
     cerradoEn: s.cerradoEn?.toISOString() ?? null,
     cerradoPor: s.cerradoPor?.nombre ?? null,
+    autorizacion: s.fueraDeOrden ? { nombre: s.autorizaNombre, cedula: s.autorizaCedula, motivo: s.autorizaMotivo ?? '' } : null,
   };
 }
 

@@ -516,6 +516,12 @@ model SalidaRollo {
   metrosQuedan     Decimal?        @map("metros_quedan") @db.Decimal(12, 2) // saldo nuevo del rollo (0 = agotado)
   cerradoPorId     Int?            @map("cerrado_por_id")
   cerradoEn        DateTime?       @map("cerrado_en")
+  // Rollo de una tela que no está en la ficha de la orden de trabajo: entra solo con la autorización
+  // del administrador de cortes (su nombre y cédula, y el motivo si lo escribe).
+  fueraDeOrden     Boolean         @default(false) @map("fuera_de_orden")
+  autorizaNombre   String?         @map("autoriza_nombre") @db.VarChar(120)
+  autorizaCedula   String?         @map("autoriza_cedula") @db.VarChar(20)
+  autorizaMotivo   String?         @map("autoriza_motivo") @db.VarChar(300)
   recepcionRollo   RecepcionRollo? @relation(fields: [recepcionRolloId], references: [id], onDelete: Restrict)
   rolloSinOc       RolloSinOc?     @relation(fields: [rolloSinOcId], references: [id], onDelete: Restrict)
   ordenCorte       OrdenCorte?     @relation(fields: [ordenCorteId], references: [id], onDelete: Restrict)

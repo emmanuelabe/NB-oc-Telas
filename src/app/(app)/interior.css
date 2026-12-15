@@ -530,6 +530,13 @@
 .escanear-extendido { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0; }
 .escanear-extendido input { flex: 1 1 14rem; min-width: 0; }
 .rollos-extendido .tabla-hoja { margin-top: .4rem; }
+/* Rollo de una tela que no está en la ficha: espera la autorización del administrador de cortes. */
+.tela-fuera { margin: .5rem 0; padding: .75rem .9rem; border: 2px solid #c62828; border-radius: 10px; background: #fdecec; display: grid; gap: .5rem; }
+.tela-fuera-titulo { margin: 0; font-weight: 700; color: #b71c1c; }
+.tela-fuera-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .5rem; }
+.tela-fuera-campos .campo { margin: 0; }
+.tela-fuera .botones-fila { display: flex; flex-wrap: wrap; gap: .4rem; }
+.tela-autorizada { color: #b71c1c; }
 
 /* Ficha técnica: celdas cortas de las tablas y las imágenes (dibujos y muestras). */
 .tabla-ficha .celda.corta { min-width: 4.5rem; }
@@ -584,3 +591,7 @@
 /* Persona ocupada en otra tarea: no se puede escoger hasta que termine o salga de ella. */
 .persona-check.ocupada { opacity: .6; background: #f6f3f5; cursor: not-allowed; }
 .persona-check.ocupada small { color: var(--primario); font-weight: 600; }
+/* Reportes cortes: personas de cada OP (se despliega). */
+.personas-op { margin-top: .3rem; font-size: .82rem; }
+.personas-op summary { cursor: pointer; color: var(--rosa, #ec008b); }
+.personas-op ul { margin: .3rem 0 0; padding-left: 1rem; }

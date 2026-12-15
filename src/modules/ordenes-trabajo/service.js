@@ -196,7 +196,7 @@ export async function obtenerOrdenTrabajo(id) {
  * Rollo escaneado en Extendido (pistola, cámara o escrito): sale de bodega para esta orden y queda en
  * corte; los metros exactos se anotan al cerrar, en la hoja de corte.
  */
-export async function escanearRolloExtendido(ordenId, texto, usuarioId) {
+export async function escanearRolloExtendido(ordenId, texto, usuarioId, autorizacion = null) {
   const leido = leerCodigoRollo(texto);
   if (!leido) return { ok: false, error: `Código incorrecto: "${String(texto ?? '').trim()}" no es de un rollo. Escanea el QR o el código de barras del rollo (ej. R-00012). No se registró nada.` };
   const o = await prisma.ordenTrabajo.findUnique({
@@ -206,7 +206,7 @@ export async function escanearRolloExtendido(ordenId, texto, usuarioId) {
   if (!o) return { ok: false, error: 'La orden de trabajo no existe' };
   if (o.estado !== 'EN_PROCESO') return { ok: false, error: 'La orden de trabajo no está en proceso' };
   if (!o.subprocesos.find((s) => s.tipo === 'EXTENDIDO')?.iniciadoEn) return { ok: false, error: 'Primero inicien Extendido' };
-  return sacarRolloParaTrabajo({ ordenTrabajoId: ordenId, rollo: leido, usuarioId });
+  return sacarRolloParaTrabajo({ ordenTrabajoId: ordenId, rollo: leido, usuarioId, autorizacion });
 }
 
 /** Quita un rollo escaneado por error en Extendido (vuelve a bodega), mientras la orden está en proceso. */
