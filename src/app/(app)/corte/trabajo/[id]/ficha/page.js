@@ -35,7 +35,7 @@ export default async function FichaTecnicaPage({ params }) {
         <h1>Ficha técnica · OP {f.op}</h1>
         <div className="botones-descarga">
           <Link href={`/corte/trabajo/${id}`}>← Volver</Link>
-          <BotonImprimir texto="Imprimir ficha" />
+          <BotonImprimir texto="Imprimir ficha" simple />
           <a href={`/corte/trabajo/${id}/ficha/descargar?formato=pdf`} className="boton secundario" download>⬇ Descargar PDF</a>
           <a href={`/corte/trabajo/${id}/ficha/descargar?formato=excel`} className="boton secundario" download>⬇ Descargar Excel</a>
         </div>

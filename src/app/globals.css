@@ -827,6 +827,11 @@ main img { cursor: zoom-in; }
 .barras-etiqueta .barras svg { width: 100%; height: 100%; display: block; }
 .barras-etiqueta span { font-family: Arial, Helvetica, sans-serif; font-size: 8pt; letter-spacing: .1em; line-height: 1.1; }
 .pregunta-imprimir { border: 2px solid var(--primario); margin-bottom: 1rem; }
+/* Al pulsar "Imprimir etiquetas": elegir Brother QL-800 (rollo de 62 mm) u hoja carta. */
+.boton-imprimir { display: inline-flex; flex-direction: column; align-items: flex-start; gap: .5rem; vertical-align: top; }
+.opciones-imprimir { display: flex; flex-wrap: wrap; gap: .5rem; }
+.opciones-imprimir button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: .15rem; }
+.opciones-imprimir small { font-weight: 400; font-size: .78rem; opacity: .85; }
 /* Valor total de la orden, bien visible */
 .valor-destacado { background: var(--primario-claro); border: 2px solid var(--primario); border-radius: 12px; padding: .6rem .9rem; }
 .valor-destacado label { color: var(--primario); }
@@ -962,4 +967,14 @@ main img { cursor: zoom-in; }
   main { padding: 0; max-width: none; }
   .tarjeta { border: none; padding: 0; margin: 0; box-shadow: none; }
   .etiqueta-qr { border-color: #bbb; }
+}
+
+/* Brother QL-800: una etiqueta de 96 × 62 mm por página, en el rollo continuo de 62 mm (la
+   impresora corta entre una y otra). Sin borde: el corte ya marca el contorno. */
+@media print {
+  @page brother { size: 96mm 62mm; margin: 0; }
+  html.modo-brother body, html.modo-brother .etiqueta-qr { page: brother; }
+  html.modo-brother .hoja-etiquetas { display: block; }
+  html.modo-brother .etiqueta-qr { border: none; border-radius: 0; break-after: page; page-break-after: always; }
+  html.modo-brother .etiqueta-qr:last-child { break-after: auto; page-break-after: auto; }
 }
