@@ -51,16 +51,19 @@ const esquemaSinOc = z.object({
     .int('La cantidad debe ser un número entero')
     .min(1, 'Mínimo 1 rollo')
     .max(50, 'Máximo 50 rollos a la vez'),
-  metraje: z.preprocess(
-    (v) => {
-      const t = String(v ?? '').trim().replace(',', '.');
-      return t === '' ? null : Number(t);
-    },
-    z
-      .number({ invalid_type_error: 'El metraje debe ser un número' })
-      .positive('El metraje debe ser mayor que 0')
-      .max(100000, 'El metraje es muy grande')
-      .nullable(),
+  // Un metraje por rollo (cada uno opcional), en el mismo orden de los rollos.
+  metrajes: z.array(
+    z.preprocess(
+      (v) => {
+        const t = String(v ?? '').trim().replace(',', '.');
+        return t === '' ? null : Number(t);
+      },
+      z
+        .number({ invalid_type_error: 'El metraje debe ser un número' })
+        .positive('El metraje debe ser mayor que 0')
+        .max(100000, 'El metraje es muy grande')
+        .nullable(),
+    ),
   ),
   observacion: z.string().trim().max(300, 'El motivo es muy largo').optional().default(''),
 });
@@ -72,10 +75,14 @@ export async function solicitarRollosSinOcAction(telaId, _estadoAnterior, formDa
   if (!id) return { error: 'Tela no válida' };
   const datos = esquemaSinOc.safeParse({
     cantidad: formData.get('cantidad'),
-    metraje: formData.get('metraje'),
+    metrajes: formData.getAll('metraje'),
     observacion: formData.get('observacion') ?? '',
   });
-  if (!datos.success) return { error: datos.error.issues[0].message };
+  if (!datos.success) {
+    const problema = datos.error.issues[0];
+    const rollo = problema.path[0] === 'metrajes' ? `Rollo ${Number(problema.path[1]) + 1}: ` : '';
+    return { error: rollo + problema.message };
+  }
   const respuesta = await solicitarRollosSinOc(id, sesion.id, datos.data);
   if (!respuesta.ok) return { error: respuesta.error };
   revalidatePath(`/telas/${id}/sin-oc`);

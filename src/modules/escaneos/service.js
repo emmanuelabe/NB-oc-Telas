@@ -375,14 +375,14 @@ function estadoEnBodega(r) {
   return { estado: saldo > 0 ? 'bodega' : 'agotado', saldo };
 }
 
-/** Crea rollos con QR solicitado sin orden de compra. Devuelve sus ids. */
-export async function solicitarRollosSinOc(telaId, usuarioId, { cantidad, metraje, observacion }) {
+/** Crea rollos con QR solicitado sin orden de compra, cada uno con su metraje (opcional). Devuelve sus ids. */
+export async function solicitarRollosSinOc(telaId, usuarioId, { cantidad, metrajes = [], observacion }) {
   const tela = await prisma.tela.findUnique({ where: { id: telaId }, select: { id: true } });
   if (!tela) return { ok: false, error: 'La tela no existe' };
   const creados = await prisma.$transaction(
-    Array.from({ length: cantidad }, () =>
+    Array.from({ length: cantidad }, (_, i) =>
       prisma.rolloSinOc.create({
-        data: { telaId, metraje: metraje ?? null, observacion: observacion || null, solicitadoPorId: usuarioId },
+        data: { telaId, metraje: metrajes[i] ?? null, observacion: observacion || null, solicitadoPorId: usuarioId },
         select: { id: true },
       }),
     ),
