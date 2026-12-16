@@ -1,9 +1,13 @@
 // Cola de solicitudes de impresión de etiquetas (tabla impresiones_etiquetas).
-// Desde cualquier celular o PC se crea una solicitud PENDIENTE; el servidor que corre en el
-// PC OPERACIONES (el que tiene la Brother por USB) las toma en orden de llegada y las imprime
-// solo: revisa cada pocos segundos y, además, apenas llega una nueva.
+// Desde cualquier celular o PC se crea una solicitud PENDIENTE y se imprime en la Brother del
+// PC OPERACIONES (por USB), en orden de llegada.
+// Lo recomendado es el agente de impresión (npm run impresion:agente): no depende de la app, vigila
+// varias bases a la vez y revisa cada segundo. Esta cola dentro de la app queda para quien no lo usa:
+// corre solo en Windows y se apaga con COLA_IMPRESION=apagada (ponerla donde corra el agente o
+// donde no haya Brother).
 import { prisma } from '@/lib/prisma';
 import { imprimirEnBrother } from './brother';
+import { marcarInterrumpidas, procesarPendientes } from './procesar';
 
 const CADA = 3000; // ms entre revisiones
 
@@ -16,15 +20,7 @@ export async function iniciarColaImpresion() {
   if (process.platform !== 'win32' || process.env.COLA_IMPRESION === 'apagada') return;
   cola.iniciada = true;
   try {
-    // Las que quedaron a medias porque el servidor se apagó: no se sabe si salieron.
-    await prisma.impresionEtiquetas.updateMany({
-      where: { estado: 'IMPRIMIENDO' },
-      data: {
-        estado: 'ERROR',
-        motivo: 'Se interrumpió porque el servidor se apagó o se reinició. Revisa si salieron y, si no, toca Reintentar.',
-        terminadaEn: new Date(),
-      },
-    });
+    await marcarInterrumpidas(prisma);
   } catch (e) {
     console.error('[cola impresión] no se pudo revisar la cola:', e?.message);
   }
@@ -42,35 +38,7 @@ export async function despertarColaImpresion() {
   }
   cola.trabajando = true;
   try {
-    for (;;) {
-      const siguiente = await prisma.impresionEtiquetas.findFirst({
-        where: { estado: 'PENDIENTE' },
-        orderBy: { id: 'asc' },
-        select: { id: true, etiquetas: true },
-      });
-      if (!siguiente) break;
-      // La toma solo si sigue pendiente (por si otra revisión la tomó primero).
-      const tomada = await prisma.impresionEtiquetas.updateMany({
-        where: { id: siguiente.id, estado: 'PENDIENTE' },
-        data: { estado: 'IMPRIMIENDO', intentos: { increment: 1 }, motivo: null, detalle: null, terminadaEn: null },
-      });
-      if (!tomada.count) continue;
-      let r;
-      try {
-        r = await imprimirEnBrother(siguiente.etiquetas);
-      } catch (e) {
-        r = { ok: false, motivo: 'Las etiquetas de esta solicitud no se pueden imprimir.', detalle: e?.message };
-      }
-      await prisma.impresionEtiquetas.update({
-        where: { id: siguiente.id },
-        data: {
-          estado: r.ok ? 'IMPRESA' : 'ERROR',
-          motivo: r.ok ? null : String(r.motivo || '').slice(0, 500),
-          detalle: r.ok || !r.detalle ? null : String(r.detalle).slice(0, 2000),
-          terminadaEn: new Date(),
-        },
-      });
-    }
+    await procesarPendientes(prisma, imprimirEnBrother);
   } catch (e) {
     console.error('[cola impresión] error al revisar la cola:', e?.message);
   } finally {
