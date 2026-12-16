@@ -6,7 +6,7 @@ import { requerirRol } from '@/lib/auth';
 import { erroresPorCampo } from '@/lib/validacion';
 import { esArchivo, validarImagen, guardarImagen, eliminarImagen } from '@/lib/uploads';
 import { sinPrecios } from '@/lib/trabajo';
-import { ordenTrabajoSchema, tipoSubprocesoSchema, personasSchema, correccionSchema } from './validation';
+import { ordenTrabajoSchema, tipoSubprocesoSchema, personasSchema, correccionSchema, autorizacionSchema } from './validation';
 import {
   crearOrdenTrabajo,
   actualizarOrdenTrabajo,
@@ -167,7 +167,15 @@ export async function rolloExtendidoAction(ordenId, accion, extra = {}) {
   const id = idValido(ordenId);
   if (!id) return { ok: false, error: 'Orden no válida' };
   let r;
-  if (accion === 'agregar') r = await escanearRolloExtendido(id, String(extra.codigo ?? '').slice(0, 60), sesion.id);
+  if (accion === 'agregar') {
+    let autorizacion = null;
+    if (extra.autorizacion) {
+      const a = autorizacionSchema.safeParse(extra.autorizacion);
+      if (!a.success) return { ok: false, fueraDeOrden: true, errorAutorizacion: a.error.issues[0]?.message ?? 'Autorización no válida' };
+      autorizacion = a.data;
+    }
+    r = await escanearRolloExtendido(id, String(extra.codigo ?? '').slice(0, 60), sesion.id, autorizacion);
+  }
   else if (accion === 'quitar') {
     const salidaId = idValido(extra.salidaId);
     if (!salidaId) return { ok: false, error: 'Rollo no válido' };

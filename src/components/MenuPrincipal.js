@@ -189,6 +189,7 @@ const ICONOS = {
   '/corte/trabajo/nueva': 'mas',
   '/corte/fichas': 'lupa',
   '/corte/tiempos': 'reporte',
+  '/corte/reportes': 'reporte',
   '/corte/cortadores': 'persona',
 };
 

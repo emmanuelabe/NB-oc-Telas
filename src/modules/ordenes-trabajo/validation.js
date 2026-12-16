@@ -91,3 +91,16 @@ export const correccionSchema = z
       ctx.addIssue({ code: 'custom', path: ['inicio'], message: 'Las horas no pueden ser en el futuro' });
     }
   });
+
+/**
+ * Autorización del administrador de cortes para usar un rollo de una tela que no está en la ficha:
+ * su nombre y su cédula (solo números), y el motivo si lo quiere escribir.
+ */
+export const autorizacionSchema = z.object({
+  nombre: texto(120, 'El nombre es muy largo').pipe(z.string().min(3, 'Escribe el nombre del administrador de cortes')),
+  cedula: z.preprocess(
+    (v) => String(v ?? '').replace(/[\s.]/g, ''),
+    z.string().regex(/^\d{5,12}$/, 'Escribe la cédula del administrador (solo números, sin puntos)'),
+  ),
+  motivo: textoOpc(300, 'El motivo es muy largo'),
+});

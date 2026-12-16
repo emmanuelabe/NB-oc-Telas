@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { aFechaDB, deFechaDB, idRollo, idRolloSinOc } from '@/lib/formato';
 import { totalesPorTalla, resumenTendido, codigoOrdenCorte } from '@/lib/corte';
 import { SALIDAS_PARA_SALDO, metrosParaOrden } from '@/modules/salidas-rollo/saldo';
-import { revisarSalidasOrden, guardarSalidasOrden, liberarSalidasOrden, rollosSinHoja, ErrorSalidas } from '@/modules/salidas-rollo/service';
+import { revisarSalidasOrden, guardarSalidasOrden, liberarSalidasOrden, rollosSinHoja, rollosFueraDeOrden, ErrorSalidas } from '@/modules/salidas-rollo/service';
 import { datosParaHoja } from '@/modules/ordenes-trabajo/service';
 
 const numero = (v) => (v === null || v === undefined ? null : Number(v));
@@ -515,6 +515,9 @@ export async function crearOrdenCorte(usuarioId, datos) {
   const previosOt = ot ? await rollosSinHoja(ot.id) : [];
   const usoMal = await revisarSalidasOrden({ rollos, previos: previosOt, ordenTrabajoId: ot?.id ?? null });
   if (usoMal.length) return { ok: false, errores: erroresRollos(usoMal) };
+  // La tela de cada rollo debe ser la de la ficha (o venir autorizada desde Extendido).
+  const fueraMal = ot ? await rollosFueraDeOrden(ot.id, rollos) : [];
+  if (fueraMal.length) return { ok: false, errores: erroresRollos(fueraMal) };
   // Hoja de una orden de trabajo: lleva la OP de la orden de trabajo.
   if (ot) {
     const repetido = await idRepetido(ot.op, datos.referencia);
@@ -605,6 +608,8 @@ export async function actualizarOrdenCorte(id, datos, usuarioId) {
   const rollos = rollosDe(datos);
   const usoMal = await revisarSalidasOrden({ ordenCorteId: id, rollos, previos, ordenTrabajoId });
   if (usoMal.length) return { ok: false, errores: erroresRollos(usoMal) };
+  const fueraMal = ordenTrabajoId ? await rollosFueraDeOrden(ordenTrabajoId, rollos) : [];
+  if (fueraMal.length) return { ok: false, errores: erroresRollos(fueraMal) };
   try {
     await prisma.$transaction(async (tx) => {
       await tx.ordenCorteCortador.deleteMany({ where: { ordenCorteId: id } });

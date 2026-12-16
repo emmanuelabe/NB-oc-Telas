@@ -19,6 +19,9 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
   const [camara, setCamara] = useState(false);
   const [pausa, setPausa] = useState(false);
   const [enviando, iniciar] = useTransition();
+  // Rollo de una tela que no está en la ficha: espera la autorización del administrador de cortes.
+  const [fuera, setFuera] = useState(null); // { texto, codigo, tela, color, telasOrden, error }
+  const [auto, setAuto] = useState({ nombre: '', cedula: '', motivo: '' });
 
   const agregar = (texto) => {
     const t = String(texto ?? '').trim();
@@ -26,9 +29,33 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
     iniciar(async () => {
       const r = await rolloExtendidoAction(ordenId, 'agregar', { codigo: t });
       avisar(Boolean(r?.ok));
-      setMensaje(r?.ok ? { tipo: 'ok', texto: `${r.codigo} anotado: queda en corte para esta orden` } : { tipo: 'error', texto: r?.error ?? 'No se pudo anotar' });
+      if (r?.fueraDeOrden) {
+        setFuera({ texto: t, codigo: r.codigo, tela: r.tela, color: r.color, telasOrden: r.telasOrden ?? [], error: null });
+        setAuto({ nombre: '', cedula: '', motivo: '' });
+        setMensaje(null);
+      } else {
+        setFuera(null);
+        setMensaje(r?.ok ? { tipo: 'ok', texto: `${r.codigo} anotado: queda en corte para esta orden` } : { tipo: 'error', texto: r?.error ?? 'No se pudo anotar' });
+      }
       // Siempre queda limpio: si no, el siguiente código de la pistola se pegaría al incorrecto.
       setCodigo('');
+    });
+  };
+  const autorizar = () => {
+    if (!fuera) return;
+    iniciar(async () => {
+      const r = await rolloExtendidoAction(ordenId, 'agregar', { codigo: fuera.texto, autorizacion: auto });
+      if (r?.ok) {
+        avisar(true);
+        setFuera(null);
+        setMensaje({ tipo: 'ok', texto: `${r.codigo} anotado con la autorización de ${auto.nombre.trim()}` });
+      } else if (r?.errorAutorizacion) {
+        setFuera((f) => ({ ...f, error: r.errorAutorizacion }));
+      } else {
+        avisar(false);
+        setFuera(null);
+        setMensaje({ tipo: 'error', texto: r?.error ?? 'No se pudo anotar' });
+      }
     });
   };
   const agregarRef = useRef(agregar);
@@ -85,7 +112,36 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
           </button>
         </div>
       )}
-      {camara && puedeEscanear && <Camara onLeer={onLeerCamara} pausado={pausa} />}
+      {camara && puedeEscanear && <Camara onLeer={onLeerCamara} pausado={pausa || Boolean(fuera)} />}
+      {fuera && puedeEscanear && (
+        <div className="tela-fuera" role="alert">
+          <p className="tela-fuera-titulo">⛔ {fuera.codigo} no es una tela de esta orden</p>
+          <p className="nota" style={{ margin: 0 }}>
+            El rollo es <strong>{fuera.tela}{fuera.color ? ` · ${fuera.color}` : ''}</strong>. La ficha pide:{' '}
+            <strong>{fuera.telasOrden.map((t) => `${t.tela}${t.color ? ` · ${t.color}` : ''}`).join(', ')}</strong>.
+            La orden se debe seguir al pie de la letra: solo el administrador de cortes puede autorizar este rollo.
+          </p>
+          <div className="tela-fuera-campos">
+            <div className="campo">
+              <label htmlFor="aut-nombre">Nombre del administrador</label>
+              <input id="aut-nombre" value={auto.nombre} maxLength={120} autoComplete="off" onChange={(e) => setAuto((a) => ({ ...a, nombre: e.target.value }))} />
+            </div>
+            <div className="campo">
+              <label htmlFor="aut-cedula">Cédula</label>
+              <input id="aut-cedula" value={auto.cedula} maxLength={15} inputMode="numeric" autoComplete="off" onChange={(e) => setAuto((a) => ({ ...a, cedula: e.target.value }))} />
+            </div>
+            <div className="campo">
+              <label htmlFor="aut-motivo">Motivo (opcional)</label>
+              <input id="aut-motivo" value={auto.motivo} maxLength={300} autoComplete="off" onChange={(e) => setAuto((a) => ({ ...a, motivo: e.target.value }))} />
+            </div>
+          </div>
+          {fuera.error && <p className="texto-error nota" style={{ margin: 0 }}>{fuera.error}</p>}
+          <div className="botones-fila">
+            <button type="button" className="pequeno" disabled={enviando} onClick={autorizar}>{enviando ? 'Un momento…' : 'Autorizar y anotar'}</button>
+            <button type="button" className="secundario pequeno" disabled={enviando} onClick={() => setFuera(null)}>No usar este rollo</button>
+          </div>
+        </div>
+      )}
       {mensaje && <p className={mensaje.tipo === 'ok' ? 'nota' : 'texto-error nota'} role="status">{mensaje.tipo === 'ok' ? '✓ ' : ''}{mensaje.texto}</p>}
       {rollos.length > 0 ? (
         <div className="tabla-hoja">
@@ -104,7 +160,14 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
               {rollos.map((r) => (
                 <tr key={r.id}>
                   <td><strong>{r.rollo.codigo}</strong></td>
-                  <td>{r.rollo.tela}{r.rollo.color ? ` · ${r.rollo.color}` : ''}</td>
+                  <td>
+                    {r.rollo.tela}{r.rollo.color ? ` · ${r.rollo.color}` : ''}
+                    {r.autorizacion && (
+                      <span className="nota tela-autorizada">
+                        <br />⚠ Fuera de la orden · autorizó {r.autorizacion.nombre} (C.C. {r.autorizacion.cedula}){r.autorizacion.motivo ? ` · ${r.autorizacion.motivo}` : ''}
+                      </span>
+                    )}
+                  </td>
                   <td className="num">{metros(r.metrosAntes)}</td>
                   <td>{formatoFechaHora(r.sacadoEn)}</td>
                   <td>
