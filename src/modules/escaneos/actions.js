@@ -4,7 +4,13 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { requerirRol } from '@/lib/auth';
-import { registrarEscaneo, quitarEscaneo, ultimosEscaneos, solicitarRollosSinOc } from './service';
+import { headers } from 'next/headers';
+import { registrarEscaneo, quitarEscaneo, ultimosEscaneos, solicitarRollosSinOc, listarRollosSinOc } from './service';
+import { obtenerTela } from '@/modules/telas/service';
+import { etiquetaSinOc } from './etiquetas-sin-oc';
+import { validarEtiquetas, IMPRESORA_ETIQUETAS } from '@/modules/etiquetas/brother';
+import { crearSolicitud } from '@/modules/etiquetas/historial';
+import { despertarColaImpresion } from '@/modules/etiquetas/cola';
 
 const aId = (v) => {
   const n = Number(v);
@@ -85,6 +91,24 @@ export async function solicitarRollosSinOcAction(telaId, _estadoAnterior, formDa
   }
   const respuesta = await solicitarRollosSinOc(id, sesion.id, datos.data);
   if (!respuesta.ok) return { error: respuesta.error };
+
+  // Un solo paso: los stickers de los rollos nuevos se mandan de una vez a la Brother (cola de
+  // impresión). Si eso falla, los rollos ya quedaron creados y se pueden imprimir con el botón.
+  let impresion = '';
+  try {
+    const tela = await obtenerTela(id);
+    const nuevos = new Set(respuesta.ids);
+    const rollos = (await listarRollosSinOc(id)).filter((r) => nuevos.has(r.id)).sort((a, b) => a.id - b.id);
+    const etiquetas = validarEtiquetas(rollos.map((r) => etiquetaSinOc(tela, r)));
+    const agente = (await headers()).get('user-agent') || '';
+    const solicitud = await crearSolicitud({ usuarioId: sesion.id, agente, impresora: IMPRESORA_ETIQUETAS, etiquetas });
+    despertarColaImpresion();
+    revalidatePath('/impresiones');
+    impresion = `&impresion=${solicitud}`;
+  } catch (e) {
+    console.error('[QR sin OC] no se pudo mandar a la Brother:', e?.message);
+    impresion = '&impresion=error';
+  }
   revalidatePath(`/telas/${id}/sin-oc`);
-  redirect(`/telas/${id}/sin-oc?nuevos=${respuesta.ids.join(',')}`);
+  redirect(`/telas/${id}/sin-oc?nuevos=${respuesta.ids.join(',')}${impresion}`);
 }

@@ -27,8 +27,10 @@ const plural = (n, palabra) => `${n} ${palabra}${n === 1 ? '' : 's'}`;
  * - "o en hoja carta / PDF": abre la ventana de impresión del navegador (varias por hoja).
  * Con `simple` abre directo la ventana de impresión (para hojas que no son etiquetas).
  * Con `preguntarAlEntrar` la pregunta de la Brother sale apenas se abre la página (después de verificar).
+ * Con `solicitudInicial` (id de una solicitud ya creada en el servidor, o 'error') muestra en vivo en qué
+ * va, sin volver a preguntar: así QR sin OC solicita e imprime en un solo paso.
  */
-export default function BotonImprimir({ texto = 'Imprimir', simple = false, preguntarAlEntrar = false }) {
+export default function BotonImprimir({ texto = 'Imprimir', simple = false, preguntarAlEntrar = false, solicitudInicial = null }) {
   if (simple) {
     return (
       <button type="button" onClick={() => window.print()}>
@@ -38,7 +40,7 @@ export default function BotonImprimir({ texto = 'Imprimir', simple = false, preg
   }
   return (
     <span className="boton-imprimir">
-      <ImprimirEnBrother obtenerEtiquetas={etiquetasEnPantalla} preguntarAlEntrar={preguntarAlEntrar} />
+      <ImprimirEnBrother obtenerEtiquetas={etiquetasEnPantalla} preguntarAlEntrar={preguntarAlEntrar} solicitudInicial={solicitudInicial} />
       <button type="button" className="secundario pequeno" onClick={() => window.print()}>
         📄 o imprimir en hoja carta / PDF
       </button>
@@ -50,11 +52,17 @@ export default function BotonImprimir({ texto = 'Imprimir', simple = false, preg
  * Botón "Imprimir en la Brother" con su pregunta de confirmación y el estado en vivo de la solicitud.
  * @param obtenerEtiquetas () => [{ codigo, tipo, color, lineas }]
  */
-export function ImprimirEnBrother({ obtenerEtiquetas, preguntarAlEntrar = false, textoBoton = 'Imprimir en la Brother' }) {
+export function ImprimirEnBrother({ obtenerEtiquetas, preguntarAlEntrar = false, textoBoton = 'Imprimir en la Brother', solicitudInicial = null }) {
   const [confirmando, setConfirmando] = useState(null); // etiquetas a imprimir mientras se pregunta
   // { enviando } | { id, estado, antes, cantidad, motivo } | { error }
-  const [solicitud, setSolicitud] = useState(null);
-  const inicio = useRef(0);
+  const [solicitud, setSolicitud] = useState(() =>
+    solicitudInicial === 'error'
+      ? { error: 'Los QR quedaron creados, pero no se pudieron mandar a la Brother: toca el botón para intentarlo otra vez.' }
+      : solicitudInicial
+        ? { id: solicitudInicial, estado: 'PENDIENTE', antes: 0, cantidad: 0 }
+        : null,
+  );
+  const inicio = useRef(solicitudInicial ? Date.now() : 0);
   const botonSi = useRef(null);
 
   const preguntar = () => {
@@ -125,12 +133,8 @@ export function ImprimirEnBrother({ obtenerEtiquetas, preguntarAlEntrar = false,
       </button>
       {confirmando && (
         <span className="confirmar-brother" role="alertdialog" aria-label="Confirmar impresión">
-          <strong>⚠ ¿Seguro que quieres imprimir {confirmando.length === 1 ? 'esta etiqueta' : `estas ${confirmando.length} etiquetas`} en la Brother?</strong>
-          <span className="nota">
-            {confirmando.length <= 3
-              ? confirmando.map((e) => e.codigo).join(', ')
-              : `${confirmando[0].codigo} … ${confirmando[confirmando.length - 1].codigo}`}
-          </span>
+          <strong>⚠ Revisa bien antes de imprimir: {plural(confirmando.length, 'sticker')} en la Brother</strong>
+          <ResumenEtiquetas etiquetas={confirmando} />
           <span className="acciones-confirmar">
             <button type="button" ref={botonSi} onClick={imprimir}>Sí, imprimir</button>
             <button type="button" className="secundario" onClick={() => setConfirmando(null)}>Cancelar</button>
@@ -138,6 +142,41 @@ export function ImprimirEnBrother({ obtenerEtiquetas, preguntarAlEntrar = false,
         </span>
       )}
       <EstadoSolicitud solicitud={solicitud} onReintentar={reintentar} />
+    </span>
+  );
+}
+
+const MAXIMO_LISTA = 8;
+
+/**
+ * Advertencia antes de imprimir: cuántos stickers por tela y color, y la lista de rollos con lo que
+ * dice cada sticker (ID, metros…), para que el operador se fije bien en qué está imprimiendo.
+ */
+export function ResumenEtiquetas({ etiquetas }) {
+  const grupos = new Map();
+  for (const e of etiquetas) {
+    const clave = [e.tipo, e.color].filter(Boolean).join(' · ') || 'Sin tela';
+    grupos.set(clave, (grupos.get(clave) ?? 0) + 1);
+  }
+  const lista = etiquetas.slice(0, MAXIMO_LISTA);
+  return (
+    <span className="resumen-impresion">
+      <span>
+        {[...grupos].map(([tela, n]) => (
+          <span key={tela} className="resumen-impresion-tela">
+            <strong>{tela}</strong>: {plural(n, 'sticker')}
+          </span>
+        ))}
+      </span>
+      <span className="resumen-impresion-lista">
+        {lista.map((e, i) => (
+          <span key={`${e.codigo}-${i}`}>
+            <strong>{e.codigo}</strong>
+            {(e.lineas ?? []).filter((l) => l && !l.includes(e.codigo)).length > 0 && ` · ${e.lineas.filter((l) => l && !l.includes(e.codigo)).join(' · ')}`}
+          </span>
+        ))}
+        {etiquetas.length > lista.length && <span className="nota">… y {plural(etiquetas.length - lista.length, 'sticker')} más</span>}
+      </span>
     </span>
   );
 }

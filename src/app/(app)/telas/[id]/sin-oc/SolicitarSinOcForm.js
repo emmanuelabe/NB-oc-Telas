@@ -1,12 +1,19 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useRef, useState } from 'react';
 
 const MAXIMO = 50;
 
-/** Formulario para solicitar QR de rollos sin orden de compra: cada rollo con su propio metraje (opcional). */
-export default function SolicitarSinOcForm({ accion }) {
+/**
+ * Formulario para solicitar QR de rollos sin orden de compra: cada rollo con su propio metraje
+ * (opcional). En un solo paso crea los rollos y manda sus stickers a la Brother; antes muestra una
+ * advertencia con lo que se va a imprimir para que el operador lo revise.
+ */
+export default function SolicitarSinOcForm({ accion, tela }) {
   const [estado, enviar, enviando] = useActionState(accion, null);
+  const [confirmando, setConfirmando] = useState(false);
+  const confirmado = useRef(false);
+  const formulario = useRef(null);
   const [cantidad, setCantidad] = useState('1');
   const [metrajes, setMetrajes] = useState(['']);
 
@@ -19,7 +26,19 @@ export default function SolicitarSinOcForm({ accion }) {
     });
 
   return (
-    <form action={enviar} className="tarjeta">
+    <form
+      ref={formulario}
+      action={enviar}
+      className="tarjeta"
+      onSubmit={(e) => {
+        if (confirmado.current) {
+          confirmado.current = false;
+          return;
+        }
+        e.preventDefault();
+        setConfirmando(true);
+      }}
+    >
       {estado?.error && <div className="alerta error">{estado.error}</div>}
       <div className="rejilla">
         <div className="campo">
@@ -65,7 +84,39 @@ export default function SolicitarSinOcForm({ accion }) {
         <label htmlFor="observacion">Motivo <span className="opcional">(opcional)</span></label>
         <input id="observacion" name="observacion" maxLength={300} placeholder="Ej.: rollo que ya estaba en bodega" />
       </div>
-      <button type="submit" disabled={enviando}>{enviando ? 'Solicitando…' : 'Solicitar QR sin OC'}</button>
+      {confirmando ? (
+        <div className="confirmar-brother" role="alertdialog" aria-label="Confirmar impresión">
+          <strong>⚠ Revisa bien antes de imprimir: {n} sticker{n === 1 ? '' : 's'} en la Brother</strong>
+          <span className="resumen-impresion">
+            <span className="resumen-impresion-tela">
+              <strong>{tela}</strong>: {n} rollo{n === 1 ? '' : 's'} nuevo{n === 1 ? '' : 's'} con QR sin OC
+            </span>
+            <span className="resumen-impresion-lista">
+              {Array.from({ length: n }, (_, i) => (
+                <span key={i}>
+                  <strong>Rollo {i + 1}</strong> · {metrajes[i] ? `${String(metrajes[i]).replace('.', ',')} m` : 'sin metraje'}
+                </span>
+              ))}
+            </span>
+          </span>
+          <span className="acciones-confirmar">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => {
+                setConfirmando(false);
+                confirmado.current = true;
+                formulario.current?.requestSubmit();
+              }}
+            >
+              Sí, solicitar e imprimir
+            </button>
+            <button type="button" className="secundario" onClick={() => setConfirmando(false)}>Cancelar</button>
+          </span>
+        </div>
+      ) : (
+        <button type="submit" disabled={enviando || n === 0}>{enviando ? 'Solicitando e imprimiendo…' : 'Solicitar e imprimir en la Brother'}</button>
+      )}
     </form>
   );
 }

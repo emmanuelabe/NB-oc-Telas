@@ -10,6 +10,7 @@ import { formatoNumero, formatoFechaHora } from '@/lib/formato';
 import EtiquetaQR from '@/components/EtiquetaQR';
 import BotonImprimir from '@/components/BotonImprimir';
 import SolicitarSinOcForm from './SolicitarSinOcForm';
+import { etiquetaSinOc } from '@/modules/escaneos/etiquetas-sin-oc';
 
 export const metadata = { title: 'QR sin OC · Nauty Blue' };
 
@@ -36,6 +37,9 @@ export default async function RollosSinOcPage({ params, searchParams }) {
   // Etiquetas: las recién solicitadas, o si no, las que aún no se han registrado.
   const paraImprimir = nuevos.size ? rollos.filter((r) => nuevos.has(r.id)) : rollos.filter((r) => !r.registradoEn);
   const etiquetas = await Promise.all(paraImprimir.map(async (r) => ({ ...r, svg: await qrSinOcSvg(r.id), barras: barrasSinOcSvg(r.id) })));
+  // Al solicitar, los stickers ya se mandaron a la Brother: aquí se ve en qué va esa solicitud.
+  const impresion = typeof sp.impresion === 'string' ? sp.impresion : '';
+  const solicitudInicial = nuevos.size && impresion === 'error' ? 'error' : nuevos.size && /^\d{1,9}$/.test(impresion) ? Number(impresion) : null;
   const titulo = `${tela.referencia}${tela.color ? ` · ${tela.color}` : ''}`;
 
   return (
@@ -50,7 +54,7 @@ export default async function RollosSinOcPage({ params, searchParams }) {
       </p>
 
       <div className="no-imprimir">
-        <SolicitarSinOcForm accion={solicitarRollosSinOcAction.bind(null, tela.id)} />
+        <SolicitarSinOcForm accion={solicitarRollosSinOcAction.bind(null, tela.id)} tela={titulo} />
       </div>
 
       {etiquetas.length > 0 && (
@@ -59,20 +63,13 @@ export default async function RollosSinOcPage({ params, searchParams }) {
             <h2 style={{ margin: 0 }}>
               {nuevos.size ? 'QR recién solicitados' : 'QR sin registrar'} ({etiquetas.length})
             </h2>
-            <BotonImprimir />
+            <BotonImprimir solicitudInicial={solicitudInicial} />
           </div>
           <div className="hoja-etiquetas">
-            {etiquetas.map((r) => (
-              <EtiquetaQR
-                key={r.id}
-                svg={r.svg}
-                barras={r.barras}
-                codigo={r.codigo}
-                tipo={tela.referencia}
-                color={tela.color}
-                lineas={[`ID ${r.codigo}`, 'QR solicitado sin OC', r.metraje !== null ? `${formatoNumero(r.metraje)} m` : tela.nombre]}
-              />
-            ))}
+            {etiquetas.map((r) => {
+              const e = etiquetaSinOc(tela, r);
+              return <EtiquetaQR key={r.id} svg={r.svg} barras={r.barras} codigo={e.codigo} tipo={e.tipo} color={tela.color} lineas={e.lineas} />;
+            })}
           </div>
         </>
       )}
