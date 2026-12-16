@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ImprimirEnBrother, datosEtiqueta } from './BotonImprimir';
 
 /**
  * Visor de fotos: al hacer clic (o tocar) cualquier foto dentro de la página,
@@ -38,7 +39,7 @@ function copiaEtiqueta(etiqueta, svgQr, svgBarras) {
 
 /** Cuánto se agranda la etiqueta (96 × 62 mm ≈ 363 × 235 px) para llenar la pantalla. */
 const zoomEtiqueta = () => Math.min((window.innerWidth - 40) / 363, (window.innerHeight * 0.78) / 235);
-export default function VisorFotos() {
+export default function VisorFotos({ puedeImprimir = false }) {
   const [foto, setFoto] = useState(null); // { src, alt, esQr, etiqueta }
   const [zoom, setZoom] = useState(false);
 
@@ -53,7 +54,13 @@ export default function VisorFotos() {
       if (etiqueta) {
         e.preventDefault();
         setZoom(false);
-        setFoto({ etiqueta: copiaEtiqueta(etiqueta, svgQr, svgBarras), alt: qr.dataset.titulo || 'Etiqueta del rollo', esQr: true });
+        setFoto({
+          etiqueta: copiaEtiqueta(etiqueta, svgQr, svgBarras),
+          // Para reimprimir solo esta etiqueta en la Brother.
+          datos: etiqueta.dataset.codigo ? datosEtiqueta(etiqueta) : null,
+          alt: qr.dataset.titulo || 'Etiqueta del rollo',
+          esQr: true,
+        });
         return;
       }
       if (svgQr) {
@@ -101,6 +108,11 @@ export default function VisorFotos() {
         )}
       </div>
       {foto.alt && <div className="visor-texto">{foto.alt}</div>}
+      {puedeImprimir && foto.datos && (
+        <div className="visor-imprimir" onClick={(e) => e.stopPropagation()}>
+          <ImprimirEnBrother obtenerEtiquetas={() => [foto.datos]} textoBoton="Imprimir esta etiqueta en la Brother" />
+        </div>
+      )}
       <div className="visor-ayuda">{foto.etiqueta ? '' : `${zoom ? 'Clic en la foto para reducir' : 'Clic en la foto para ampliar'} · `}Esc o ✕ para cerrar</div>
     </div>
   );

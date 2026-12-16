@@ -115,7 +115,7 @@ export default async function AppLayout({ children }) {
           </Suspense>
           {children}
         </div>
-        <VisorFotos />
+        <VisorFotos puedeImprimir={conMenu && rol !== 'CORTE'} />
       </main>
     </div>
   );
