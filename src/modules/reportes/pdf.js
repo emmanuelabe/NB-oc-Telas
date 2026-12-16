@@ -150,7 +150,7 @@ export function tablaPdf({ columnas, filas, totales, rojo, vacio = 'No hay datos
   }
   const conTotales = Boolean(filas.length && totales);
   return {
-    table: { headerRows: 1, dontBreakRows: true, widths: anchos, body: cuerpo },
+    table: { headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true, widths: anchos, body: cuerpo },
     fontSize: LETRA,
     layout: {
       hLineWidth: (i, nodo) => (i === 0 || i === 1 ? 0 : conTotales && i === nodo.table.body.length - 1 ? 1 : 0.5),
@@ -209,6 +209,8 @@ export async function generarPdf({ nombreReporte, asunto, pie, contenido, imagen
     pageSize: 'LETTER',
     pageOrientation: 'portrait',
     pageMargins: [MARGEN, MARGEN, MARGEN, MARGEN + 12],
+    // Un subtítulo marcado (headlineLevel 1) que cae al final de la hoja pasa a la siguiente con su tabla.
+    pageBreakBefore: (nodo) => nodo.headlineLevel === 1 && nodo.startPosition.top > 792 - MARGEN - 140,
     info: { title: nombreReporte, subject: asunto, author: EMPRESA.nombre, creator: EMPRESA.nombre },
     defaultStyle: { font: 'Roboto', fontSize: 9, lineHeight: 1.1 },
     images: logo ? { ...imagenes, logo } : { ...imagenes },

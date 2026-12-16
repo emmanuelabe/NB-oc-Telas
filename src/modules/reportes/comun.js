@@ -30,11 +30,15 @@ export function textoTiempo(v, formato) {
   if (formato === HORAS) {
     const min = Math.round(v * 60);
     const h = Math.floor(min / 60);
-    return h ? `${h} h ${String(min % 60).padStart(2, '0')} min` : `${min % 60} min`;
+    if (!min) return '—';
+    if (!h) return `${min} min`;
+    return min % 60 ? `${h} h ${min % 60} min` : `${h} h`;
   }
   const s = Math.round(v * 60);
   const m = Math.floor(s / 60);
-  return m ? `${m} min ${String(s % 60).padStart(2, '0')} s` : `${s % 60} s`;
+  if (!s) return '—';
+  if (!m) return `${s} s`;
+  return s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
 }
 
 /** ¿La columna va alineada a la derecha? (las de números, o las marcadas con derecha; las fechas no). */
