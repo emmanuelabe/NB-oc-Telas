@@ -11,7 +11,7 @@ import BotonImprimir from './BotonImprimir';
  * (NB-ROLLO:<id>) con su tela, color, número y metros. Antes de verificar el pedido no hay
  * etiquetas, porque aún no se sabe cuántos rollos llegaron.
  */
-export default async function EtiquetasOrden({ id, volver }) {
+export default async function EtiquetasOrden({ id, volver, preguntarBrother = false }) {
   const idNumero = Number(id);
   if (!Number.isInteger(idNumero) || idNumero <= 0) notFound();
   const datos = await obtenerEtiquetasOrden(idNumero);
@@ -68,8 +68,7 @@ export default async function EtiquetasOrden({ id, volver }) {
       ) : (
         <>
           <div className="no-imprimir" style={{ marginBottom: '1rem' }}>
-            <BotonImprimir />
-            <span className="nota" style={{ marginLeft: '.75rem' }}>Consejo: en la ventana de impresión puedes escoger &quot;Guardar como PDF&quot;.</span>
+            <BotonImprimir preguntarAlEntrar={preguntarBrother} />
           </div>
           <div className="hoja-etiquetas">
             {etiquetas.map((e) => (

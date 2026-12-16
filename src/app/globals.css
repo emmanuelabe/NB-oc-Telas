@@ -832,6 +832,12 @@ main img { cursor: zoom-in; }
 .opciones-imprimir { display: flex; flex-wrap: wrap; gap: .5rem; }
 .opciones-imprimir button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: .15rem; }
 .opciones-imprimir small { font-weight: 400; font-size: .78rem; opacity: .85; }
+.imprimir-brother { display: inline-flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
+.confirmar-brother { display: flex; flex-direction: column; gap: .4rem; padding: .75rem 1rem; border: 2px solid var(--error); border-radius: 10px; background: #fff; max-width: 32rem; }
+.acciones-confirmar { display: flex; gap: .5rem; flex-wrap: wrap; }
+.visor-imprimir { margin-top: .8rem; display: flex; justify-content: center; text-align: left; }
+.visor-imprimir .nota { color: #fff; }
+.visor-imprimir .confirmar-brother .nota { color: inherit; }
 /* Valor total de la orden, bien visible */
 .valor-destacado { background: var(--primario-claro); border: 2px solid var(--primario); border-radius: 12px; padding: .6rem .9rem; }
 .valor-destacado label { color: var(--primario); }

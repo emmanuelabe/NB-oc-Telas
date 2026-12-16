@@ -7,30 +7,69 @@ import { solicitarImpresionAction, estadoImpresionAction, reintentarImpresionAct
 const CADA = 1500; // ms entre consultas del estado de la solicitud
 const MAXIMO_ESPERA = 15 * 60 * 1000; // deja de consultar a los 15 minutos (sigue en el menú Impresiones)
 
-/** Etiquetas que se ven en la página, con los datos que necesita la Brother. */
-const etiquetasEnPantalla = () =>
-  [...document.querySelectorAll('.hoja-etiquetas .etiqueta-qr[data-codigo]')].map((el) => ({
-    codigo: el.dataset.codigo,
-    tipo: el.dataset.tipo || '',
-    color: el.dataset.color || '',
-    lineas: JSON.parse(el.dataset.lineas || '[]'),
-  }));
+/** Datos de una etiqueta en pantalla (los que necesita la Brother). */
+export const datosEtiqueta = (el) => ({
+  codigo: el.dataset.codigo,
+  tipo: el.dataset.tipo || '',
+  color: el.dataset.color || '',
+  lineas: JSON.parse(el.dataset.lineas || '[]'),
+});
+
+/** Etiquetas que se ven en la página. */
+const etiquetasEnPantalla = () => [...document.querySelectorAll('.hoja-etiquetas .etiqueta-qr[data-codigo]')].map(datosEtiqueta);
 
 const plural = (n, palabra) => `${n} ${palabra}${n === 1 ? '' : 's'}`;
 
 /**
- * Botón de imprimir. Para las etiquetas de los rollos primero pregunta dónde:
- * - Brother QL-800: crea una solicitud de impresión. Sirve desde cualquier celular o PC: el
- *   computador que tiene la Brother la recibe y la imprime solo. Aquí se ve en vivo en qué va
- *   (pendiente, imprimiendo, impresa o el motivo del error, con Reintentar).
- * - Hoja carta: abre la ventana de impresión del navegador (varias por hoja, o PDF).
+ * Botón de imprimir de las hojas de etiquetas QR de los rollos:
+ * - "Imprimir en la Brother": primero pregunta "¿Seguro…?" y, si acepta, crea la solicitud. Sirve
+ *   desde cualquier celular o PC: el computador que tiene la Brother la recibe y la imprime solo.
+ * - "o en hoja carta / PDF": abre la ventana de impresión del navegador (varias por hoja).
  * Con `simple` abre directo la ventana de impresión (para hojas que no son etiquetas).
+ * Con `preguntarAlEntrar` la pregunta de la Brother sale apenas se abre la página (después de verificar).
  */
-export default function BotonImprimir({ texto = 'Imprimir etiquetas', simple = false }) {
-  const [eligiendo, setEligiendo] = useState(false);
+export default function BotonImprimir({ texto = 'Imprimir', simple = false, preguntarAlEntrar = false }) {
+  if (simple) {
+    return (
+      <button type="button" onClick={() => window.print()}>
+        🖨 {texto}
+      </button>
+    );
+  }
+  return (
+    <span className="boton-imprimir">
+      <ImprimirEnBrother obtenerEtiquetas={etiquetasEnPantalla} preguntarAlEntrar={preguntarAlEntrar} />
+      <button type="button" className="secundario pequeno" onClick={() => window.print()}>
+        📄 o imprimir en hoja carta / PDF
+      </button>
+    </span>
+  );
+}
+
+/**
+ * Botón "Imprimir en la Brother" con su pregunta de confirmación y el estado en vivo de la solicitud.
+ * @param obtenerEtiquetas () => [{ codigo, tipo, color, lineas }]
+ */
+export function ImprimirEnBrother({ obtenerEtiquetas, preguntarAlEntrar = false, textoBoton = 'Imprimir en la Brother' }) {
+  const [confirmando, setConfirmando] = useState(null); // etiquetas a imprimir mientras se pregunta
   // { enviando } | { id, estado, antes, cantidad, motivo } | { error }
   const [solicitud, setSolicitud] = useState(null);
   const inicio = useRef(0);
+  const botonSi = useRef(null);
+
+  const preguntar = () => {
+    const etiquetas = obtenerEtiquetas();
+    if (!etiquetas.length) setSolicitud({ error: 'No hay etiquetas para imprimir.' });
+    else setConfirmando(etiquetas);
+  };
+
+  useEffect(() => {
+    if (preguntarAlEntrar) preguntar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preguntarAlEntrar]);
+  useEffect(() => {
+    if (confirmando) botonSi.current?.focus();
+  }, [confirmando]);
 
   const id = solicitud?.id;
   const enCurso = solicitud?.enviando || solicitud?.estado === 'PENDIENTE' || solicitud?.estado === 'IMPRIMIENDO';
@@ -60,18 +99,9 @@ export default function BotonImprimir({ texto = 'Imprimir etiquetas', simple = f
     };
   }, [id, enCurso, vuelta]);
 
-  const hojaCarta = () => {
-    setEligiendo(false);
-    window.print();
-  };
-
-  const brother = async () => {
-    setEligiendo(false);
-    const etiquetas = etiquetasEnPantalla();
-    if (!etiquetas.length) {
-      setSolicitud({ error: 'No hay etiquetas para imprimir.' });
-      return;
-    }
+  const imprimir = async () => {
+    const etiquetas = confirmando;
+    setConfirmando(null);
     setSolicitud({ enviando: true });
     try {
       const r = await solicitarImpresionAction(etiquetas);
@@ -88,29 +118,23 @@ export default function BotonImprimir({ texto = 'Imprimir etiquetas', simple = f
     setSolicitud((s) => (r.ok ? { ...s, estado: 'PENDIENTE', motivo: null, antes: 0 } : { ...s, motivo: r.error }));
   };
 
-  if (simple) {
-    return (
-      <button type="button" onClick={() => window.print()}>
-        🖨 {texto}
-      </button>
-    );
-  }
-
   return (
-    <span className="boton-imprimir">
-      <button type="button" onClick={() => setEligiendo((v) => !v)} aria-expanded={eligiendo} disabled={solicitud?.enviando}>
-        🖨 {solicitud?.enviando ? 'Enviando…' : texto}
+    <span className="imprimir-brother">
+      <button type="button" onClick={preguntar} disabled={solicitud?.enviando || Boolean(confirmando)}>
+        🏷 {solicitud?.enviando ? 'Enviando…' : textoBoton}
       </button>
-      {eligiendo && (
-        <span className="opciones-imprimir">
-          <button type="button" onClick={brother}>
-            🏷 Brother QL-800 · etiquetas de rollos
-            <small>Se envía al computador de la Brother y sale de una vez, una etiqueta por rollo</small>
-          </button>
-          <button type="button" className="secundario" onClick={hojaCarta}>
-            📄 Hoja carta
-            <small>Varias etiquetas por hoja, en la impresora normal o como PDF</small>
-          </button>
+      {confirmando && (
+        <span className="confirmar-brother" role="alertdialog" aria-label="Confirmar impresión">
+          <strong>⚠ ¿Seguro que quieres imprimir {confirmando.length === 1 ? 'esta etiqueta' : `estas ${confirmando.length} etiquetas`} en la Brother?</strong>
+          <span className="nota">
+            {confirmando.length <= 3
+              ? confirmando.map((e) => e.codigo).join(', ')
+              : `${confirmando[0].codigo} … ${confirmando[confirmando.length - 1].codigo}`}
+          </span>
+          <span className="acciones-confirmar">
+            <button type="button" ref={botonSi} onClick={imprimir}>Sí, imprimir</button>
+            <button type="button" className="secundario" onClick={() => setConfirmando(null)}>Cancelar</button>
+          </span>
         </span>
       )}
       <EstadoSolicitud solicitud={solicitud} onReintentar={reintentar} />
