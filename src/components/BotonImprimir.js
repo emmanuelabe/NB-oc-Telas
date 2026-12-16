@@ -38,9 +38,13 @@ export default function BotonImprimir({ texto = 'Imprimir etiquetas', simple = f
     setEstado({ cargando: true });
     try {
       const r = await imprimirBrotherAction(etiquetas);
-      setEstado(r.ok ? { ok: true, mensaje: `✓ ${r.cantidad} etiqueta${r.cantidad === 1 ? '' : 's'} enviada${r.cantidad === 1 ? '' : 's'} a la Brother` } : { error: r.error });
+      setEstado(
+        r.ok
+          ? { ok: true, mensaje: `✓ ${r.cantidad} etiqueta${r.cantidad === 1 ? '' : 's'} impresa${r.cantidad === 1 ? '' : 's'} en la Brother` }
+          : { error: `⚠ No se pudo imprimir. ${r.error}` },
+      );
     } catch {
-      setEstado({ error: 'No se pudo conectar con el servidor para imprimir.' });
+      setEstado({ error: '⚠ No se pudo imprimir: no hay conexión con el servidor (revisa el internet de este equipo).' });
     }
   };
 
@@ -70,7 +74,7 @@ export default function BotonImprimir({ texto = 'Imprimir etiquetas', simple = f
         </span>
       )}
       {estado?.ok && <span className="nota">{estado.mensaje}</span>}
-      {estado?.error && <span className="texto-error">{estado.error}</span>}
+      {estado?.error && <span className="texto-error" role="alert">{estado.error}</span>}
     </span>
   );
 }

@@ -52,6 +52,7 @@ model Usuario {
   recepciones  Recepcion[]
   cambiosEstado CambioEstadoOrden[]
   escaneos     EscaneoRollo[]
+  impresiones  ImpresionEtiquetas[]
   rollosSinOc  RolloSinOc[]
   ordenesCorte OrdenCorte[]
   salidasSacadas  SalidaRollo[] @relation("SalidaSacadaPor")
@@ -548,4 +549,24 @@ model Imagen {
   creadoEn DateTime @default(now()) @map("creado_en")
 
   @@map("imagenes")
+}
+
+// Cada vez que alguien manda etiquetas de rollos a la Brother QL-800 (desde cualquier celular o PC):
+// quién, desde qué equipo, qué rollos, y si salió bien o el motivo del error.
+model ImpresionEtiquetas {
+  id        Int      @id @default(autoincrement())
+  usuarioId Int      @map("usuario_id")
+  equipo    String   @db.VarChar(80)  // "Celular Android", "PC Windows", ...
+  impresora String   @db.VarChar(80)
+  cantidad  Int
+  codigos   String                    // IDs de los rollos, separados por coma
+  ordenes   String?  @db.VarChar(200) // N° de OC que salen en las etiquetas
+  ok        Boolean
+  motivo    String?                   // lo que se le mostró al que pidió
+  detalle   String?                   // detalle técnico del error
+  fecha     DateTime @default(now())
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id])
+
+  @@index([fecha])
+  @@map("impresiones_etiquetas")
 }
