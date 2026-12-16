@@ -1,25 +1,45 @@
 'use server';
 
 import { headers } from 'next/headers';
+import { revalidatePath } from 'next/cache';
 import { requerirRol } from '@/lib/auth';
-import { imprimirEnBrother, IMPRESORA_ETIQUETAS } from './brother';
-import { registrarImpresion } from './historial';
+import { validarEtiquetas, IMPRESORA_ETIQUETAS } from './brother';
+import { crearSolicitud, estadoSolicitud, reintentarSolicitud } from './historial';
+import { despertarColaImpresion } from './cola';
+
+const ROLES = ['ADMIN', 'USUARIO', 'VERIFICADOR'];
 
 /**
- * Manda las etiquetas de los rollos directo a la Brother QL-800 (sin ventana de impresión).
- * Se puede pedir desde cualquier celular o computador: imprime el servidor, que tiene la Brother.
- * Si no se pudo, devuelve el motivo para mostrárselo a quien pidió, y queda en el historial.
+ * Solicitud de impresión de etiquetas de rollos en la Brother QL-800. Se puede pedir desde
+ * cualquier celular o computador: queda guardada y el PC que tiene la Brother la imprime solo.
  */
-export async function imprimirBrotherAction(etiquetas) {
-  const sesion = await requerirRol('ADMIN', 'USUARIO', 'VERIFICADOR');
-  const agente = (await headers()).get('user-agent') || '';
-  let r;
+export async function solicitarImpresionAction(etiquetas) {
+  const sesion = await requerirRol(...ROLES);
+  let lista;
   try {
-    r = await imprimirEnBrother(etiquetas);
+    lista = validarEtiquetas(etiquetas);
   } catch (e) {
-    // Etiquetas no válidas o demasiadas: no llegó a la impresora, no se guarda.
-    return { ok: false, error: e?.message || 'No se pudo imprimir.' };
+    return { ok: false, error: e?.message || 'No se pudo pedir la impresión.' };
   }
-  await registrarImpresion({ usuarioId: sesion.id, agente, impresora: IMPRESORA_ETIQUETAS, etiquetas, ...r });
-  return r.ok ? { ok: true, cantidad: r.cantidad } : { ok: false, error: r.motivo };
+  const agente = (await headers()).get('user-agent') || '';
+  const id = await crearSolicitud({ usuarioId: sesion.id, agente, impresora: IMPRESORA_ETIQUETAS, etiquetas: lista });
+  despertarColaImpresion();
+  revalidatePath('/impresiones');
+  return { ok: true, id };
+}
+
+/** En qué va una solicitud (para mostrarlo en vivo a quien la pidió). */
+export async function estadoImpresionAction(id) {
+  await requerirRol(...ROLES);
+  const s = await estadoSolicitud(Number(id));
+  return s ? { ok: true, ...s } : { ok: false, error: 'No se encontró la solicitud.' };
+}
+
+/** Vuelve a mandar a la cola una solicitud que falló (por ejemplo, después de poner papel). */
+export async function reintentarImpresionAction(id) {
+  await requerirRol(...ROLES);
+  const ok = await reintentarSolicitud(Number(id));
+  if (ok) despertarColaImpresion();
+  revalidatePath('/impresiones');
+  return ok ? { ok: true } : { ok: false, error: 'Esa solicitud ya no tiene error.' };
 }

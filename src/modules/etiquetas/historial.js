@@ -1,6 +1,13 @@
-// Historial de impresiones de etiquetas en la Brother (tabla impresiones_etiquetas):
-// quién pidió, desde qué equipo, qué rollos y, si falló, el motivo. Se ve en Telas → Escáner.
+// Solicitudes de impresión de etiquetas (tabla impresiones_etiquetas): quién pidió, desde qué
+// equipo, qué rollos, en qué va y, si falló, el motivo. Se ven en el menú Impresiones.
 import { prisma } from '@/lib/prisma';
+
+export const ESTADOS_IMPRESION = {
+  PENDIENTE: 'Pendiente',
+  IMPRIMIENDO: 'Imprimiendo',
+  IMPRESA: 'Impresa',
+  ERROR: 'Error',
+};
 
 /** Nombre sencillo del equipo desde el que se pidió, a partir del navegador (User-Agent). */
 export function equipoDesde(agente = '') {
@@ -20,10 +27,10 @@ export function resumirCodigos(codigos) {
   for (const c of codigos) {
     const m = /^([A-Z]+-)(\d+)$/.exec(c);
     const ult = grupos[grupos.length - 1];
-    if (m && ult && ult.prefijo === m[1] && Number(m[2]) === ult.hasta + 1) {
+    if (m && ult?.prefijo === m[1] && Number(m[2]) === ult.hasta + 1) {
       ult.hasta = Number(m[2]);
       ult.fin = c;
-    } else grupos.push(m ? { prefijo: m[1], desde: Number(m[2]), hasta: Number(m[2]), inicio: c, fin: c } : { inicio: c, fin: c });
+    } else grupos.push(m ? { prefijo: m[1], hasta: Number(m[2]), inicio: c, fin: c } : { inicio: c, fin: c });
   }
   return grupos.map((g) => (g.inicio === g.fin ? g.inicio : `${g.inicio} a ${g.fin}`)).join(', ');
 }
@@ -32,55 +39,104 @@ export function resumirCodigos(codigos) {
 function ordenesDe(etiquetas) {
   const numeros = new Set();
   for (const e of etiquetas) {
-    for (const l of Array.isArray(e?.lineas) ? e.lineas : []) {
-      const m = /\bOC\s+([\w-]+)/.exec(String(l));
+    for (const l of e.lineas) {
+      const m = /\bOC\s+([\w-]+)/.exec(l);
       if (m) numeros.add(m[1]);
     }
   }
   return numeros.size ? [...numeros].join(', ').slice(0, 200) : null;
 }
 
-/** Guarda una impresión (bien o con error). No interrumpe la impresión si falla el registro. */
-export async function registrarImpresion({ usuarioId, agente, impresora, etiquetas, ok, motivo, detalle }) {
-  try {
-    const codigos = etiquetas.map((e) => String(e?.codigo ?? '').slice(0, 20)).filter(Boolean);
-    await prisma.impresionEtiquetas.create({
-      data: {
-        usuarioId,
-        equipo: equipoDesde(agente),
-        impresora: String(impresora).slice(0, 80),
-        cantidad: etiquetas.length,
-        codigos: codigos.join(','),
-        ordenes: ordenesDe(etiquetas),
-        ok,
-        motivo: motivo ? String(motivo).slice(0, 500) : null,
-        detalle: detalle ? String(detalle).slice(0, 2000) : null,
-      },
-    });
-  } catch (e) {
-    console.error('[brother] no se pudo guardar el historial:', e?.message);
-  }
+/** Guarda una solicitud nueva (pendiente). Las etiquetas ya vienen revisadas (validarEtiquetas). */
+export async function crearSolicitud({ usuarioId, agente, impresora, etiquetas }) {
+  const s = await prisma.impresionEtiquetas.create({
+    data: {
+      usuarioId,
+      equipo: equipoDesde(agente),
+      impresora: String(impresora).slice(0, 80),
+      cantidad: etiquetas.length,
+      codigos: etiquetas.map((e) => e.codigo).join(','),
+      ordenes: ordenesDe(etiquetas),
+      etiquetas,
+    },
+    select: { id: true },
+  });
+  return s.id;
 }
 
-/** Últimas impresiones; con soloErrores, solo las que fallaron. */
-export async function ultimasImpresiones({ soloErrores = false, limite = 50 } = {}) {
+/** En qué va una solicitud, y cuántas hay antes en la cola. */
+export async function estadoSolicitud(id) {
+  const s = await prisma.impresionEtiquetas.findUnique({
+    where: { id },
+    select: { id: true, estado: true, motivo: true, cantidad: true },
+  });
+  if (!s) return null;
+  const antes =
+    s.estado === 'PENDIENTE'
+      ? await prisma.impresionEtiquetas.count({ where: { id: { lt: id }, estado: { in: ['PENDIENTE', 'IMPRIMIENDO'] } } })
+      : 0;
+  return { ...s, antes };
+}
+
+/** Vuelve a poner en la cola una solicitud que falló. Devuelve false si no estaba con error. */
+export async function reintentarSolicitud(id) {
+  const r = await prisma.impresionEtiquetas.updateMany({
+    where: { id, estado: 'ERROR', etiquetas: { not: null } },
+    data: { estado: 'PENDIENTE', motivo: null, detalle: null, terminadaEn: null },
+  });
+  return r.count > 0;
+}
+
+/** Cuántas solicitudes hay en cada estado. */
+export async function contarSolicitudes() {
+  const grupos = await prisma.impresionEtiquetas.groupBy({ by: ['estado'], _count: { _all: true } });
+  const cuenta = { PENDIENTE: 0, IMPRIMIENDO: 0, IMPRESA: 0, ERROR: 0 };
+  for (const g of grupos) cuenta[g.estado] = g._count._all;
+  return cuenta;
+}
+
+/** Últimas solicitudes; con estados, solo las que están en esos estados. */
+export async function ultimasSolicitudes({ estados = null, limite = 100 } = {}) {
   const filas = await prisma.impresionEtiquetas.findMany({
-    where: soloErrores ? { ok: false } : {},
+    where: estados ? { estado: { in: estados } } : {},
     orderBy: { id: 'desc' },
     take: limite,
-    include: { usuario: { select: { nombre: true } } },
+    select: {
+      id: true,
+      fecha: true,
+      terminadaEn: true,
+      equipo: true,
+      impresora: true,
+      cantidad: true,
+      codigos: true,
+      ordenes: true,
+      estado: true,
+      intentos: true,
+      motivo: true,
+      detalle: true,
+      etiquetas: true,
+      usuario: { select: { nombre: true } },
+    },
   });
   return filas.map((f) => ({
     id: f.id,
     fecha: f.fecha.toISOString(),
+    terminadaEn: f.terminadaEn?.toISOString() ?? null,
     usuario: f.usuario.nombre,
     equipo: f.equipo,
     impresora: f.impresora,
     cantidad: f.cantidad,
     rollos: resumirCodigos(f.codigos ? f.codigos.split(',') : []),
     ordenes: f.ordenes,
-    ok: f.ok,
+    estado: f.estado,
+    intentos: f.intentos,
     motivo: f.motivo,
     detalle: f.detalle,
+    sePuedeReintentar: f.estado === 'ERROR' && f.etiquetas !== null,
   }));
+}
+
+/** Solicitudes con error en las últimas 24 horas (para el aviso del menú). */
+export function contarErroresRecientes() {
+  return prisma.impresionEtiquetas.count({ where: { estado: 'ERROR', fecha: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } } });
 }

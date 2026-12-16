@@ -39,6 +39,40 @@ function Motivo-DeEstado([string]$estado) {
     return $null
 }
 
+# Cuando la Brother falla, Windows solo dice "Error"; el motivo real lo muestra el monitor de estado
+# de Brother (bsq16am.exe) en su ventanita. Se lee esa ventana (hasta $segundos) y se pasa a palabras sencillas.
+# Devuelve @(motivo, textoDelMonitor) o $null si no se pudo leer.
+function Motivo-MonitorBrother([int]$segundos = 6) {
+    try { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes } catch { return $null }
+    $raiz = [System.Windows.Automation.AutomationElement]::RootElement
+    $patron = 'error|paper|roll|media|label|cover|cutter|feed|empty|jam|open|papel|rollo|cubierta|tapa|cortador|comunicaci'
+    for ($t = 0; $t -lt $segundos * 2; $t++) {
+        foreach ($proceso in @(Get-Process bsq16am -ErrorAction SilentlyContinue)) {
+            $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$proceso.Id)
+            foreach ($ventana in $raiz.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+                $todo = $ventana.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+                foreach ($el in $todo) {
+                    $texto = ([string]$el.Current.Name).Trim()
+                    if ($texto.Length -ge 12 -and $texto -match $patron -and $texto -notmatch '^Etiquetas Nauty Blue') {
+                        $motivo =
+                            if ($texto -match 'comunicaci|communication') { 'La Brother no se comunica con el computador: revisa el cable USB, que esté prendida y que la luz "Editor Lite" esté apagada.' }
+                            elseif ($texto -match 'cover|cubierta|tapa|open|abiert') { 'La tapa del rollo de la Brother está abierta.' }
+                            elseif ($texto -match 'cutter|cortador') { 'El cortador de la Brother está trabado: revisa que no haya papel atascado.' }
+                            elseif ($texto -match 'jam|atasc') { 'Se atascó el papel en la Brother.' }
+                            elseif ($texto -match 'end of|empty|out of|no paper|no media|sin papel|se acab|fin del rollo') { 'La Brother no tiene papel: se acabó el rollo o no está bien puesto.' }
+                            elseif ($texto -match 'feed|aliment') { 'El papel de la Brother no avanza: revisa que el rollo esté bien puesto.' }
+                            elseif ($texto -match 'type|wrong|incorrect|tipo|incorrect|DK-') { 'El rollo puesto en la Brother no es el que tiene configurado el computador.' }
+                            else { "La Brother dice: $texto" }
+                        return @($motivo, $texto)
+                    }
+                }
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    return $null
+}
+
 # ¿Está la Brother enchufada por USB y prendida? (si no, Windows no ve el dispositivo USB)
 function Motivo-Conexion([string]$nombre) {
     $usb = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'USB\*' -and $_.FriendlyName -eq $nombre })
@@ -163,8 +197,14 @@ while ((Get-Date) -lt $limite) {
     if (-not $motivo) { $motivo = Motivo-DeEstado $estadoTrabajo }
     if (-not $motivo) { $motivo = Motivo-Conexion $datos.impresora }
     if ($motivo) {
+        $detalle = "Impresora: $estadoImpresora; trabajo: $estadoTrabajo"
+        # Error sin detalle: se busca el motivo real en el monitor de estado de Brother antes de cancelar.
+        if ($motivo -eq $SIN_DETALLE) {
+            $monitor = Motivo-MonitorBrother
+            if ($monitor) { $motivo = $monitor[0]; $detalle = "Monitor de Brother: $($monitor[1]) ($detalle)" }
+        }
         Remove-PrintJob -InputObject $trabajo -ErrorAction SilentlyContinue
-        Escribir-Resultado $false $motivo "Impresora: $estadoImpresora; trabajo: $estadoTrabajo"
+        Escribir-Resultado $false $motivo $detalle
         exit 1
     }
     Start-Sleep -Milliseconds 700

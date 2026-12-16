@@ -10,7 +10,7 @@ const INICIO_POR_ROL = { ADMIN: '/ordenes', USUARIO: '/ordenes', VERIFICADOR: '/
 export const inicioPara = (rol) => INICIO_POR_ROL[rol] ?? '/ordenes';
 
 /** Rutas a las que puede entrar el verificador. */
-export const RUTAS_VERIFICADOR = ['/recepcion', '/devoluciones', '/cambiar-contrasena', '/api/uploads', '/telas', '/inventario'];
+export const RUTAS_VERIFICADOR = ['/recepcion', '/devoluciones', '/cambiar-contrasena', '/api/uploads', '/telas', '/inventario', '/impresiones'];
 
 /** Rutas a las que puede entrar el administrador de corte: su área y el inventario de telas (solo consulta). */
 export const RUTAS_CORTE = ['/corte', '/cambiar-contrasena', '/api/uploads', '/telas', '/inventario'];

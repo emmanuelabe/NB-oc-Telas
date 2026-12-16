@@ -7,6 +7,7 @@ import VisorFotos from '@/components/VisorFotos';
 import { ROLES } from '@/lib/formato';
 import { clasesFuentes } from '@/lib/fuentes';
 import { contarPendientesTrabajo, contadoresActivos } from '@/modules/ordenes-trabajo/service';
+import { contarErroresRecientes } from '@/modules/etiquetas/historial';
 import { textoSalida } from '@/lib/jornada';
 import AvisoContadores from '@/components/AvisoContadores';
 import './interior.css';
@@ -23,6 +24,7 @@ export default async function AppLayout({ children }) {
   const grupos = [];
   // Con contraseña temporal no se muestra el menú: primero debe cambiarla.
   const conMenu = !sesion.cambiar;
+  const erroresImpresion = conMenu && rol !== 'CORTE' ? await contarErroresRecientes().catch(() => 0) : 0;
   if (rol !== 'VERIFICADOR' && rol !== 'CORTE') {
     grupos.push({
       titulo: 'Compras',
@@ -41,6 +43,8 @@ export default async function AppLayout({ children }) {
       { href: '/devoluciones', texto: 'Devoluciones' },
       // El verificador no ve Catálogos: aquí consulta las telas y usa el escáner.
       ...(rol === 'VERIFICADOR' ? [{ href: '/telas', texto: 'Inventario Telas' }] : []),
+      // Solicitudes de impresión de etiquetas en la Brother (aviso: errores de las últimas 24 h).
+      { href: '/impresiones', texto: 'Impresiones', aviso: erroresImpresion },
     ],
   });
   if (rol !== 'VERIFICADOR' && rol !== 'CORTE') {

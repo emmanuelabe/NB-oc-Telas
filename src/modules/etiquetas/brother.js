@@ -1,5 +1,6 @@
 // Imprime las etiquetas de los rollos directo en la Brother QL-800 conectada a este computador
-// (el servidor), sin pasar por la ventana de impresión del navegador.
+// (el servidor), sin pasar por la ventana de impresión del navegador. Lo usa la cola de
+// solicitudes (cola.js), que va imprimiendo lo que se pide desde cualquier equipo.
 import { execFile } from 'node:child_process';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -36,27 +37,29 @@ function qrFilas(contenido) {
   return filas;
 }
 
-/**
- * Recibe las etiquetas tal como se ven en pantalla y las manda a la impresora.
- * Devuelve { ok, motivo, detalle, cantidad }: si la Brother no pudo (sin papel, desconectada...),
- * ok es false y motivo dice por qué, en palabras sencillas para quien pidió la impresión.
- */
-export async function imprimirEnBrother(etiquetas) {
+/** Revisa las etiquetas que llegan de la pantalla y deja solo lo que se imprime. Lanza error si no sirven. */
+export function validarEtiquetas(etiquetas) {
   if (!Array.isArray(etiquetas) || etiquetas.length === 0) throw new Error('No hay etiquetas para imprimir.');
   if (etiquetas.length > MAXIMO) throw new Error(`Máximo ${MAXIMO} etiquetas por vez.`);
-  const lista = etiquetas.map((e) => {
+  return etiquetas.map((e) => {
     const codigo = texto(e?.codigo, 20);
-    const qr = qrDeCodigo(codigo);
-    if (!qr) throw new Error('Etiqueta no válida.');
+    if (!qrDeCodigo(codigo)) throw new Error('Etiqueta no válida.');
     return {
       codigo,
       tipo: texto(e.tipo),
       color: texto(e.color),
       lineas: (Array.isArray(e.lineas) ? e.lineas : []).slice(0, 8).map((l) => texto(l)),
-      qr: qrFilas(qr),
-      barras: barrasPatron(codigo),
     };
   });
+}
+
+/**
+ * Manda las etiquetas a la Brother conectada a este computador.
+ * Devuelve { ok, motivo, detalle, cantidad }: si la Brother no pudo (sin papel, desconectada...),
+ * ok es false y motivo dice por qué, en palabras sencillas para quien pidió la impresión.
+ */
+export async function imprimirEnBrother(etiquetas) {
+  const lista = validarEtiquetas(etiquetas).map((e) => ({ ...e, qr: qrFilas(qrDeCodigo(e.codigo)), barras: barrasPatron(e.codigo) }));
 
   // De a un pedido a la vez: así cada trabajo se sigue en la cola sin mezclarse con otro.
   const turno = cola.then(() => mandarALaBrother(lista));
