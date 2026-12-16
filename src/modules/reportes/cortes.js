@@ -14,12 +14,12 @@ import { fechaHoy, formatoFechaHora, idRollo, idRolloSinOc } from '@/lib/formato
 import { SUBPROCESOS, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, segundosPersona, segundosUnion, resumenTiempos } from '@/lib/trabajo';
 import { TALLAS_CORTE, totalesPorTalla, totalColor, metrosExtendidos } from '@/lib/corte';
 import { redondear } from '@/lib/reglas';
-import { lineas, METROS, ENTERO, HORAS, MINUTOS } from './comun';
+import { lineas, METROS, ENTERO, HORAS, MINUTOS, textoTiempo } from './comun';
 
 const CONSUMO = '0.000'; // metros por prenda, con 3 decimales
 import { semanaDelAno, leerPeriodo } from './llegadas';
-import { nuevoLibro, agregarHoja, bufferDeLibro } from './excel';
-import { encabezadoPdf, tablaPdf, generarPdf } from './pdf';
+import { nuevoLibro, agregarHoja, agregarHojaBloques, bufferDeLibro } from './excel';
+import { encabezadoPdf, subtituloPdf, tablaPdf, generarPdf } from './pdf';
 
 const OFFSET_COLOMBIA = '-05:00';
 const inicioDia = (texto) => new Date(`${texto}T00:00:00.000${OFFSET_COLOMBIA}`);
@@ -520,224 +520,234 @@ function textoFiltros(datos) {
   return partes.join(' · ');
 }
 
+const fmtMetros = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });
+const fmtConsumo = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 });
+const txtMetros = (m) => (m ? `${fmtMetros.format(m)} m` : '—');
+
+/**
+ * El reporte en 2 partes (2 hojas en Excel, 2 partes en el PDF):
+ * 1. Resumen: totales del periodo, por día/semana/mes, por subproceso, por trabajador y rollos fuera de la orden.
+ * 2. Detalle por OP: una fila por orden con todo (tiempos y personas de cada subproceso, lo de la hoja
+ *    de corte, telas, tallas y rollos). En el PDF van menos columnas (las soloExcel no caben en carta).
+ */
 function partesCortes(datos) {
-  const { totales } = datos;
+  const { totales, filtros } = datos;
   const datosTxt = textoFiltros(datos);
-  const notaTxt = [
-    'Horas-persona = suma de lo que trabajó cada persona',
-    'Trazos = los de la hoja de corte',
-    `Generado el ${formatoFechaHora(new Date())}`,
-  ].join('  ·  ');
-  const colsTipo = SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: `${NOMBRE_SUBPROCESO[tipo]}`, ancho: 9, formato: HORAS }));
+  const notaTxt = ['Horas-persona = suma de lo que trabajó cada persona', 'Trazos = los de la hoja de corte', `Generado el ${formatoFechaHora(new Date())}`].join('  ·  ');
+  const colsTipo = SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: NOMBRE_SUBPROCESO[tipo], ancho: 11, formato: HORAS }));
   const suma = (l, k) => redondear(l.reduce((s, x) => s + (x[k] ?? 0), 0));
-  const partes = [
+  const grupo = AGRUPAR[filtros.agrupar];
+
+  const resumen = [
+    ['Horas-persona', totales.horasPersona ? textoTiempo(totales.horasPersona, HORAS) : '—'],
+    ['Personas', String(totales.personas)],
+    ['OP trabajadas', String(totales.ordenes)],
+    ['OP finalizadas', String(totales.finalizadas)],
+    ['Trazos (de las hojas de corte)', String(totales.trazos)],
+    ['Metros de trazo', txtMetros(totales.metrosTrazo)],
+    ['Capas', String(totales.capas)],
+    ['Metros de tela (hojas)', txtMetros(totales.entregados)],
+    ['Metros extendidos', txtMetros(totales.extendidos)],
+    ['Retazos', txtMetros(totales.retazos)],
+    ['Sobrante / faltante', textoDiferencia(totales.diferencia) || '—'],
+    ['Prendas cortadas', String(totales.cortadas)],
+    ['Metros por prenda', totales.consumo ? `${fmtConsumo.format(totales.consumo)} m` : '—'],
+    ['Tela usada de los rollos', txtMetros(totales.metrosUsados)],
+    ['Rollos fuera de la orden', String(totales.fueraDeOrden)],
+  ];
+  // En dos columnas de conceptos, para que ocupe la mitad.
+  const mitad = Math.ceil(resumen.length / 2);
+  const filasResumen = resumen.slice(0, mitad).map(([concepto, valor], i) => ({ concepto, valor, concepto2: resumen[mitad + i]?.[0] ?? '', valor2: resumen[mitad + i]?.[1] ?? '' }));
+
+  const parte1 = {
+    nombre: 'Resumen',
+    titulo: 'Resumen',
+    contenidoTxt: `Hoja 1 de 2 · Resumen del periodo, por ${grupo.toLowerCase()}, por subproceso y por trabajador`,
+    bloques: [
       {
-        nombre: `Por ${AGRUPAR[datos.filtros.agrupar].toLowerCase()}`,
-        titulo: `Resumen por ${AGRUPAR[datos.filtros.agrupar].toLowerCase()}`,
-        contenidoTxt: `Horas-persona por subproceso, OP trabajadas, personas y trazos de cada ${AGRUPAR[datos.filtros.agrupar].toLowerCase()}`,
+        titulo: 'Resumen del periodo',
         columnas: [
-          { clave: 'nombre', titulo: AGRUPAR[datos.filtros.agrupar], ancho: 18 },
+          { clave: 'concepto', titulo: 'Concepto', ancho: 20 },
+          { clave: 'valor', titulo: 'Valor', ancho: 22 },
+          { clave: 'concepto2', titulo: 'Concepto', ancho: 22 },
+          { clave: 'valor2', titulo: 'Valor', ancho: 22 },
+        ],
+        filas: filasResumen,
+      },
+      {
+        titulo: `Por ${grupo.toLowerCase()}`,
+        columnas: [
+          { clave: 'nombre', titulo: grupo, ancho: 20 },
           ...colsTipo,
-          { clave: 'total', titulo: 'Total', ancho: 9, formato: HORAS },
-          { clave: 'ordenes', titulo: 'OP trabajadas', ancho: 8, formato: ENTERO },
+          { clave: 'total', titulo: 'Total', ancho: 11, formato: HORAS },
+          { clave: 'ordenes', titulo: 'OP', ancho: 7, formato: ENTERO },
           { clave: 'personas', titulo: 'Personas', ancho: 8, formato: ENTERO },
-          { clave: 'trazos', titulo: 'Trazos', ancho: 8, formato: ENTERO },
-          { clave: 'metrosTrazo', titulo: 'Metros de trazo', ancho: 9, formato: METROS },
-          { clave: 'capas', titulo: 'Capas', ancho: 8, formato: ENTERO },
+          { clave: 'trazos', titulo: 'Trazos', ancho: 7, formato: ENTERO },
+          { clave: 'capas', titulo: 'Capas', ancho: 7, formato: ENTERO },
           { clave: 'extendidos', titulo: 'Metros extendidos', ancho: 10, formato: METROS },
-          { clave: 'cortadas', titulo: 'Prendas cortadas', ancho: 9, formato: ENTERO },
+          { clave: 'cortadas', titulo: 'Prendas', ancho: 8, formato: ENTERO },
         ],
         filas: datos.grupos,
         totales: {
           ...Object.fromEntries(SUBPROCESOS.map((t) => [t, suma(datos.grupos, t)])),
           total: totales.horasPersona,
-          ordenes: totales.ordenes,
-          personas: totales.personas,
           trazos: totales.trazos,
-          metrosTrazo: totales.metrosTrazo,
           capas: suma(datos.grupos, 'capas'),
           extendidos: suma(datos.grupos, 'extendidos'),
           cortadas: suma(datos.grupos, 'cortadas'),
         },
+        vacio: VACIO,
       },
       {
-        nombre: 'Por subproceso',
         titulo: 'Por subproceso',
-        contenidoTxt: `Cuántas OP, cuántas personas y quiénes, y cuánto tiempo tomó cada subproceso`,
         columnas: [
-          { clave: 'nombre', titulo: 'Subproceso', ancho: 12 },
-          { clave: 'ordenes', titulo: 'OP', ancho: 7, formato: ENTERO },
-          { clave: 'trazos', titulo: 'Trazos', ancho: 7, valor: (f) => (f.trazos === null ? '' : f.trazos), formato: ENTERO },
-          { clave: 'personas', titulo: 'Personas', ancho: 8, formato: ENTERO },
+          { clave: 'nombre', titulo: 'Subproceso', ancho: 20 },
+          { clave: 'ordenes', titulo: 'OP', ancho: 11, formato: ENTERO },
+          { clave: 'personas', titulo: 'Personas', ancho: 11, formato: ENTERO },
+          { clave: 'horasPersona', titulo: 'Horas-persona', ancho: 11, formato: HORAS },
+          { clave: 'horasReales', titulo: 'Tiempo real', ancho: 11, formato: HORAS },
+          { clave: 'promedioOrden', titulo: 'Promedio por OP', ancho: 11, formato: HORAS },
+          { clave: 'minPrenda', titulo: 'Por prenda', ancho: 7, formato: MINUTOS },
           { clave: 'quienes', titulo: 'Quiénes', ancho: 30 },
-          { clave: 'horasPersona', titulo: 'Horas-persona', ancho: 9, formato: HORAS },
-          { clave: 'horasReales', titulo: 'Tiempo real', ancho: 9, formato: HORAS },
-          { clave: 'promedioOrden', titulo: 'Promedio por OP', ancho: 9, formato: HORAS },
-          { clave: 'minPrenda', titulo: 'Min-persona por prenda', ancho: 9, formato: MINUTOS },
         ],
-        filas: datos.subprocesos.filter((s) => s.ordenes > 0 || s.trazos),
+        filas: datos.subprocesos.filter((x) => x.ordenes > 0),
+        vacio: VACIO,
       },
       {
-        nombre: 'Por trabajador',
         titulo: 'Por trabajador',
-        contenidoTxt: `Horas de cada persona en cada subproceso`,
         columnas: [
-          { clave: 'nombre', titulo: 'Persona', ancho: 22, valor: (f) => lineas(f.nombre, f.cargo) },
+          { clave: 'nombre', titulo: 'Persona', ancho: 20, valor: (f) => lineas(f.nombre, f.cargo) },
           ...colsTipo,
-          { clave: 'total', titulo: 'Total', ancho: 9, formato: HORAS },
-          { clave: 'dias', titulo: 'Días', ancho: 7, formato: ENTERO },
-          { clave: 'promedioDia', titulo: 'Promedio por día', ancho: 9, formato: HORAS },
+          { clave: 'total', titulo: 'Total', ancho: 11, formato: HORAS },
           { clave: 'ordenes', titulo: 'OP', ancho: 7, formato: ENTERO },
+          { clave: 'dias', titulo: 'Días', ancho: 8, formato: ENTERO },
           { clave: 'trazos', titulo: 'Trazos', ancho: 7, formato: ENTERO },
         ],
         filas: datos.trabajadores,
         totales: { ...Object.fromEntries(SUBPROCESOS.map((t) => [t, suma(datos.trabajadores, t)])), total: totales.horasPersona },
+        vacio: VACIO,
       },
-      {
-        nombre: 'Por OP',
-        titulo: 'Por OP',
-        contenidoTxt: `Cada orden de trabajo con su tiempo completo, personas, trazos, prendas y tela usada`,
-        columnas: [
-          { clave: 'op', titulo: 'OP · referencia', ancho: 14, valor: (f) => lineas(`${f.op} · ${f.referencia}`, f.estado) },
-          ...colsTipo,
-          { clave: 'horasPersona', titulo: 'Horas-persona', ancho: 9, formato: HORAS },
-          { clave: 'personas', titulo: 'Personas', ancho: 8, formato: ENTERO },
-          { clave: 'trazos', titulo: 'Trazos', ancho: 7, valor: (f) => (f.tieneHoja ? f.trazos : ''), formato: ENTERO },
-          { clave: 'prendas', titulo: 'Prendas', ancho: 8, valor: (f) => (f.prendas ? lineas(String(f.prendas), f.origenPrendas) : '') },
-          { clave: 'minPrenda', titulo: 'Min-persona por prenda', ancho: 9, formato: MINUTOS },
-          { clave: 'metrosUsados', titulo: 'Metros usados', ancho: 9, formato: METROS },
-        ],
-        filas: datos.ordenes,
-        totales: { ...Object.fromEntries(SUBPROCESOS.map((t) => [t, suma(datos.ordenes, t)])), horasPersona: suma(datos.ordenes, 'horasPersona'), metrosUsados: totales.metrosUsados },
-      },
-      {
-        nombre: 'Por referencia',
-        titulo: 'Por referencia (hoja de corte)',
-        contenidoTxt: 'Lo real de la hoja de corte de cada referencia: trazos, capas, metros extendidos, retazos, sobrante o faltante, prendas y consumo por prenda',
-        columnas: [
-          { clave: 'op', titulo: 'OP · referencia', ancho: 16, valor: (f) => lineas(`${f.op} · ${f.referencia}`, [f.estado, f.descripcion].filter(Boolean).join(' · ').slice(0, 80)) },
-          { clave: 'fechaHoja', titulo: 'Fecha hoja', ancho: 10, soloExcel: true },
-          { clave: 'trazos', titulo: 'Trazos', ancho: 7, formato: ENTERO },
-          { clave: 'largos', titulo: 'Largo de cada trazo', ancho: 22, valor: (f) => (f.largos ? lineas(...f.largos.split(' · ')) : '') },
-          { clave: 'metrosTrazo', titulo: 'Metros de trazo', ancho: 9, formato: METROS, soloExcel: true },
-          { clave: 'capas', titulo: 'Capas', ancho: 7, formato: ENTERO },
-          { clave: 'entregados', titulo: 'Metros de tela', ancho: 9, formato: METROS },
-          { clave: 'extendidos', titulo: 'Metros extendidos', ancho: 10, formato: METROS },
-          { clave: 'retazos', titulo: 'Retazos (m)', ancho: 9, valor: (f) => redondear(f.retazos + f.sesgos), formato: METROS },
-          { clave: 'diferencia', titulo: 'Sobrante / faltante', ancho: 12, valor: (f) => textoDiferencia(f.diferencia) },
-          { clave: 'cortadas', titulo: 'Prendas cortadas', ancho: 9, formato: ENTERO },
-          { clave: 'prendasFicha', titulo: 'Prendas en la ficha', ancho: 9, valor: (f) => f.prendasFicha || '', formato: ENTERO, soloExcel: true },
-          { clave: 'difPrendas', titulo: 'Diferencia prendas', ancho: 9, valor: (f) => (f.difPrendas === null ? '' : f.difPrendas), formato: ENTERO, soloExcel: true },
-          { clave: 'consumo', titulo: 'Metros por prenda', ancho: 9, formato: CONSUMO },
-        ],
-        filas: datos.ordenes.filter((o) => o.tieneHoja),
-        totales: {
-          trazos: totales.trazos,
-          capas: totales.capas,
-          entregados: totales.entregados,
-          extendidos: totales.extendidos,
-          retazos: totales.retazos,
-          diferencia: textoDiferencia(totales.diferencia),
-          cortadas: totales.cortadas,
-          consumo: totales.consumo ?? '',
-        },
-        vacio: 'Ninguna orden tiene hoja de corte todavía con estos filtros.',
-      },
-      {
-        nombre: 'Telas por OP',
-        titulo: 'Telas por OP',
-        contenidoTxt: 'Cada tela de cada hoja de corte: metros de tela, capas, extendidos, retazos, sobrante o faltante y consumo por prenda contra el de la ficha',
-        columnas: [
-          { clave: 'op', titulo: 'OP · referencia', ancho: 14, valor: (f) => `${f.op} · ${f.referencia}` },
-          { clave: 'tela', titulo: 'Tela', ancho: 16, valor: (f) => lineas(`${f.tela}${f.color ? ` · ${f.color}` : ''}`, f.enFicha ? '' : 'No está en la ficha') },
-          { clave: 'rollos', titulo: 'Rollos', ancho: 7, formato: ENTERO, soloExcel: true },
-          { clave: 'capas', titulo: 'Capas', ancho: 7, formato: ENTERO },
-          { clave: 'entregados', titulo: 'Metros de tela', ancho: 9, formato: METROS },
-          { clave: 'extendidos', titulo: 'Metros extendidos', ancho: 10, formato: METROS },
-          { clave: 'retazos', titulo: 'Retazos (m)', ancho: 9, formato: METROS },
-          { clave: 'diferencia', titulo: 'Sobrante / faltante', ancho: 12, valor: (f) => textoDiferencia(f.diferencia) },
-          { clave: 'prendas', titulo: 'Prendas', ancho: 8, formato: ENTERO },
-          { clave: 'promedioTeorico', titulo: 'Promedio ficha (m)', ancho: 9 },
-          { clave: 'consumo', titulo: 'Consumo real (m por prenda)', ancho: 10, formato: CONSUMO },
-        ],
-        filas: datos.telasOrden,
-        vacio: 'Ninguna orden tiene hoja de corte todavía con estos filtros.',
-      },
-      {
-        nombre: 'Tallas por OP',
-        titulo: 'Prendas por talla',
-        contenidoTxt: 'Prendas cortadas de cada talla en cada hoja de corte',
-        columnas: [
-          { clave: 'op', titulo: 'OP · referencia', ancho: 16, valor: (f) => `${f.op} · ${f.referencia}` },
-          ...datos.tallasUsadas.map((t) => ({ clave: `t_${t}`, titulo: t, ancho: 7, valor: (f) => f.porTalla[t] || '', formato: ENTERO })),
-          { clave: 'cortadas', titulo: 'Total', ancho: 8, formato: ENTERO },
-        ],
-        filas: datos.ordenes.filter((o) => o.tieneHoja),
-        totales: {
-          ...Object.fromEntries(datos.tallasUsadas.map((t) => [`t_${t}`, datos.ordenes.reduce((s, o) => s + (o.tieneHoja ? o.porTalla[t] : 0), 0)])),
-          cortadas: totales.cortadas,
-        },
-        vacio: 'Ninguna orden tiene hoja de corte todavía con estos filtros.',
-      },
-      {
-        nombre: 'Personas por OP',
-        titulo: 'Personas por OP',
-        contenidoTxt: `Quién hizo cada subproceso de cada OP y cuánto trabajó`,
-        columnas: [
-          { clave: 'op', titulo: 'OP · referencia', ancho: 16, valor: (f) => `${f.op} · ${f.referencia}` },
-          { clave: 'subproceso', titulo: 'Subproceso', ancho: 12 },
-          { clave: 'nombre', titulo: 'Persona', ancho: 24, valor: (f) => lineas(f.nombre, f.cargo) },
-          { clave: 'horas', titulo: 'Horas', ancho: 9, formato: HORAS },
-        ],
-        filas: datos.personasOrden,
-      },
-      {
-        nombre: 'Personas por subproceso',
-        titulo: 'Personas por subproceso',
-        contenidoTxt: `Cuántas personas hicieron cada subproceso en cada OP`,
-        columnas: [
-          { clave: 'op', titulo: 'OP · referencia', ancho: 16, valor: (f) => `${f.op} · ${f.referencia}` },
-          ...SUBPROCESOS.map((tipo) => ({ clave: `p_${tipo}`, titulo: `Personas en ${NOMBRE_SUBPROCESO[tipo]}`, ancho: 10, formato: ENTERO })),
-          { clave: 'personas', titulo: 'Personas distintas', ancho: 10, formato: ENTERO },
-        ],
-        filas: datos.ordenes,
-      },
-      {
-        nombre: 'Tela fuera de orden',
-        titulo: 'Rollos fuera de la orden',
-        contenidoTxt: `Rollos de una tela que no estaba en la ficha, con quién lo autorizó`,
-        columnas: [
-          { clave: 'op', titulo: 'OP · referencia', ancho: 14, valor: (f) => `${f.op} · ${f.referencia}` },
-          { clave: 'rollo', titulo: 'Rollo', ancho: 10 },
-          { clave: 'tela', titulo: 'Tela del rollo', ancho: 18 },
-          { clave: 'nombre', titulo: 'Autorizó', ancho: 18, valor: (f) => lineas(f.nombre, `C.C. ${f.cedula}`) },
-          { clave: 'motivo', titulo: 'Motivo', ancho: 22 },
-          { clave: 'fecha', titulo: 'Fecha', ancho: 14, valor: (f) => formatoFechaHora(f.fecha) },
-        ],
-        filas: datos.autorizaciones,
-        vacio: 'No se usó ningún rollo fuera de la orden.',
-      },
-  ];
-  partes.forEach((p, i) => (p.contenidoTxt = `Hoja ${i + 1} de ${partes.length} · ${p.contenidoTxt}`));
-  return { datosTxt, notaTxt, partes };
+      ...(datos.autorizaciones.length
+        ? [
+            {
+              titulo: 'Rollos fuera de la orden (autorizados)',
+              columnas: [
+                { clave: 'op', titulo: 'OP · referencia', ancho: 20, valor: (f) => `${f.op} · ${f.referencia}` },
+                { clave: 'rollo', titulo: 'Rollo', ancho: 11 },
+                { clave: 'tela', titulo: 'Tela del rollo', ancho: 11 },
+                { clave: 'nombre', titulo: 'Autorizó', ancho: 11, valor: (f) => lineas(f.nombre, `C.C. ${f.cedula}`) },
+                { clave: 'motivo', titulo: 'Motivo', ancho: 11 },
+                { clave: 'fecha', titulo: 'Fecha', ancho: 11, valor: (f) => formatoFechaHora(f.fecha) },
+              ],
+              filas: datos.autorizaciones,
+            },
+          ]
+        : []),
+    ],
+  };
+
+  // Detalle por OP: los textos de personas, telas, tallas y rollos fuera de la orden de cada una.
+  const quienesDe = (o, tipo) =>
+    datos.personasOrden.filter((p) => p.ordenId === o.id && p.tipo === tipo).map((p) => `${p.nombre} (${textoTiempo(p.horas, HORAS)})`).join(', ');
+  const textoTelas = (o) =>
+    datos.telasOrden
+      .filter((t) => t.ordenId === o.id)
+      .map((t) =>
+        `${t.tela}${t.color ? ` ${t.color}` : ''}${t.enFicha ? '' : ' (no está en la ficha)'}: ` +
+        [
+          `${txtMetros(t.entregados)} de tela`,
+          `${txtMetros(t.extendidos)} extendidos`,
+          textoDiferencia(t.diferencia).toLowerCase(),
+          t.consumo ? `${fmtConsumo.format(t.consumo)} m por prenda${t.promedioTeorico ? ` (ficha ${t.promedioTeorico} m)` : ''}` : '',
+        ]
+          .filter(Boolean)
+          .join(', '),
+      )
+      .join('\n');
+  const tallasDe = (o) => (o.tieneHoja ? datos.tallasUsadas.filter((t) => o.porTalla[t] > 0).map((t) => `${t}: ${o.porTalla[t]}`).join(' · ') : '');
+  const fueraDe = (o) =>
+    datos.autorizaciones
+      .filter((a) => a.ordenId === o.id)
+      .map((a) => `${a.rollo} ${a.tela}, autorizó ${a.nombre} C.C. ${a.cedula}${a.motivo ? ` (${a.motivo})` : ''}`)
+      .join('\n');
+  const conPersonas = (tipo) => (f) => (f[tipo] ? lineas(textoTiempo(f[tipo], HORAS), `${f[`p_${tipo}`]} pers.`) : '');
+
+  const parte2 = {
+    nombre: 'Detalle por OP',
+    titulo: 'Detalle por OP',
+    contenidoTxt: 'Hoja 2 de 2 · Cada OP con sus tiempos, quién hizo cada subproceso y lo real de su hoja de corte',
+    columnas: [
+      { clave: 'op', titulo: 'OP · referencia', ancho: 16, valor: (f) => lineas(`${f.op} · ${f.referencia}`, [f.estado, f.descripcion].filter(Boolean).join(' · ').slice(0, 80)) },
+      { clave: 'fechaHoja', titulo: 'Fecha hoja', ancho: 11, soloExcel: true },
+      ...SUBPROCESOS.flatMap((tipo) => [
+        // En el PDF: horas y personas en la misma celda. En el Excel: horas (sumables), personas y quiénes aparte.
+        { clave: `pdf_${tipo}`, titulo: NOMBRE_SUBPROCESO[tipo], ancho: 10, valor: conPersonas(tipo), soloPdf: true, derecha: true },
+        { clave: tipo, titulo: NOMBRE_SUBPROCESO[tipo], ancho: 11, formato: HORAS, soloExcel: true },
+        { clave: `p_${tipo}`, titulo: `Personas ${NOMBRE_SUBPROCESO[tipo]}`, ancho: 9, formato: ENTERO, soloExcel: true },
+        { clave: `q_${tipo}`, titulo: `Quiénes ${NOMBRE_SUBPROCESO[tipo]}`, ancho: 24, valor: (f) => quienesDe(f, tipo), soloExcel: true },
+      ]),
+      { clave: 'horasPersona', titulo: 'Horas-persona', ancho: 11, formato: HORAS },
+      { clave: 'principioAFin', titulo: 'De principio a fin', ancho: 11, formato: HORAS, soloExcel: true },
+      { clave: 'personas', titulo: 'Personas', ancho: 8, formato: ENTERO, soloExcel: true },
+      { clave: 'trazos', titulo: 'Trazos', ancho: 7, valor: (f) => (f.tieneHoja ? f.trazos : ''), formato: ENTERO },
+      { clave: 'largos', titulo: 'Largo de cada trazo', ancho: 22, valor: (f) => f.largos.split(' · ').join('\n'), soloExcel: true },
+      { clave: 'metrosTrazo', titulo: 'Metros de trazo', ancho: 9, formato: METROS, soloExcel: true },
+      { clave: 'capas', titulo: 'Capas', ancho: 7, valor: (f) => (f.tieneHoja ? f.capas : ''), formato: ENTERO },
+      { clave: 'entregados', titulo: 'Metros de tela', ancho: 9, valor: (f) => (f.tieneHoja ? f.entregados : ''), formato: METROS, soloExcel: true },
+      { clave: 'extendidos', titulo: 'Metros extendidos', ancho: 10, valor: (f) => (f.tieneHoja ? f.extendidos : ''), formato: METROS },
+      { clave: 'retazos', titulo: 'Retazos (m)', ancho: 9, valor: (f) => (f.tieneHoja ? redondear(f.retazos + f.sesgos) : ''), formato: METROS, soloExcel: true },
+      { clave: 'diferencia', titulo: 'Sobrante / faltante', ancho: 12, valor: (f) => textoDiferencia(f.diferencia) },
+      { clave: 'cortadas', titulo: 'Prendas cortadas', ancho: 9, valor: (f) => (f.tieneHoja ? f.cortadas : ''), formato: ENTERO },
+      { clave: 'prendasFicha', titulo: 'Prendas en la ficha', ancho: 9, valor: (f) => f.prendasFicha || '', formato: ENTERO, soloExcel: true },
+      { clave: 'difPrendas', titulo: 'Diferencia prendas', ancho: 9, valor: (f) => (f.difPrendas === null ? '' : f.difPrendas), formato: ENTERO, soloExcel: true },
+      { clave: 'consumo', titulo: 'Metros por prenda', ancho: 9, formato: CONSUMO },
+      { clave: 'minPrenda', titulo: 'Min-persona por prenda', ancho: 10, formato: MINUTOS, soloExcel: true },
+      { clave: 'tallas', titulo: 'Prendas por talla', ancho: 22, valor: tallasDe, soloExcel: true },
+      { clave: 'telas', titulo: 'Telas de la hoja de corte', ancho: 40, valor: textoTelas, soloExcel: true },
+      { clave: 'rollos', titulo: 'Rollos', ancho: 7, formato: ENTERO, soloExcel: true },
+      { clave: 'metrosUsados', titulo: 'Tela usada de los rollos (m)', ancho: 10, formato: METROS, soloExcel: true },
+      { clave: 'fuera', titulo: 'Rollos fuera de la orden', ancho: 30, valor: fueraDe, soloExcel: true },
+    ],
+    filas: datos.ordenes,
+    totales: {
+      ...Object.fromEntries(SUBPROCESOS.map((t) => [t, suma(datos.ordenes, t)])),
+      horasPersona: suma(datos.ordenes, 'horasPersona'),
+      trazos: totales.trazos,
+      metrosTrazo: totales.metrosTrazo,
+      capas: totales.capas,
+      entregados: totales.entregados,
+      extendidos: totales.extendidos,
+      retazos: totales.retazos,
+      diferencia: textoDiferencia(totales.diferencia),
+      cortadas: totales.cortadas,
+      consumo: totales.consumo ?? '',
+      metrosUsados: totales.metrosUsados,
+    },
+    vacio: VACIO,
+  };
+  return { datosTxt, notaTxt, parte1, parte2 };
 }
 
-/** Libro de Excel del reporte (Buffer). */
+/** Libro de Excel del reporte (Buffer): 2 hojas, Resumen y Detalle por OP. */
 export async function excelCortes(datos) {
-  const { datosTxt, notaTxt, partes } = partesCortes(datos);
+  const { datosTxt, notaTxt, parte1, parte2 } = partesCortes(datos);
   const { libro, logo } = await nuevoLibro(NOMBRE_REPORTE, `Cortes del ${datos.filtros.periodo.desde} al ${datos.filtros.periodo.hasta}`);
-  for (const p of partes) agregarHoja(libro, { vacio: VACIO, ...p, logo, nombreReporte: NOMBRE_REPORTE, datosTxt, notaTxt });
+  const comun = { logo, nombreReporte: NOMBRE_REPORTE, datosTxt, notaTxt };
+  agregarHojaBloques(libro, { ...comun, ...parte1 });
+  agregarHoja(libro, { ...comun, ...parte2, columnas: parte2.columnas.filter((c) => !c.soloPdf) });
   return bufferDeLibro(libro);
 }
 
-/** El mismo reporte en PDF (Buffer). */
+/** El mismo reporte en PDF (Buffer): 2 partes. */
 export async function pdfCortes(datos) {
-  const { datosTxt, notaTxt, partes } = partesCortes(datos);
-  const contenido = partes.flatMap((p, i) => [
-    encabezadoPdf({ nombreReporte: NOMBRE_REPORTE, contenidoTxt: p.contenidoTxt.replace(/^Hoja/, 'Parte'), datosTxt, notaTxt, saltoAntes: i > 0 }),
-    // En el PDF (hoja carta) no caben todas las columnas: las marcadas soloExcel solo van en el Excel.
-    tablaPdf({ vacio: VACIO, ...p, columnas: p.columnas.filter((c) => !c.soloExcel) }),
-  ]);
+  const { datosTxt, notaTxt, parte1, parte2 } = partesCortes(datos);
+  const contenido = [
+    encabezadoPdf({ nombreReporte: NOMBRE_REPORTE, contenidoTxt: parte1.contenidoTxt.replace(/^Hoja/, 'Parte'), datosTxt, notaTxt }),
+    ...parte1.bloques.flatMap((b) => [{ ...subtituloPdf(b.titulo), headlineLevel: 1 }, tablaPdf({ vacio: VACIO, ...b })]),
+    encabezadoPdf({ nombreReporte: NOMBRE_REPORTE, contenidoTxt: parte2.contenidoTxt.replace(/^Hoja/, 'Parte'), datosTxt, notaTxt, saltoAntes: true }),
+    // En el PDF (hoja carta) no caben todas las columnas: las soloExcel solo van en el Excel.
+    tablaPdf({ ...parte2, columnas: parte2.columnas.filter((c) => !c.soloExcel) }),
+  ];
   return generarPdf({ nombreReporte: NOMBRE_REPORTE, asunto: `Cortes del ${datos.filtros.periodo.desde} al ${datos.filtros.periodo.hasta}`, contenido });
 }
 
