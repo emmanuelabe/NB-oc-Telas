@@ -15,7 +15,10 @@
     "db:studio": "prisma studio",
     "fotos:subir": "node scripts/subir-fotos.mjs",
     "postinstall": "prisma generate",
-    "start:railway": "prisma migrate deploy && node prisma/seed.js --opcional && next start"
+    "start:railway": "prisma migrate deploy && node prisma/seed.js --opcional && next start",
+    "impresion:agente": "node scripts/agente-impresion.mjs",
+    "impresion:instalar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-impresion.ps1",
+    "impresion:quitar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-impresion.ps1 -Quitar"
   },
   "engines": {
     "node": ">=20"

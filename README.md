@@ -59,6 +59,27 @@ npm run dev          # inicia en http://localhost:3000
 
 Para producción (mucho más rápido al navegar): `npm run build` y luego `npm start`.
 
+## Impresión de etiquetas en la Brother QL-800
+
+Desde cualquier celular o PC, **Imprimir → Brother** guarda una solicitud en la base de datos. El
+PC que tiene la Brother por USB la imprime sola en 1 o 2 segundos con el **agente de impresión**,
+que no depende de que la app esté prendida y puede vigilar varias bases a la vez. Todo se sigue en
+el menú **Impresiones**.
+
+En el PC de la Brother (una sola vez, con Node 22.15 o más nuevo):
+
+1. `git pull` en la carpeta del proyecto.
+2. En el `.env` de esa carpeta, las bases que debe vigilar (nombres de variables del `.env` o la
+   dirección `postgresql://…` completa, separadas por coma), por ejemplo:
+   `IMPRESION_BASES=DATABASE_URL,RAILWAY_DATABASE_URL`
+3. En el `.env` de cada app que corra en ese PC (desarrollo y producción): `COLA_IMPRESION=apagada`,
+   para que solo el agente atienda la cola. Reiniciar la app.
+4. `npm run impresion:instalar`: lo deja arrancando solo y oculto con Windows y lo prende de una vez.
+   Lo que hace queda en `logs/agente-impresion.log`. Para quitarlo: `npm run impresion:quitar`.
+
+Para probarlo sin impresora: `IMPRESION_SIMULAR=1` (marca las solicitudes como impresas sin
+imprimir). En los PC que no tienen la Brother va `COLA_IMPRESION=apagada` y no se instala el agente.
+
 ## Pensado para que sea fácil de usar
 
 - El menú resalta la sección en la que estás.
