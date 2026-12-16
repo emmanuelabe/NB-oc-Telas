@@ -1,7 +1,7 @@
 // Imprime las etiquetas de los rollos directo en la Brother QL-800 conectada a este computador
 // (el servidor), sin pasar por la ventana de impresión del navegador.
 import { execFile } from 'node:child_process';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import QRCode from 'qrcode';
@@ -11,6 +11,8 @@ import { codigoQrRollo, codigoQrSinOc } from '@/lib/reglas';
 const IMPRESORA = process.env.IMPRESORA_ETIQUETAS || 'Brother QL-800';
 const SCRIPT = path.join(process.cwd(), 'scripts', 'imprimir-brother.ps1');
 const MAXIMO = 300;
+
+export const IMPRESORA_ETIQUETAS = IMPRESORA;
 
 const texto = (v, largo = 120) => (typeof v === 'string' ? v.slice(0, largo) : '');
 
@@ -34,7 +36,11 @@ function qrFilas(contenido) {
   return filas;
 }
 
-/** Recibe las etiquetas tal como se ven en pantalla y las manda a la impresora. Devuelve cuántas. */
+/**
+ * Recibe las etiquetas tal como se ven en pantalla y las manda a la impresora.
+ * Devuelve { ok, motivo, detalle, cantidad }: si la Brother no pudo (sin papel, desconectada...),
+ * ok es false y motivo dice por qué, en palabras sencillas para quien pidió la impresión.
+ */
 export async function imprimirEnBrother(etiquetas) {
   if (!Array.isArray(etiquetas) || etiquetas.length === 0) throw new Error('No hay etiquetas para imprimir.');
   if (etiquetas.length > MAXIMO) throw new Error(`Máximo ${MAXIMO} etiquetas por vez.`);
@@ -52,25 +58,41 @@ export async function imprimirEnBrother(etiquetas) {
     };
   });
 
+  // De a un pedido a la vez: así cada trabajo se sigue en la cola sin mezclarse con otro.
+  const turno = cola.then(() => mandarALaBrother(lista));
+  cola = turno.catch(() => {});
+  return turno;
+}
+
+const SIN_DETALLE = 'Se ha detectado un error sin detalle: revisa el papel, el cable, etc.';
+let cola = Promise.resolve();
+
+/** Corre el script de impresión y devuelve lo que dejó: { ok, motivo, detalle, cantidad }. */
+async function mandarALaBrother(lista) {
   const carpeta = await mkdtemp(path.join(os.tmpdir(), 'nb-etiquetas-'));
   const archivo = path.join(carpeta, 'etiquetas.json');
+  const resultado = path.join(carpeta, 'resultado.json');
   try {
     await writeFile(archivo, JSON.stringify({ impresora: IMPRESORA, etiquetas: lista }), 'utf8');
-    await new Promise((resolve, reject) => {
+    const errorScript = await new Promise((resolve) => {
       execFile(
         'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, archivo],
-        { windowsHide: true, timeout: 120000 },
-        (error, _salida, errores) => {
-          if (error) {
-            console.error('[brother] no se pudo imprimir:', errores || error.message);
-            reject(new Error('No se pudo imprimir en la Brother. Revisa que esté encendida y conectada.'));
-          } else resolve();
-        },
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, archivo, resultado],
+        { windowsHide: true, timeout: 20 * 60 * 1000 },
+        (error, _salida, errores) => resolve(error ? (errores || error.message || '').trim() : null),
       );
     });
+    let r = null;
+    try {
+      r = JSON.parse((await readFile(resultado, 'utf8')).replace(/^\uFEFF/, ''));
+    } catch {
+      /* el script no alcanzó a dejar resultado */
+    }
+    if (!r) r = { ok: false, motivo: SIN_DETALLE, detalle: errorScript || 'El script de impresión no devolvió resultado.' };
+    if (!r.ok) console.error('[brother] no se pudo imprimir:', r.motivo, '|', r.detalle);
+    return { ok: Boolean(r.ok), motivo: r.ok ? null : r.motivo || SIN_DETALLE, detalle: r.ok ? null : r.detalle || errorScript || null, cantidad: lista.length };
   } finally {
     await rm(carpeta, { recursive: true, force: true });
   }
-  return lista.length;
 }
+
