@@ -2,9 +2,7 @@ import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
 import { ultimosEscaneos } from '@/modules/escaneos/service';
 import { registrarEscaneoAction, quitarEscaneoAction, consultarEscaneoAction } from '@/modules/escaneos/actions';
-import { ultimasImpresiones } from '@/modules/etiquetas/historial';
 import EscanerInventario from './EscanerInventario';
-import HistorialImpresiones from './HistorialImpresiones';
 
 export const metadata = { title: 'Escáner · Nauty Blue' };
 
@@ -16,9 +14,7 @@ export default async function EscanearInventarioPage() {
   const sesion = await requerirRol('ADMIN', 'USUARIO', 'VERIFICADOR', 'CORTE');
   // El administrador de corte solo consulta los rollos: no los registra ni ve precios.
   const soloConsulta = sesion.rol === 'CORTE';
-  const [recientes, impresiones, errores] = soloConsulta
-    ? [[], [], []]
-    : await Promise.all([ultimosEscaneos(), ultimasImpresiones(), ultimasImpresiones({ soloErrores: true })]);
+  const recientes = soloConsulta ? [] : await ultimosEscaneos();
 
   return (
     <>
@@ -45,7 +41,6 @@ export default async function EscanearInventarioPage() {
         puedeVerPedidos={sesion.rol !== 'VERIFICADOR' && !soloConsulta}
         soloConsulta={soloConsulta}
       />
-      {!soloConsulta && <HistorialImpresiones impresiones={impresiones} errores={errores} />}
     </>
   );
 }
