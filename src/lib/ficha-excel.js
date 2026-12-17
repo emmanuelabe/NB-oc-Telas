@@ -190,7 +190,18 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
         if (v) medidas[talla.slice(0, 20)] = corta(v, 30);
       }
       if (!nombre && !medida && !cantidad && !Object.keys(medidas).length) continue;
-      insumos.push({ insumo: corta(nombre, 120), medida: corta(medida, 80), cantidad: corta(cantidad, 80), medidas });
+      const previo = insumos[insumos.length - 1];
+      if (!nombre && previo) {
+        // Fila sin nombre debajo de un insumo: son más medidas de ese insumo (ej. "PRETINA" del cierre).
+        const rotulo = cantidad || medida;
+        if (!rotulo && !Object.keys(previo.medidas).length) {
+          previo.medidas = medidas;
+          continue;
+        }
+        insumos.push({ insumo: corta(rotulo ? `${previo.insumo} · ${rotulo}` : previo.insumo, 120), medida: rotulo ? '' : corta(medida, 80), cantidad: rotulo ? '' : corta(cantidad, 80), medidas });
+        continue;
+      }
+      insumos.push({ insumo: corta(nombre || cantidad || medida, 120), medida: nombre ? corta(medida, 80) : '', cantidad: nombre ? corta(cantidad, 80) : '', medidas });
     }
   }
 
@@ -207,14 +218,25 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
       const e = etiqueta(f, posTallas.c);
       if (e === 'TELA' || e.startsWith('UNIDADES')) break;
       if (!e.startsWith('PROPORCION')) continue;
-      const color = e.replace(/^PROPORCION(ES)?/, '').trim();
+      let color = e.replace(/^PROPORCION(ES)?/, '').trim();
+      if (color === 'REAL') continue; // "PROPORCION REAL" la llena Corte, no es otro color
       const valores = {};
       for (const { c } of cols) valores[c] = txt(f, c);
+      // A veces el color va escrito en otra celda de la fila (fuera de las tallas).
+      if (!color) {
+        const enCols = new Set(cols.map((x) => x.c));
+        for (let c = posTallas.c + 1; c < ancho && !color; c++) {
+          const v = txt(f, c);
+          if (!enCols.has(c) && v && !/^[\d.,\s]+$/.test(v)) color = normal(v);
+        }
+      }
+      if (!Object.values(valores).some(Boolean)) continue;
       proporciones.push({ color, valores });
     }
-    const variosColores = proporciones.length > 1;
-    if (variosColores) {
+    if (proporciones.length > 1) {
       advertencias.push(`La proporción viene por color (${proporciones.map((p) => p.color || 'sin color').join(', ')}): se guardó junta, separada por " / "`);
+    } else if (proporciones[0]?.color) {
+      advertencias.push(`La proporción de tallas es del color ${proporciones[0].color}`);
     }
     for (const { c, talla } of cols) {
       const valores = proporciones.map((p) => p.valores[c]).filter((v) => v !== '');
@@ -235,6 +257,8 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
     const cAncho = columna((x) => x.startsWith('ANCHO'));
     const cLargo = columna((x) => x.startsWith('LARGO'));
     const cProm = columna((x) => x.startsWith('PROMEDIO'));
+    // Debajo de PROMEDIOS van TEORICO y REAL (el real lo llena Corte, pero si Diseño lo trae se guarda).
+    const cReal = cProm !== null && normal(celda(fh + 1, cProm + 1)) === 'REAL' ? cProm + 1 : null;
     let vacias = 0;
     for (let f = fh + 1; f < Math.min(filas.length, fh + 25); f++) {
       // La fila "TEORICO / REAL" es parte del encabezado.
@@ -254,6 +278,7 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
         ancho: cAncho !== null ? corta(txt(f, cAncho), 20) : '',
         largoTrazo: cLargo !== null ? corta(txt(f, cLargo), 20) : '',
         promedioTeorico: cProm !== null ? corta(txt(f, cProm), 20) : '',
+        promedioReal: cReal !== null ? corta(txt(f, cReal), 20) : '',
       });
     }
   }
