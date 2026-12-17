@@ -12,6 +12,8 @@ import {
   actualizarOrdenTrabajo,
   iniciarOrdenTrabajo,
   anularOrdenTrabajo,
+  mandarAPendientes,
+  quitarAvisoCambioDiseno,
   trabajarEnSubproceso,
   quitarPersona,
   pausarSubproceso,
@@ -114,6 +116,24 @@ export async function anularOrdenTrabajoAction(formData) {
   const r = await anularOrdenTrabajo(id);
   refrescar(id);
   redirect(r.ok ? '/corte/trabajo' : `/corte/trabajo/${id}?aviso=no-anular`);
+}
+
+export async function mandarAPendientesAction(formData) {
+  await requerirRol(...ROLES);
+  const id = idValido(formData.get('id'));
+  if (!id) redirect('/corte/trabajo');
+  await mandarAPendientes(id);
+  refrescar(id);
+  redirect(`/corte/trabajo/${id}`);
+}
+
+export async function quitarAvisoDisenoAction(formData) {
+  await requerirRol(...ROLES);
+  const id = idValido(formData.get('id'));
+  if (!id) redirect('/corte/trabajo');
+  await quitarAvisoCambioDiseno(id);
+  refrescar(id);
+  redirect(`/corte/trabajo/${id}`);
 }
 
 /**

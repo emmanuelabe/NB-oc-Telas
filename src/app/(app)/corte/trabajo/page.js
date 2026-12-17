@@ -23,9 +23,9 @@ export default async function TableroTrabajoPage({ searchParams }) {
   const sesion = await requerirRol('ADMIN', 'CORTE');
   const sp = await searchParams;
   const busqueda = typeof sp?.q === 'string' ? sp.q.trim() : '';
-  const { pendientes, enProceso, finalizadas } = await tableroTrabajo({ busqueda });
+  const { pendientes, enProceso, finalizadas, historicas } = await tableroTrabajo({ busqueda });
   // Si se buscó y salió una sola orden, se abre de una con su ficha técnica.
-  const todas = [...pendientes, ...enProceso, ...finalizadas];
+  const todas = [...pendientes, ...enProceso, ...finalizadas, ...historicas];
   if (busqueda && todas.length === 1) redirect(`/corte/trabajo/${todas[0].id}`);
   const ahora = Date.now();
   // Avisos de olvido: subprocesos corriendo muchas horas o en pausa hace mucho.
@@ -136,8 +136,8 @@ export default async function TableroTrabajoPage({ searchParams }) {
                   <td data-label="Referencia">{o.referencia}</td>
                   <td data-label="Descripción">{o.descripcion || '—'}</td>
                   <td data-label="Montada">
-                    {formatoFechaHora(o.creadoEn)}
-                    {o.origen !== 'MANUAL' && <div className="nota">desde Excel</div>}
+                    {formatoFechaHora(o.archivoModificado ?? o.creadoEn)}
+                    {o.origen !== 'MANUAL' && <div className="nota">desde Excel de Diseño</div>}
                   </td>
                   <td className="celda-accion">
                     <div className="acciones-fila">
@@ -190,6 +190,38 @@ export default async function TableroTrabajoPage({ searchParams }) {
             </tbody>
           </table>
         </div>
+      )}
+      {historicas.length > 0 && (
+        <>
+          <h2>Históricas de Diseño <span className="cuenta-seccion">{historicas.length}</span></h2>
+          <p className="nota">OP viejas de la carpeta de Diseño. Se pueden ver e imprimir; si hay que volver a cortar una, ábrela y mándala a pendientes.</p>
+          <div className="tarjeta" style={{ padding: 0 }}>
+            <table className="tabla-apilable">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>OP</th>
+                  <th>Referencia</th>
+                  <th>Descripción</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {historicas.map((o) => (
+                  <tr key={o.id}>
+                    <td data-label="Fecha">{o.fecha ?? '—'}</td>
+                    <td data-label="OP"><strong>{o.op}</strong></td>
+                    <td data-label="Referencia">{o.referencia}</td>
+                    <td data-label="Descripción">{o.descripcion || '—'}</td>
+                    <td className="celda-accion">
+                      <Link href={`/corte/trabajo/${o.id}`} className="boton secundario pequeno">Ver ficha</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </>
   );

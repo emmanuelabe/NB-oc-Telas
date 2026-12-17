@@ -9,7 +9,7 @@ import { fichaParaImprimir } from '@/lib/ficha';
 import { obtenerOrdenTrabajo, ocupacionPersonal, tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
 import { obtenerOrdenCorte, entradasDeHoja } from '@/modules/ordenes-corte/service';
 import { listarCortadores } from '@/modules/cortadores/service';
-import { iniciarOrdenTrabajoAction, anularOrdenTrabajoAction } from '@/modules/ordenes-trabajo/actions';
+import { iniciarOrdenTrabajoAction, anularOrdenTrabajoAction, mandarAPendientesAction, quitarAvisoDisenoAction } from '@/modules/ordenes-trabajo/actions';
 import { ResumenVivo } from '../TiempoVivo';
 import Subproceso from './Subproceso';
 import RollosExtendido from './RollosExtendido';
@@ -32,7 +32,9 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
   const aviso = AVISOS[(await searchParams)?.aviso];
   const ahora = Date.now();
   const enProceso = o.estado === 'EN_PROCESO';
-  const cerrada = o.estado === 'FINALIZADA' || o.estado === 'ANULADA';
+  const cerrada = o.estado === 'FINALIZADA' || o.estado === 'ANULADA' || o.estado === 'HISTORICA';
+  // Pendientes, anuladas e históricas no tienen tiempos.
+  const conTiempos = !['PENDIENTE', 'ANULADA', 'HISTORICA'].includes(o.estado);
   const r = resumenTiempos(o.subprocesos, ahora);
   const terminados = o.subprocesos.filter((s) => s.terminadoEn).length;
   const hoja = o.ordenCorte;
@@ -68,11 +70,49 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
 
       {aviso && <div className="alerta aviso" role="status">{aviso}</div>}
 
+      {o.cambioDisenoEn && (
+        <div className="alerta aviso" role="status">
+          <strong>Diseño cambió esta ficha</strong> el {formatoFechaHora(o.cambioDisenoEn)}, cuando la orden ya estaba{' '}
+          {o.estado === 'FINALIZADA' ? 'finalizada' : 'en proceso'}. Aquí no se cambió nada: revisen el Excel{o.archivo ? ` “${o.archivo}”` : ''} y,
+          si hace falta, corrijan la ficha a mano.
+          <form action={quitarAvisoDisenoAction} style={{ marginTop: '.5rem' }}>
+            <input type="hidden" name="id" value={o.id} />
+            <button type="submit" className="secundario pequeno">Ya lo revisé</button>
+          </form>
+        </div>
+      )}
+
+      {o.advertencias.length > 0 && (
+        <div className="alerta aviso" role="note">
+          <strong>Al leer el Excel de Diseño:</strong>
+          <ul style={{ margin: '.25rem 0 0' }}>
+            {o.advertencias.map((a) => <li key={a}>{a}</li>)}
+          </ul>
+        </div>
+      )}
+
+      {o.estado === 'HISTORICA' && (
+        <div className="tarjeta tarjeta-cronometro sin-iniciar">
+          <h2 style={{ marginTop: 0 }}>OP histórica de Diseño</h2>
+          <p>
+            Se cargó de la carpeta de Diseño{o.archivo ? ` (${o.archivo})` : ''}. Se puede ver e imprimir, pero no está en pendientes. Si hay
+            que volver a cortarla, mándala a pendientes.
+          </p>
+          <form action={mandarAPendientesAction}>
+            <input type="hidden" name="id" value={o.id} />
+            <button type="submit">Mandar a pendientes</button>
+          </form>
+        </div>
+      )}
+
       {o.estado === 'PENDIENTE' && (
         <div className="tarjeta tarjeta-cronometro sin-iniciar">
           <h2 style={{ marginTop: 0 }}>Orden pendiente</h2>
           <p>
-            Montada el {formatoFechaHora(o.creadoEn)}{o.creadoPor ? ` por ${o.creadoPor}` : ''}. Al iniciarla sale de pendientes y se abre el
+            {o.origen === 'EXCEL'
+              ? `Llegó del Excel de Diseño${o.archivo ? ` (${o.archivo})` : ''}${o.archivoModificado ? `, guardado el ${formatoFechaHora(o.archivoModificado)}` : ''}.`
+              : `Montada el ${formatoFechaHora(o.creadoEn)}${o.creadoPor ? ` por ${o.creadoPor}` : ''}.`}{' '}
+            Al iniciarla sale de pendientes y se abre el
             Trazo. Después del Trazo se abren Extendido, Corte y Tiqueteo.
           </p>
           <form action={iniciarOrdenTrabajoAction}>
@@ -82,7 +122,7 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
         </div>
       )}
 
-      {o.estado !== 'PENDIENTE' && o.estado !== 'ANULADA' && (
+      {conTiempos && (
         <div className="tarjeta">
           <h2 style={{ marginTop: 0 }}>Tiempos</h2>
           <ResumenVivo subprocesos={o.subprocesos} ahoraServidor={ahora} />
@@ -102,7 +142,7 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
         </div>
       )}
 
-      {o.estado !== 'PENDIENTE' && o.estado !== 'ANULADA' && (
+      {conTiempos && (
         <div className="subprocesos">
           {SUBPROCESOS.map((tipo) => (
             <Subproceso
@@ -124,7 +164,7 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
         </div>
       )}
 
-      {o.estado !== 'PENDIENTE' && o.estado !== 'ANULADA' && (
+      {conTiempos && (
         <div className="tarjeta" id="cierre">
           <h2 style={{ marginTop: 0 }}>Cierre en Tiqueteo</h2>
           <p className="nota" style={{ marginTop: 0 }}>

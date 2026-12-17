@@ -77,6 +77,9 @@ function aPlano(o) {
     imagenes: Array.isArray(o.imagenes) ? o.imagenes : [],
     origen: o.origen,
     archivo: o.archivo ?? null,
+    archivoModificado: iso(o.archivoModificado),
+    advertencias: Array.isArray(o.advertencias) ? o.advertencias : [],
+    cambioDisenoEn: iso(o.cambioDisenoEn),
     estado: o.estado,
     iniciadaEn: iso(o.iniciadaEn),
     iniciadaPor: o.iniciadaPor?.nombre ?? null,
@@ -123,12 +126,16 @@ export async function tableroTrabajo({ busqueda = '' } = {}) {
   await cerrarTramosVencidos();
   const filtro = filtroBusqueda(busqueda);
   const donde = (estado) => (filtro ? { AND: [{ estado }, filtro] } : { estado });
-  const [pendientes, enProceso, finalizadas] = await Promise.all([
+  const [pendientes, enProceso, finalizadas, historicas] = await Promise.all([
     prisma.ordenTrabajo.findMany({ where: donde('PENDIENTE'), orderBy: [{ fecha: 'desc' }, { creadoEn: 'desc' }], take: 200, include: INCLUIR }),
     prisma.ordenTrabajo.findMany({ where: donde('EN_PROCESO'), orderBy: [{ iniciadaEn: 'asc' }], take: 200, include: INCLUIR }),
     prisma.ordenTrabajo.findMany({ where: donde('FINALIZADA'), orderBy: [{ finalizadaEn: 'desc' }], take: filtro ? 100 : 15, include: INCLUIR }),
+    // Las OP viejas de la carpeta de Diseño solo salen al buscar.
+    filtro
+      ? prisma.ordenTrabajo.findMany({ where: donde('HISTORICA'), orderBy: [{ fecha: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }], take: 50, include: INCLUIR })
+      : [],
   ]);
-  return { pendientes: pendientes.map(aPlano), enProceso: enProceso.map(aPlano), finalizadas: finalizadas.map(aPlano) };
+  return { pendientes: pendientes.map(aPlano), enProceso: enProceso.map(aPlano), finalizadas: finalizadas.map(aPlano), historicas: historicas.map(aPlano) };
 }
 
 /**
@@ -219,7 +226,7 @@ export async function quitarRolloExtendido(ordenId, salidaId) {
 /**
  * Buscador de fichas técnicas / órdenes de trabajo por OP o referencia (también la descripción), con lo
  * que llenó Corte: unidades cortadas, tiempo total y su hoja de corte. Las anuladas no salen.
- * estado: '' (todas), PENDIENTE, EN_PROCESO o FINALIZADA. Máximo 100 (las más recientes).
+ * estado: '' (todas), PENDIENTE, EN_PROCESO, FINALIZADA o HISTORICA. Máximo 100 (las más recientes).
  */
 export async function buscarFichas({ busqueda = '', estado = '' } = {}) {
   await cerrarTramosVencidos();
@@ -231,7 +238,8 @@ export async function buscarFichas({ busqueda = '', estado = '' } = {}) {
     prisma.ordenTrabajo.count({ where }),
     prisma.ordenTrabajo.findMany({
       where,
-      orderBy: [{ creadoEn: 'desc' }, { id: 'desc' }],
+      // Por la fecha de la ficha (las de Excel se cargaron todas el mismo día).
+      orderBy: [{ fecha: { sort: 'desc', nulls: 'last' } }, { creadoEn: 'desc' }, { id: 'desc' }],
       take: 100,
       select: {
         id: true,
@@ -370,6 +378,18 @@ export async function iniciarOrdenTrabajo(id, usuarioId) {
     data: { estado: 'EN_PROCESO', iniciadaEn: new Date(), iniciadaPorId: usuarioId },
   });
   return r.count ? { ok: true } : { ok: false, error: 'La orden ya se había iniciado o no está pendiente' };
+}
+
+/** Una OP histórica (vieja, de la carpeta de Diseño) que se va a volver a cortar: pasa a pendientes. */
+export async function mandarAPendientes(id) {
+  const r = await prisma.ordenTrabajo.updateMany({ where: { id, estado: 'HISTORICA' }, data: { estado: 'PENDIENTE' } });
+  return r.count ? { ok: true } : { ok: false, error: 'Solo una orden histórica se puede mandar a pendientes' };
+}
+
+/** El admin de cortes ya vio que Diseño cambió el Excel de una orden en proceso o finalizada. */
+export async function quitarAvisoCambioDiseno(id) {
+  await prisma.ordenTrabajo.updateMany({ where: { id }, data: { cambioDisenoEn: null } });
+  return { ok: true };
 }
 
 /** Anula una orden pendiente (por ejemplo, si Diseño la montó por error). */

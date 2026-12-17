@@ -18,7 +18,12 @@
     "start:railway": "prisma migrate deploy && node prisma/seed.js --opcional && next start",
     "impresion:agente": "node scripts/agente-impresion.mjs",
     "impresion:instalar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-impresion.ps1",
-    "impresion:quitar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-impresion.ps1 -Quitar"
+    "impresion:quitar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-impresion.ps1 -Quitar",
+    "fichas:agente": "node scripts/agente-fichas.mjs",
+    "fichas:historico": "node scripts/agente-fichas.mjs --historico",
+    "fichas:probar": "node scripts/agente-fichas.mjs --probar",
+    "fichas:instalar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-fichas.ps1",
+    "fichas:quitar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-fichas.ps1 -Quitar"
   },
   "engines": {
     "node": ">=20"
@@ -38,6 +43,7 @@
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "xlsx": "^0.18.5",
     "zod": "^3.24.1"
   },
   "devDependencies": {

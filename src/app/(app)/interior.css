@@ -443,6 +443,7 @@
 .etiqueta.estado-ot { font-size: .8rem; vertical-align: middle; }
 .etiqueta.EN_PROCESO, .etiqueta.EN_CURSO { background: #e8f5ec; color: var(--ok); }
 .etiqueta.FINALIZADA, .etiqueta.TERMINADO { background: var(--primario-claro); color: var(--primario); }
+.etiqueta.HISTORICA { background: #eef0f3; color: #4a5563; }
 .etiqueta.PAUSADO { background: #fff5e0; color: var(--aviso); }
 .etiqueta.SIN_INICIAR, .etiqueta.BLOQUEADO { background: #eee; color: #666; }
 /* Detalle: tiempos y los 4 subprocesos. */

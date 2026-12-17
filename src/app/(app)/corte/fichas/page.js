@@ -7,8 +7,8 @@ import { buscarFichas } from '@/modules/ordenes-trabajo/service';
 
 export const metadata = { title: 'Buscar fichas técnicas · Nauty Blue' };
 
-const ESTADOS_FILTRO = ['FINALIZADA', 'EN_PROCESO', 'PENDIENTE'];
-const TEXTO_FILTRO = { FINALIZADA: 'Finalizadas', EN_PROCESO: 'En proceso', PENDIENTE: 'Pendientes' };
+const ESTADOS_FILTRO = ['FINALIZADA', 'EN_PROCESO', 'PENDIENTE', 'HISTORICA'];
+const TEXTO_FILTRO = { FINALIZADA: 'Finalizadas', EN_PROCESO: 'En proceso', PENDIENTE: 'Pendientes', HISTORICA: 'Históricas (Diseño)' };
 const fechaCorta = (texto) => (texto ? texto.split('-').reverse().join('/') : '—');
 
 /**

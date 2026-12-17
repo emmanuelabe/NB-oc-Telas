@@ -201,6 +201,7 @@ enum EstadoOrdenTrabajo {
   EN_PROCESO // el encargado de cortes la inició
   FINALIZADA // los 4 subprocesos terminaron y se cerró su hoja de corte
   ANULADA
+  HISTORICA  // OP vieja de la carpeta FICHAS (cargada de una vez): se busca e imprime, no sale en pendientes
 }
 
 // Subprocesos en su orden: Trazo va primero; los otros tres se abren cuando Trazo termina.
@@ -237,6 +238,11 @@ model OrdenTrabajo {
   origen            String             @default("MANUAL") @db.VarChar(20)
   archivo           String?            @db.VarChar(400) // ruta del Excel en la carpeta compartida
   archivoModificado DateTime?          @map("archivo_modificado")
+  archivoHash       String?            @map("archivo_hash") @db.VarChar(64) // huella del Excel, para saber si Diseño lo cambió
+  // Avisos del importador (ej. "la ficha dice referencia X pero el archivo se llama Y"): [texto, …]
+  advertencias      Json               @default("[]")
+  // Diseño cambió el Excel cuando la orden ya estaba en proceso o finalizada: no se pisó, solo se avisa.
+  cambioDisenoEn    DateTime?          @map("cambio_diseno_en")
   estado            EstadoOrdenTrabajo @default(PENDIENTE)
   iniciadaEn        DateTime?          @map("iniciada_en")
   iniciadaPorId     Int?               @map("iniciada_por_id")
@@ -255,6 +261,7 @@ model OrdenTrabajo {
   @@unique([op, referencia])
   @@index([estado])
   @@index([referencia])
+  @@index([archivo])
   @@map("ordenes_trabajo")
 }
 

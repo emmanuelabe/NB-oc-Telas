@@ -1,0 +1,138 @@
+// Importa a la base las fichas técnicas (OP) que Diseño guarda en Excel en la carpeta FICHAS de
+// Trazos3. Lo usa el agente de fichas (scripts/agente-fichas.mjs), que corre en un PC de la oficina,
+// lee la carpeta por la red y llama esto por cada archivo nuevo o cambiado. Recibe su propio
+// cliente de Prisma (db) porque el agente puede vigilar varias bases.
+//
+// Reglas:
+// - OP nueva → PENDIENTE (le aparece a Cortes). En la carga inicial (historico) → HISTORICA: se busca e
+//   imprime, pero no sale en pendientes.
+// - Diseño cambió el Excel:
+//   · si la orden está PENDIENTE (o HISTORICA) se actualiza con lo nuevo; una HISTORICA vuelve a
+//     PENDIENTE (si Diseño la volvió a tocar es porque se va a cortar);
+//   · si ya está EN_PROCESO o FINALIZADA no se pisa nada: se marca "Diseño cambió la ficha" para que el
+//     admin de cortes lo vea;
+//   · una ANULADA se deja anulada (solo se actualiza la huella del archivo).
+// - Lo que llena Corte en la página (proporción real de cada talla, precios de las telas, promedio real)
+//   se conserva al actualizar.
+import { aFechaDB } from '@/lib/formato';
+import { SUBPROCESOS, CAMPOS_PRECIO } from '@/lib/trabajo';
+
+const normal = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+
+const SELECT = { id: true, op: true, referencia: true, estado: true, archivo: true, archivoHash: true, tallas: true, telas: true, imagenes: true };
+
+/** Datos de la ficha para la base, conservando lo que se llenó en la página. */
+function datosPara(d, anterior = null) {
+  const tallasAntes = Array.isArray(anterior?.tallas) ? anterior.tallas : [];
+  const telasAntes = Array.isArray(anterior?.telas) ? anterior.telas : [];
+  const tallas = d.tallas.map((t) => {
+    const previa = tallasAntes.find((x) => normal(x.talla) === normal(t.talla));
+    return previa?.real ? { ...t, real: previa.real } : t;
+  });
+  const telas = d.telas.map((t, i) => {
+    const previa = telasAntes.find((x) => normal(x.tela) === normal(t.tela)) ?? null;
+    const guardar = [...CAMPOS_PRECIO, 'promedioReal'].filter((k) => previa?.[k]);
+    return { ...t, ...Object.fromEntries(guardar.map((k) => [k, previa[k]])) };
+  });
+  return {
+    op: d.op,
+    referencia: d.referencia,
+    fecha: d.fecha ? aFechaDB(d.fecha) : null,
+    molde: d.molde,
+    plu: d.plu,
+    descripcion: d.descripcion,
+    lavado: d.lavado,
+    hilos: d.hilos,
+    procesos: d.procesos,
+    marquilla: d.marquilla,
+    especificaciones: d.especificaciones,
+    insumos: d.insumos,
+    tallas,
+    telas,
+    // Las imágenes no vienen en el Excel: se dejan las que se subieron en la página.
+    ...(anterior ? {} : { imagenes: [] }),
+  };
+}
+
+/**
+ * Importa un archivo ya leído.
+ *   archivo: ruta relativa dentro de FICHAS (ej. "11978(60891).xls")
+ *   modificado: Date de la última modificación del archivo
+ *   hash: huella del contenido (sha1 en hex)
+ *   leido: resultado de leerFichaExcel
+ *   historico: true en la carga inicial
+ * → { accion: 'nueva' | 'actualizada' | 'igual' | 'avisada' | 'error', id?, estado?, error? }
+ */
+export async function importarFicha(db, { archivo, modificado, hash, leido, historico = false }) {
+  if (!leido?.ok) return { accion: 'error', error: leido?.error || 'No se pudo leer' };
+  const d = leido.datos;
+  const advertencias = leido.advertencias ?? [];
+  const huella = { archivo, archivoModificado: modificado, archivoHash: hash };
+
+  // Primero por el archivo (así sigue siendo la misma aunque Diseño corrija la referencia), luego por OP + referencia.
+  const existente =
+    (await db.ordenTrabajo.findFirst({ where: { archivo }, select: SELECT })) ??
+    (await db.ordenTrabajo.findUnique({ where: { op_referencia: { op: d.op, referencia: d.referencia } }, select: SELECT }));
+
+  if (!existente) {
+    try {
+      const o = await db.ordenTrabajo.create({
+        data: {
+          ...datosPara(d),
+          ...huella,
+          advertencias,
+          origen: 'EXCEL',
+          estado: historico ? 'HISTORICA' : 'PENDIENTE',
+          subprocesos: { create: SUBPROCESOS.map((tipo) => ({ tipo })) },
+        },
+        select: { id: true, estado: true },
+      });
+      return { accion: 'nueva', id: o.id, estado: o.estado };
+    } catch (e) {
+      if (e?.code === 'P2002') return { accion: 'error', error: `Ya hay otra orden con la OP ${d.op} y la referencia ${d.referencia}` };
+      throw e;
+    }
+  }
+
+  if (existente.archivoHash === hash) {
+    // El archivo se guardó sin cambios (o solo cambió la fecha): nada más que la huella.
+    await db.ordenTrabajo.update({ where: { id: existente.id }, data: { archivoModificado: modificado, archivo } });
+    return { accion: 'igual', id: existente.id, estado: existente.estado };
+  }
+
+  // Si Diseño cambió la OP o la referencia en la ficha, que no choque con otra orden.
+  if (normal(existente.op) !== normal(d.op) || normal(existente.referencia) !== normal(d.referencia)) {
+    const otra = await db.ordenTrabajo.findUnique({ where: { op_referencia: { op: d.op, referencia: d.referencia } }, select: { id: true } });
+    if (otra && otra.id !== existente.id) {
+      return { accion: 'error', error: `El archivo ahora dice OP ${d.op} · Ref. ${d.referencia}, pero esa ya es otra orden` };
+    }
+  }
+
+  if (existente.estado === 'PENDIENTE' || existente.estado === 'HISTORICA') {
+    const estado = existente.estado === 'HISTORICA' && !historico ? 'PENDIENTE' : existente.estado;
+    await db.ordenTrabajo.update({
+      where: { id: existente.id },
+      data: { ...datosPara(d, existente), ...huella, advertencias, origen: 'EXCEL', estado, cambioDisenoEn: null },
+    });
+    return { accion: 'actualizada', id: existente.id, estado };
+  }
+
+  if (existente.estado === 'ANULADA') {
+    await db.ordenTrabajo.update({ where: { id: existente.id }, data: huella });
+    return { accion: 'igual', id: existente.id, estado: existente.estado };
+  }
+
+  // EN_PROCESO o FINALIZADA: no se pisa lo que ya está en corte; solo se avisa.
+  await db.ordenTrabajo.update({ where: { id: existente.id }, data: { ...huella, cambioDisenoEn: new Date() } });
+  return { accion: 'avisada', id: existente.id, estado: existente.estado };
+}
+
+/** Lo que ya hay importado de la carpeta: Map(archivo → { modificado: ms, hash }). */
+export async function importadosDeLaCarpeta(db) {
+  const lista = await db.ordenTrabajo.findMany({
+    where: { archivo: { not: null } },
+    select: { archivo: true, archivoModificado: true, archivoHash: true },
+  });
+  return new Map(lista.map((o) => [o.archivo, { modificado: o.archivoModificado?.getTime() ?? 0, hash: o.archivoHash }]));
+}
+

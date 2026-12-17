@@ -31,6 +31,7 @@ export const ESTADOS_TRABAJO = {
   EN_PROCESO: 'En proceso',
   FINALIZADA: 'Finalizada',
   ANULADA: 'Anulada',
+  HISTORICA: 'Histórica',
 };
 
 export const ESTADOS_SUBPROCESO = {
