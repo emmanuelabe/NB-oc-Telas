@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { formatoNumero, formatoFechaHora } from '@/lib/formato';
 import { rolloExtendidoAction } from '@/modules/ordenes-trabajo/actions';
 import { Camara, avisar } from '@/app/(app)/telas/escanear/EscanerInventario';
@@ -14,6 +15,7 @@ const metros = (m) => (m === null || m === undefined ? 'sin metros' : `${formato
  * rollos: salidas de la orden de trabajo (salidasDeTrabajo).
  */
 export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear }) {
+  const router = useRouter();
   const [codigo, setCodigo] = useState('');
   const [mensaje, setMensaje] = useState(null); // { tipo: 'ok' | 'error', texto }
   const [camara, setCamara] = useState(false);
@@ -23,24 +25,63 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
   const [fuera, setFuera] = useState(null); // { texto, codigo, tela, color, telasOrden, error }
   const [auto, setAuto] = useState({ nombre: '', cedula: '', motivo: '' });
 
-  const agregar = (texto) => {
-    const t = String(texto ?? '').trim();
-    if (!t) return;
-    iniciar(async () => {
-      const r = await rolloExtendidoAction(ordenId, 'agregar', { codigo: t });
-      avisar(Boolean(r?.ok));
-      if (r?.fueraDeOrden) {
-        setFuera({ texto: t, codigo: r.codigo, tela: r.tela, color: r.color, telasOrden: r.telasOrden ?? [], error: null });
-        setAuto({ nombre: '', cedula: '', motivo: '' });
-        setMensaje(null);
-      } else {
-        setFuera(null);
-        setMensaje(r?.ok ? { tipo: 'ok', texto: `${r.codigo} anotado: queda en corte para esta orden` } : { tipo: 'error', texto: r?.error ?? 'No se pudo anotar' });
-      }
-      // Siempre queda limpio: si no, el siguiente código de la pistola se pegaría al incorrecto.
-      setCodigo('');
-    });
+  // Fila de escaneos: cada código leído suena y aparece de una vez ("anotando…"); se guardan en el
+  // servidor uno tras otro, en orden, sin esperar a que se vuelva a cargar la página. Así la pistola
+  // puede leer varios rollos seguidos sin que se pierda ninguno.
+  const [enFila, setEnFila] = useState([]); // [{ clave, texto, codigo?, estado: 'anotando' | 'ok' }]
+  const fila = useRef([]);
+  const trabajando = useRef(false);
+  const claves = useRef(0);
+
+  const guardarUno = async ({ clave, texto }) => {
+    let r;
+    try {
+      r = await rolloExtendidoAction(ordenId, 'agregar', { codigo: texto });
+    } catch {
+      r = { ok: false, error: `No se pudo anotar "${texto}": revisa la conexión y escanéalo otra vez.` };
+    }
+    if (r?.ok) {
+      setEnFila((l) => l.map((x) => (x.clave === clave ? { ...x, codigo: r.codigo, estado: 'ok' } : x)));
+      setMensaje({ tipo: 'ok', texto: `${r.codigo} anotado: queda en corte para esta orden` });
+      return;
+    }
+    avisar(false);
+    setEnFila((l) => l.filter((x) => x.clave !== clave));
+    if (r?.fueraDeOrden) {
+      setFuera({ texto, codigo: r.codigo, tela: r.tela, color: r.color, telasOrden: r.telasOrden ?? [], error: null });
+      setAuto({ nombre: '', cedula: '', motivo: '' });
+      setMensaje(null);
+    } else {
+      setMensaje({ tipo: 'error', texto: r?.error ?? 'No se pudo anotar' });
+    }
   };
+
+  const agregar = async (texto) => {
+    const t = String(texto ?? '').trim();
+    // Siempre queda limpio: si no, el siguiente código de la pistola se pegaría al anterior.
+    setCodigo('');
+    if (!t) return;
+    avisar(true);
+    const item = { clave: ++claves.current, texto: t, estado: 'anotando' };
+    setEnFila((l) => [...l, item]);
+    fila.current.push(item);
+    if (trabajando.current) return;
+    trabajando.current = true;
+    try {
+      while (fila.current.length) await guardarUno(fila.current.shift());
+    } finally {
+      trabajando.current = false;
+      // Cuando ya no hay más en la fila, la tabla se pone al día (sin bloquear el escaneo).
+      router.refresh();
+    }
+  };
+
+  // Los que ya aparecen en la tabla (después de ponerse al día) salen de la fila.
+  useEffect(() => {
+    const enTabla = new Set(rollos.map((r) => r.rollo.codigo));
+    setEnFila((l) => (l.some((x) => x.estado === 'ok' && enTabla.has(x.codigo)) ? l.filter((x) => !(x.estado === 'ok' && enTabla.has(x.codigo))) : l));
+  }, [rollos]);
+
   const autorizar = () => {
     if (!fuera) return;
     iniciar(async () => {
@@ -67,7 +108,7 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
     ultima.current = { texto, hora: ahora };
     agregarRef.current(texto);
     setPausa(true);
-    setTimeout(() => setPausa(false), 1500);
+    setTimeout(() => setPausa(false), 800);
   }, []);
   const quitar = (r) => {
     if (!window.confirm(`¿Quitar ${r.rollo.codigo} de esta orden? Vuelve a bodega como estaba.`)) return;
@@ -104,8 +145,8 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
               }
             }}
           />
-          <button type="button" className="pequeno" disabled={enviando || !codigo.trim()} onClick={() => agregar(codigo)}>
-            {enviando ? 'Un momento…' : 'Agregar rollo'}
+          <button type="button" className="pequeno" disabled={!codigo.trim()} onClick={() => agregar(codigo)}>
+            Agregar rollo
           </button>
           <button type="button" className="secundario pequeno" onClick={() => setCamara((c) => !c)}>
             {camara ? 'Cerrar cámara' : '📷 Cámara'}
@@ -141,6 +182,15 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
             <button type="button" className="secundario pequeno" disabled={enviando} onClick={() => setFuera(null)}>No usar este rollo</button>
           </div>
         </div>
+      )}
+      {enFila.length > 0 && (
+        <p className="nota fila-escaneos" role="status">
+          {enFila.map((x) => (
+            <span key={x.clave} className={`fila-escaneo ${x.estado}`}>
+              {x.estado === 'ok' ? `✓ ${x.codigo}` : `⏳ ${x.texto} anotando…`}
+            </span>
+          ))}
+        </p>
       )}
       {mensaje && <p className={mensaje.tipo === 'ok' ? 'nota' : 'texto-error nota'} role="status">{mensaje.tipo === 'ok' ? '✓ ' : ''}{mensaje.texto}</p>}
       {rollos.length > 0 ? (

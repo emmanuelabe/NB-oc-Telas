@@ -12,20 +12,26 @@ import {
   MOTIVOS_DEVOLUCION,
 } from '@/lib/formato';
 
-const PAUSA_TRAS_LEER = 2000; // ms: evita contar dos veces el mismo rollo con la cámara
+const PAUSA_TRAS_LEER = 800; // ms: la cámara descansa un momento después de cada lectura
+const MISMO_CODIGO = 5000; // ms: el mismo código leído otra vez en este tiempo no se cuenta
+const CADA_CUADRO = 100; // ms entre intentos de lectura de la cámara (unas 10 por segundo)
 const DURACION_AVISO = 5000; // ms: tiempo que se ve el aviso de cada escaneo
+
+// Un solo AudioContext para todos los pitidos: crear uno por escaneo es lento y el celular
+// deja de sonar después de varios.
+let audio = null;
 
 /** Pitido corto y vibración para confirmar el escaneo en el celular. */
 export function avisar(bien) {
   try {
     navigator.vibrate?.(bien ? 80 : [60, 60, 60]);
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    const osc = audio.createOscillator();
     osc.frequency.value = bien ? 880 : 220;
-    osc.connect(ctx.destination);
+    osc.connect(audio.destination);
     osc.start();
-    osc.stop(ctx.currentTime + 0.12);
-    osc.onended = () => ctx.close();
+    osc.stop(audio.currentTime + (bien ? 0.09 : 0.25));
   } catch {
     /* sin sonido: no pasa nada */
   }
@@ -65,22 +71,34 @@ export function Camara({ onLeer, pausado }) {
       video.current.srcObject = flujo;
       await video.current.play().catch(() => {});
 
+      // Solo se lee el centro de la imagen (donde está la mira): es más rápido y no se confunde
+      // con otros stickers que salgan en los bordes.
+      const recortar = () => {
+        const v = video.current;
+        if (!v.videoWidth) return null;
+        const lado = Math.round(Math.min(v.videoWidth, v.videoHeight) * 0.8);
+        const c = lienzo.current;
+        const salida = Math.min(lado, 640);
+        c.width = salida;
+        c.height = salida;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(v, (v.videoWidth - lado) / 2, (v.videoHeight - lado) / 2, lado, lado, 0, 0, salida, salida);
+        return { c, ctx };
+      };
       let detectar;
       if ('BarcodeDetector' in window && (await window.BarcodeDetector.getSupportedFormats?.())?.includes('qr_code')) {
         const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-        detectar = async () => (await detector.detect(video.current))[0]?.rawValue ?? null;
+        detectar = async () => {
+          const r = recortar();
+          if (!r) return null;
+          return (await detector.detect(r.c))[0]?.rawValue ?? null;
+        };
       } else {
         const { default: jsQR } = await import('jsqr');
         detectar = async () => {
-          const v = video.current;
-          if (!v.videoWidth) return null;
-          const c = lienzo.current;
-          const escala = Math.min(1, 640 / v.videoWidth);
-          c.width = Math.round(v.videoWidth * escala);
-          c.height = Math.round(v.videoHeight * escala);
-          const ctx = c.getContext('2d', { willReadFrequently: true });
-          ctx.drawImage(v, 0, 0, c.width, c.height);
-          const img = ctx.getImageData(0, 0, c.width, c.height);
+          const r = recortar();
+          if (!r) return null;
+          const img = r.ctx.getImageData(0, 0, r.c.width, r.c.height);
           return jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data ?? null;
         };
       }
@@ -95,7 +113,7 @@ export function Camara({ onLeer, pausado }) {
             /* cuadro sin leer: se intenta con el siguiente */
           }
         }
-        temporizador = setTimeout(ciclo, 250);
+        temporizador = setTimeout(ciclo, CADA_CUADRO);
       };
       ciclo();
     }
@@ -274,11 +292,10 @@ export default function EscanerInventario({ recientesIniciales, registrar, quita
     if (esComputador.current) campoPistola.current?.focus();
   }, []);
 
-  const enviar = useCallback(
+  // Fila de escaneos: si la pistola lee varios rollos seguidos, ninguno se pierde; se guardan en orden.
+  const pendientes = useRef([]);
+  const enviarUno = useCallback(
     async (texto) => {
-      if (enviando.current) return;
-      enviando.current = true;
-      setOcupado(true);
       try {
         const r = await registrar(texto);
         if (r.recientes) setRecientes(r.recientes);
@@ -309,6 +326,18 @@ export default function EscanerInventario({ recientesIniciales, registrar, quita
       } catch {
         setMensaje({ tipo: 'error', texto: 'No se pudo guardar el escaneo. Revisa la conexión.' });
         avisar(false);
+      }
+    },
+    [registrar],
+  );
+  const enviar = useCallback(
+    async (texto) => {
+      pendientes.current.push(texto);
+      if (enviando.current) return;
+      enviando.current = true;
+      setOcupado(true);
+      try {
+        while (pendientes.current.length) await enviarUno(pendientes.current.shift());
       } finally {
         enviando.current = false;
         setOcupado(false);
@@ -316,14 +345,14 @@ export default function EscanerInventario({ recientesIniciales, registrar, quita
         if (esComputador.current) campoPistola.current?.focus();
       }
     },
-    [registrar],
+    [enviarUno],
   );
 
   const onLeerCamara = useCallback(
     (texto) => {
       const ahora = Date.now();
       const previa = ultimaLectura.current;
-      if (texto === previa.texto && ahora - previa.hora < PAUSA_TRAS_LEER) return;
+      if (texto === previa.texto && ahora - previa.hora < MISMO_CODIGO) return;
       ultimaLectura.current = { texto, hora: ahora };
       enviar(texto);
     },
@@ -382,7 +411,8 @@ export default function EscanerInventario({ recientesIniciales, registrar, quita
               placeholder="Escanea con la pistola…"
               autoComplete="off"
             />
-            <button type="submit" className="secundario" disabled={ocupado}>{soloConsulta ? 'Consultar' : 'Guardar'}</button>
+            {/* Nunca se desactiva: con el botón desactivado el Enter de la pistola no envía y se perdería el código. */}
+            <button type="submit" className="secundario">{soloConsulta ? 'Consultar' : 'Guardar'}</button>
           </div>
         </form>
 

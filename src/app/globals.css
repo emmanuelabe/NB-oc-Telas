@@ -977,3 +977,7 @@ main img { cursor: zoom-in; }
   .tarjeta { border: none; padding: 0; margin: 0; box-shadow: none; }
   .etiqueta-qr { border-color: #bbb; }
 }
+/* Fila de escaneos de Extendido: cada rollo leído aparece de una vez mientras se guarda. */
+.fila-escaneos { display: flex; flex-wrap: wrap; gap: .3rem; margin: .3rem 0 0; }
+.fila-escaneo { padding: .1rem .45rem; border-radius: 999px; background: #fff4d6; }
+.fila-escaneo.ok { background: #e3f6e8; }

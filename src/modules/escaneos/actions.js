@@ -21,8 +21,9 @@ const aId = (v) => {
 export async function registrarEscaneoAction(codigo) {
   const sesion = await requerirRol('ADMIN', 'USUARIO', 'VERIFICADOR');
   try {
+    // Sin revalidatePath: haría que el servidor volviera a armar la página en cada escaneo (lento).
+    // Las páginas de inventario se leen siempre frescas de la base, así que no hace falta.
     const respuesta = await registrarEscaneo(sesion.id, codigo);
-    if (respuesta.ok) revalidatePath('/telas');
     return { ...respuesta, recientes: await ultimosEscaneos() };
   } catch (error) {
     console.error('Error al registrar el escaneo:', error);

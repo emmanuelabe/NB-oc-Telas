@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { solicitarImpresionAction, estadoImpresionAction, reintentarImpresionAction } from '@/modules/etiquetas/actions';
 
-const CADA = 1500; // ms entre consultas del estado de la solicitud
+const CADA = 800; // ms entre consultas del estado de la solicitud
 const MAXIMO_ESPERA = 15 * 60 * 1000; // deja de consultar a los 15 minutos (sigue en el menú Impresiones)
 
 /** Datos de una etiqueta en pantalla (los que necesita la Brother). */

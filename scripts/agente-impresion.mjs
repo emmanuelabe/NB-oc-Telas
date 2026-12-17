@@ -1,7 +1,9 @@
 // Agente de impresión de etiquetas: corre en el PC que tiene la Brother QL-800 por USB.
-// Revisa cada segundo las solicitudes pendientes de una o varias bases de datos (las que se piden
-// desde cualquier celular o PC) y las imprime en orden de llegada, sin depender de que la app
-// esté prendida en este computador.
+// Atiende las solicitudes pendientes de una o varias bases de datos (las que se piden desde
+// cualquier celular o PC) y las imprime en orden de llegada, sin depender de que la app esté
+// prendida en este computador. La base le avisa al instante cuando llega una solicitud
+// (LISTEN/NOTIFY, canal "impresion_etiquetas"); además revisa cada pocos segundos por si el aviso
+// se pierde. Las que llegan juntas salen en un solo trabajo de la Brother.
 //
 //   npm run impresion:agente                   → lo corre en esta ventana (para probar)
 //   npm run impresion:instalar                 → lo deja arrancando solo y oculto con Windows
@@ -53,8 +55,10 @@ if (fs.existsSync(path.join(RAIZ, '.env'))) process.loadEnvFile(path.join(RAIZ, 
 const { PrismaClient } = await import('@prisma/client');
 const { imprimirEnBrother, IMPRESORA_ETIQUETAS } = await import('@/modules/etiquetas/brother');
 const { marcarInterrumpidas, procesarPendientes } = await import('@/modules/etiquetas/procesar');
+const { default: pg } = await import('pg');
 
-const CADA = 1000; // ms entre revisiones
+const CADA = 2000; // ms entre revisiones de respaldo (lo normal es el aviso instantáneo de la base)
+const CANAL = 'impresion_etiquetas';
 const PUERTO_UNICO = 47631; // evita que corran dos agentes en el mismo PC
 const SIMULAR = process.env.IMPRESION_SIMULAR === '1';
 
@@ -84,7 +88,7 @@ function leerBases() {
     }
     if (vistas.has(url)) continue;
     vistas.add(url);
-    bases.push({ nombre: nombreDe(entrada, url), db: new PrismaClient({ datasourceUrl: url }), error: null });
+    bases.push({ nombre: nombreDe(entrada, url), url, db: new PrismaClient({ datasourceUrl: url }), error: null, aviso: null });
   }
   return bases;
 }
@@ -124,28 +128,71 @@ for (const b of bases) {
   }
 }
 
+const seg = (ms) => (ms === null || ms === undefined ? '–' : `${(ms / 1000).toFixed(1)} s`);
+
+/** Registro de cada trabajo con sus tiempos, para medir cuánto tarda cada parte. */
+const registrar = (nombre) => ({ ids, cantidad, ok, motivo, tiempos: t = {}, ms }) =>
+  log(
+    `${nombre}: solicitud${ids.length === 1 ? '' : 'es'} #${ids.join(', #')} · ${cantidad} sticker${cantidad === 1 ? '' : 's'} · ` +
+      `${ok ? 'impresa' : `ERROR: ${motivo}`} · total ${seg(ms)} ` +
+      `(preparar ${seg(t.preparar)}, revisar Brother ${seg(t.revisar)}, enviar a Windows ${seg(t.enviar)}, imprimir ${seg(t.imprimir)})`,
+  );
+
 let trabajando = false;
+let otraVez = false;
 async function revisar() {
-  if (trabajando) return;
+  if (trabajando) {
+    otraVez = true; // llegó un aviso mientras imprimía: se vuelve a mirar al terminar
+    return;
+  }
   trabajando = true;
   try {
-    for (const b of bases) {
-      try {
-        const n = await procesarPendientes(b.db, imprimir);
-        if (b.error) log(`${b.nombre}: conexión recuperada.`);
-        b.error = null;
-        if (n) log(`${b.nombre}: ${n} solicitud(es) atendida(s).`);
-      } catch (e) {
-        const msg = String(e?.message || e).split('\n').filter(Boolean).pop();
-        if (b.error !== msg) log(`${b.nombre}: no se pudo revisar la cola: ${msg}`);
-        b.error = msg;
+    do {
+      otraVez = false;
+      for (const b of bases) {
+        try {
+          await procesarPendientes(b.db, imprimir, registrar(b.nombre));
+          if (b.error) log(`${b.nombre}: conexión recuperada.`);
+          b.error = null;
+        } catch (e) {
+          const msg = String(e?.message || e).split('\n').filter(Boolean).pop();
+          if (b.error !== msg) log(`${b.nombre}: no se pudo revisar la cola: ${msg}`);
+          b.error = msg;
+        }
       }
-    }
+    } while (otraVez);
   } finally {
     trabajando = false;
   }
 }
 
+/** Se queda escuchando los avisos de la base; si se cae la conexión, se vuelve a conectar sola. */
+async function escuchar(b) {
+  const cliente = new pg.Client({ connectionString: b.url, keepAlive: true });
+  let reconectando = false;
+  const reconectar = (e) => {
+    if (reconectando) return;
+    reconectando = true;
+    if (b.aviso !== false) log(`${b.nombre}: sin aviso instantáneo (${String(e?.message || e)}); se revisa cada ${CADA / 1000} s y se reintenta.`);
+    b.aviso = false;
+    cliente.end().catch(() => {});
+    setTimeout(() => escuchar(b), 10000);
+  };
+  cliente.on('error', reconectar);
+  cliente.on('end', () => reconectar('conexión cerrada'));
+  cliente.on('notification', () => revisar());
+  try {
+    await cliente.connect();
+    await cliente.query(`LISTEN ${CANAL}`);
+    if (b.aviso !== true) log(`${b.nombre}: aviso instantáneo activo.`);
+    b.aviso = true;
+    revisar(); // por si llegó algo mientras se conectaba
+  } catch (e) {
+    reconectar(e);
+  }
+}
+
+for (const b of bases) escuchar(b);
 setInterval(revisar, CADA);
 revisar();
 

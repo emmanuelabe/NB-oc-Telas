@@ -181,10 +181,9 @@ export async function rolloExtendidoAction(ordenId, accion, extra = {}) {
     if (!salidaId) return { ok: false, error: 'Rollo no válido' };
     r = await quitarRolloExtendido(id, salidaId);
   } else return { ok: false, error: 'Acción no válida' };
-  if (r.ok) {
-    refrescar(id);
-    revalidatePath('/telas');
-  }
+  // Al escanear (agregar sin autorización) no se vuelve a armar la página en el servidor: eso hacía
+  // esperar cada pitido. La pantalla se pone al día sola cuando termina la fila de escaneos.
+  if (r.ok && (accion !== 'agregar' || extra.autorizacion)) refrescar(id);
   return r;
 }
 
