@@ -136,7 +136,14 @@ export async function ultimasSolicitudes({ estados = null, limite = 100 } = {}) 
   }));
 }
 
-/** Solicitudes con error en las últimas 24 horas (para el aviso del menú). */
-export function contarErroresRecientes() {
-  return prisma.impresionEtiquetas.count({ where: { estado: 'ERROR', fecha: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } } });
+/** Cookie con la última vez que la persona abrió Impresiones (en ms). */
+export const COOKIE_IMPRESIONES_VISTAS = 'nb_impresiones_vistas';
+
+/**
+ * Errores de impresión nuevos para el aviso del menú: los de las últimas 24 horas que pasaron
+ * después de la última vez que la persona abrió Impresiones. Al entrar a Impresiones se borra.
+ */
+export function contarErroresRecientes(vistasEn = 0) {
+  const desde = Math.max(Date.now() - 24 * 60 * 60 * 1000, Number(vistasEn) || 0);
+  return prisma.impresionEtiquetas.count({ where: { estado: 'ERROR', terminadaEn: { gt: new Date(desde) } } });
 }

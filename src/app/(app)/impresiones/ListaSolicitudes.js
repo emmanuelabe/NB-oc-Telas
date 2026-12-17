@@ -11,6 +11,12 @@ const TEXTO = { PENDIENTE: 'Pendiente', IMPRIMIENDO: 'Imprimiendo', IMPRESA: 'Im
 /** Lista de solicitudes. Mientras haya alguna en la cola, se actualiza sola cada pocos segundos. */
 export default function ListaSolicitudes({ solicitudes, enCola, vacio }) {
   const router = useRouter();
+
+  // Al abrir Impresiones se dan por vistos los errores: el aviso del menú se borra.
+  useEffect(() => {
+    document.cookie = `nb_impresiones_vistas=${Date.now()}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+    router.refresh();
+  }, [router]);
   const [pendiente, iniciar] = useTransition();
   const [aviso, setAviso] = useState(null);
 
