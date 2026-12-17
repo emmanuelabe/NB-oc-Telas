@@ -227,7 +227,10 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
         const enCols = new Set(cols.map((x) => x.c));
         for (let c = posTallas.c + 1; c < ancho && !color; c++) {
           const v = txt(f, c);
-          if (!enCols.has(c) && v && !/^[\d.,\s]+$/.test(v)) color = normal(v);
+          if (enCols.has(c) || !v || /^[\d.,\s]+$/.test(v)) continue;
+          // "TODA LA TELA 781 MTS", "MITAD DE LA TELA": es una nota de cuánta tela va, no un color.
+          if (/\bTELA\b|\bMTS?\b|\bMETROS?\b/.test(normal(v))) advertencias.push(`Nota de la proporción: ${corta(v, 120)}`);
+          else color = normal(v);
         }
       }
       if (!Object.values(valores).some(Boolean)) continue;
