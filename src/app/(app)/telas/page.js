@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
 import { listarCategoriasTelas, pedidosDeTelas, proveedoresPorTela } from '@/modules/telas/service';
 import { cambiarFotoTelaAction, crearTelaAction, cambiarActivaTelaAction } from '@/modules/telas/actions';
-import { formatoNumero, formatoFechaHora, ESTADOS_ORDEN, RESULTADOS_RECEPCION, resultadoTela, normalizarBusqueda } from '@/lib/formato';
+import { formatoNumero, formatoMoneda, formatoFechaHora, ESTADOS_ORDEN, RESULTADOS_RECEPCION, resultadoTela, normalizarBusqueda } from '@/lib/formato';
 import { redondear } from '@/lib/reglas';
 import NuevaTelaForm from './NuevaTelaForm';
 import ListaTelas from './ListaTelas';
@@ -11,6 +11,11 @@ import BotonActivaTela from './BotonActivaTela';
 import { qrRolloSvg, qrSinOcSvg, barrasRolloSvg, barrasSinOcSvg } from '@/lib/qr';
 import { rollosRegistrados } from '@/modules/escaneos/service';
 import EtiquetaQR, { lineasEtiquetaRollo } from '@/components/EtiquetaQR';
+import { saldosPorTela, movimientosDeTelas, TIPOS_MOVIMIENTO, MATERIALES, ROLES_CON_PRECIOS } from '@/modules/movimientos-tela/service';
+import { registrarMovimientoAction, actualizarDatosTelaAction, cambiarUbicacionRolloAction } from '@/modules/movimientos-tela/actions';
+import MovimientoTelaForm from './MovimientoTelaForm';
+import DatosTelaForm from './DatosTelaForm';
+import UbicacionRollo from './UbicacionRollo';
 
 export const metadata = { title: 'Inventario Telas · Nauty Blue' };
 
@@ -29,6 +34,10 @@ export default async function TelasPage({ searchParams }) {
   const puedeEditar = sesion.rol !== 'VERIFICADOR' && !soloConsulta;
   // Quien entra a Corte puede abrir la ficha técnica de la OP en que se usó cada rollo.
   const veCorte = sesion.rol === 'ADMIN' || soloConsulta;
+  // Precios y valores: solo Administrador y Compras.
+  const vePrecios = ROLES_CON_PRECIOS.includes(sesion.rol);
+  // Ubicación de los rollos con QR: Administrador, Compras y Recepción.
+  const editaUbicacion = sesion.rol !== 'CORTE';
   const sp = await searchParams;
 
   const [categorias, provPorTela] = await Promise.all([listarCategoriasTelas(), proveedoresPorTela()]);
@@ -46,9 +55,23 @@ export default async function TelasPage({ searchParams }) {
   });
   const colorElegido = colores.find((c) => String(c.id) === texto(sp.tela)) ?? null;
   const idsFiltro = colorElegido ? [colorElegido.id] : colores.map((c) => c.id);
-  const [pedidos, rollos] = idsFiltro.length
-    ? await Promise.all([pedidosDeTelas(idsFiltro, 100, proveedor), rollosRegistrados(idsFiltro)])
-    : [[], []];
+  const [pedidos, rollos, saldos, movimientos] = idsFiltro.length
+    ? await Promise.all([
+        pedidosDeTelas(idsFiltro, 100, proveedor),
+        rollosRegistrados(idsFiltro),
+        saldosPorTela(colores.map((c) => c.id)),
+        movimientosDeTelas(idsFiltro, 60),
+      ])
+    : [[], [], {}, []];
+  // Inventario sin QR (lo que venía del Drive y los movimientos hechos a mano).
+  const saldoSinQr = idsFiltro.reduce((a, id) => a + (saldos[id]?.metros ?? 0), 0);
+  const valorSinQr = idsFiltro.reduce((a, id) => a + (saldos[id]?.valor ?? 0), 0);
+  const tiposPermitidos = Object.entries(TIPOS_MOVIMIENTO)
+    .filter(([, t]) => t.roles.includes(sesion.rol))
+    .map(([valor, t]) => ({ valor, texto: t.texto, pideOp: t.pideOp, pideMotivo: Boolean(t.pideMotivo) }))
+    // Primero lo más común en bodega.
+    .sort((a, b) => ['SALIDA_CORTE', 'MUESTRA', 'REPOSICION', 'DEVOLUCION', 'AJUSTE', 'ENTRADA'].indexOf(a.valor) -
+      ['SALIDA_CORTE', 'MUESTRA', 'REPOSICION', 'DEVOLUCION', 'AJUSTE', 'ENTRADA'].indexOf(b.valor));
   // En bodega: los que no están en corte ni agotados, con su saldo (lo que queda después de cortar).
   const enBodega = rollos.filter((r) => r.estado === 'bodega');
   const metrosRollos = enBodega.reduce((s, r) => s + (r.saldo ?? 0), 0);
@@ -117,6 +140,8 @@ export default async function TelasPage({ searchParams }) {
                         <tr>
                           <th>Color</th>
                           <th>Referencia</th>
+                          <th>Material · subtipo · uso</th>
+                          <th className="num">Sin QR</th>
                           <th></th>
                         </tr>
                       </thead>
@@ -131,6 +156,22 @@ export default async function TelasPage({ searchParams }) {
                               </span>
                             </td>
                             <td data-label="Referencia">{c.referencia}</td>
+                            <td data-label="Material">
+                              <span className="datos-tela">
+                                {c.material && <span className="etiqueta">{MATERIALES[c.material]}</span>}
+                                {c.subtipo && c.subtipo !== c.material && <span className="etiqueta">{c.subtipo}</span>}
+                                {c.uso && <span className="nota">{c.uso}</span>}
+                                {!c.material && !c.subtipo && !c.uso && '—'}
+                              </span>
+                            </td>
+                            <td data-label="Sin QR" className="num">
+                              {saldos[c.id] ? (
+                                <>
+                                  {formatoNumero(saldos[c.id].metros)} m
+                                  {saldos[c.id].metros <= 0.005 && <span className="nota" style={{ display: 'block' }}>Liquidado</span>}
+                                </>
+                              ) : '—'}
+                            </td>
                             <td className="celda-accion">
                               {!puedeEditar && !soloConsulta && (
                                 <div className="acciones-tela" style={{ marginTop: 0 }}>
@@ -141,6 +182,7 @@ export default async function TelasPage({ searchParams }) {
                                 <div className="acciones-tela" style={{ marginTop: 0 }}>
                                   <Link href={`/telas/${c.id}/sin-oc`} className="boton secundario pequeno">🏷 Imprimir QR sin OC</Link>
                                   {esAdmin && c.activa && <CambiarFoto accion={cambiarFotoTelaAction.bind(null, c.id)} />}
+                                  {vePrecios && <DatosTelaForm accion={actualizarDatosTelaAction.bind(null, c.id)} tela={c} />}
                                   <BotonActivaTela
                                     id={c.id}
                                     referencia={c.color ? `${c.referencia} ${c.color}` : c.referencia}
@@ -195,6 +237,7 @@ export default async function TelasPage({ searchParams }) {
                           <th>Color</th>
                           <th>Rollo</th>
                           <th className="num">Metros</th>
+                          <th>Ubicación</th>
                           <th>Estado</th>
                           <th>Pedido donde llegó</th>
                           <th>Registrado</th>
@@ -223,6 +266,13 @@ export default async function TelasPage({ searchParams }) {
                             <td data-label="Metros" className="num">
                               {r.saldo !== null ? `${formatoNumero(r.saldo)} m` : '—'}
                               {r.metraje !== null && r.saldo !== r.metraje && <span className="nota"> · llegó con {formatoNumero(r.metraje)} m</span>}
+                            </td>
+                            <td data-label="Ubicación">
+                              <UbicacionRollo
+                                accion={cambiarUbicacionRolloAction.bind(null, { rolloId: r.rolloId, rolloSinOcId: r.rolloSinOcId })}
+                                ubicacion={r.ubicacion}
+                                editable={editaUbicacion && r.estado !== 'agotado'}
+                              />
                             </td>
                             <td data-label="Estado">
                               <span className={`etiqueta ${{ bodega: 'RECIBIDA', corte: 'PENDIENTE', agotado: 'ANULADA' }[r.estado]}`}>
@@ -262,10 +312,99 @@ export default async function TelasPage({ searchParams }) {
                         <tr>
                           <td colSpan={4}>Total en bodega</td>
                           <td className="num">{formatoNumero(redondear(metrosRollos))} m</td>
-                          <td colSpan={3} />
+                          <td colSpan={4} />
                         </tr>
                       </tfoot>
                     </table>
+                  )}
+                </div>
+
+                <div className="encabezado" style={{ marginBottom: '.25rem' }}>
+                  <h2 style={{ margin: 0 }}>Inventario sin QR{colorElegido ? ` · ${colorElegido.etiqueta}` : ''}</h2>
+                </div>
+                <div className="tarjeta">
+                  <p className="nota" style={{ marginTop: 0 }}>
+                    La tela que ya estaba en bodega antes del aplicativo (cargada del Drive) no tiene QR: se lleva por metros
+                    y sus movimientos se registran aquí. Si una OP usa esta tela, cortes busca el rollo y registra la salida.
+                  </p>
+                  <div className="cifras-inventario">
+                    <div className="cifra"><span className="nota">Saldo sin QR</span><strong className={saldoSinQr < -0.005 ? 'num-negativo' : ''}>{formatoNumero(redondear(saldoSinQr))} m</strong></div>
+                    {vePrecios && <div className="cifra"><span className="nota">Valor</span><strong>{formatoMoneda(valorSinQr)}</strong></div>}
+                    {colorElegido && saldos[colorElegido.id]?.ubicaciones.length > 0 && (
+                      <div className="cifra"><span className="nota">Ubicación</span><strong>{saldos[colorElegido.id].ubicaciones.join(' · ')}</strong></div>
+                    )}
+                    {colorElegido && saldos[colorElegido.id]?.anioDesde && (
+                      <div className="cifra">
+                        <span className="nota">Lotes</span>
+                        <strong>
+                          {saldos[colorElegido.id].anioDesde}
+                          {saldos[colorElegido.id].anioHasta !== saldos[colorElegido.id].anioDesde ? `–${saldos[colorElegido.id].anioHasta}` : ''}
+                        </strong>
+                      </div>
+                    )}
+                    {vePrecios && colorElegido && saldos[colorElegido.id]?.ultimoPrecio && (
+                      <div className="cifra"><span className="nota">Último precio</span><strong>{formatoMoneda(saldos[colorElegido.id].ultimoPrecio)}/m</strong></div>
+                    )}
+                  </div>
+                  {colores.some((c) => c.activa) && (
+                    <MovimientoTelaForm
+                      key={idsFiltro.join(',')}
+                      accion={registrarMovimientoAction}
+                      telas={(colorElegido ? [colorElegido] : colores)
+                        .filter((c) => c.activa)
+                        .map((c) => ({ id: c.id, texto: `${c.color ?? 'Sin color'} · ${c.referencia}` }))}
+                      tipos={tiposPermitidos}
+                      vePrecios={vePrecios}
+                      ultimoPrecio={colorElegido ? saldos[colorElegido.id]?.ultimoPrecio ?? null : null}
+                    />
+                  )}
+                  {movimientos.length === 0 ? (
+                    <p className="vacio">Esta tela no tiene movimientos sin QR.</p>
+                  ) : (
+                    <div className="tabla-contenedor">
+                      <table className="tabla-apilable">
+                        <thead>
+                          <tr>
+                            <th>Fecha</th>
+                            {!colorElegido && <th>Color</th>}
+                            <th>Movimiento</th>
+                            <th className="num">Metros</th>
+                            <th>OP</th>
+                            <th>Detalle</th>
+                            {vePrecios && <th className="num">$/metro</th>}
+                            <th>Registró</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {movimientos.map((m) => (
+                            <tr key={m.id}>
+                              <td data-label="Fecha">{m.fecha}</td>
+                              {!colorElegido && <td data-label="Color">{m.color ?? m.referencia}</td>}
+                              <td data-label="Movimiento">{TIPOS_MOVIMIENTO[m.tipo]?.texto ?? m.tipo}</td>
+                              <td data-label="Metros" className={`num ${m.metros < 0 ? 'num-negativo' : ''}`}>
+                                {m.metros > 0 ? '+' : ''}{formatoNumero(m.metros)}
+                              </td>
+                              <td data-label="OP">
+                                {m.op ? (veCorte ? <Link href={`/corte/fichas?q=${encodeURIComponent(m.op)}`}>{m.op}</Link> : m.op) : '—'}
+                              </td>
+                              <td data-label="Detalle">
+                                {[
+                                  m.rollos ? `${m.rollos} rollo${m.rollos === 1 ? '' : 's'}` : null,
+                                  m.metrosPorRollo ? `(${m.metrosPorRollo})` : null,
+                                  m.ubicacion ? `Ubic. ${m.ubicacion}` : null,
+                                  m.anioLote && m.tipo === 'ENTRADA' ? `lote ${m.anioLote}` : null,
+                                  vePrecios && m.factura ? `Fact. ${m.factura}` : null,
+                                  m.motivo,
+                                ].filter(Boolean).join(' · ') || '—'}
+                              </td>
+                              {vePrecios && <td data-label="$/metro" className="num">{m.precioMetro !== null ? formatoMoneda(m.precioMetro) : '—'}</td>}
+                              <td data-label="Registró">{m.origen === 'DRIVE' ? <span className="nota">Drive</span> : m.usuario ?? '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {movimientos.length === 60 && <p className="nota">Se muestran los últimos 60 movimientos.</p>}
+                    </div>
                   )}
                 </div>
 

@@ -36,6 +36,7 @@ export default async function AppLayout({ children }) {
         { href: '/ordenes', texto: 'Órdenes de compra' },
         { href: '/ordenes/nueva', texto: 'Nueva OC' },
         { href: '/reportes/llegadas', texto: 'Reporte de llegadas' },
+        { href: '/reportes/inventario', texto: 'Valor del inventario' },
       ],
     });
   }
