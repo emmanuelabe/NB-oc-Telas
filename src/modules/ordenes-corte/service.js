@@ -1,5 +1,6 @@
 // Acceso a datos de órdenes de corte. Solo este archivo habla con las tablas "ordenes_corte*".
 import { prisma } from '@/lib/prisma';
+import { existenciasTelas } from '@/modules/inventario/service';
 import { aFechaDB, deFechaDB, idRollo, idRolloSinOc } from '@/lib/formato';
 import { totalesPorTalla, resumenTendido, codigoOrdenCorte } from '@/lib/corte';
 import { SALIDAS_PARA_SALDO, metrosParaOrden } from '@/modules/salidas-rollo/saldo';
@@ -690,7 +691,7 @@ export async function opcionesBusquedaCorte() {
  * como "en corte en otra orden".
  */
 export async function opcionesOrdenCorte({ ordenTrabajoId = null } = {}) {
-  const [cortadores, telas, rollos, sinOc] = await Promise.all([
+  const [cortadores, telas, rollos, sinOc, existencias] = await Promise.all([
     prisma.cortador.findMany({ where: { activo: true }, orderBy: { nombre: 'asc' }, select: { id: true, nombre: true, cargo: true } }),
     prisma.tela.findMany({ where: { activa: true }, orderBy: [{ referencia: 'asc' }, { color: 'asc' }], select: { id: true, referencia: true, color: true } }),
     // Rollos que entraron al inventario: no devueltos, de telas aceptadas en pedidos recibidos.
@@ -707,13 +708,22 @@ export async function opcionesOrdenCorte({ ordenTrabajoId = null } = {}) {
       select: SELECT_ROLLO,
     }),
     prisma.rolloSinOc.findMany({ orderBy: { id: 'desc' }, select: SELECT_SIN_OC }),
+    existenciasTelas(),
   ]);
+  const enBodega = new Map(existencias.map((e) => [e.id, e]));
   return {
     cortadores,
     telas: [...new Set(telas.map((t) => t.referencia))],
     // Cada tela del catálogo (referencia + color): en el tendido solo se escogen las de la referencia de la orden.
     // El id sirve para el QR de la tela en su color ("NB-COLOR:<id>").
-    catalogo: telas.map((t) => ({ id: t.id, referencia: t.referencia, color: t.color ?? '' })),
+    // Con lo que hay en bodega de cada una, para avisar "No hay stock en bodega" al escogerla.
+    catalogo: telas.map((t) => ({
+      id: t.id,
+      referencia: t.referencia,
+      color: t.color ?? '',
+      metros: enBodega.get(t.id)?.metros ?? 0,
+      rollos: enBodega.get(t.id)?.rollos ?? 0,
+    })),
     colores: [...new Set(telas.map((t) => t.color).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
     // Todos, con los metros que le quedan a cada rollo. Los gastados (0 m) van para avisar al
     // escanearlos, pero no se ofrecen; los que están en corte en otra orden van marcados con enCorte.
