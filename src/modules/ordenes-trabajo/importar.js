@@ -17,6 +17,9 @@
 import { aFechaDB } from '@/lib/formato';
 import { SUBPROCESOS, CAMPOS_PRECIO } from '@/lib/trabajo';
 
+// Los dibujos que salen del Excel se llaman "/api/uploads/0ecce100-…" (los subidos en la página no).
+const esDibujoDelExcel = (img) => String(img?.url ?? '').includes('/0ecce100-');
+
 const normal = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
 
 const SELECT = { id: true, op: true, referencia: true, estado: true, archivo: true, archivoHash: true, tallas: true, telas: true, imagenes: true };
@@ -49,8 +52,8 @@ function datosPara(d, anterior = null) {
     insumos: d.insumos,
     tallas,
     telas,
-    // Las imágenes no vienen en el Excel: se dejan las que se subieron en la página.
-    ...(anterior ? {} : { imagenes: [] }),
+    // Dibujos del Excel (frente y espalda) + las fotos que se subieron en la página, que se conservan.
+    imagenes: [...(d.imagenes ?? []), ...(Array.isArray(anterior?.imagenes) ? anterior.imagenes : []).filter((i) => !esDibujoDelExcel(i))].slice(0, 12),
   };
 }
 
@@ -63,7 +66,7 @@ function datosPara(d, anterior = null) {
  *   historico: true en la carga inicial
  * → { accion: 'nueva' | 'actualizada' | 'igual' | 'avisada' | 'error', id?, estado?, error? }
  */
-export async function importarFicha(db, { archivo, modificado, hash, leido, historico = false }) {
+export async function importarFicha(db, { archivo, modificado, hash, leido, historico = false, forzar = false }) {
   if (!leido?.ok) return { accion: 'error', error: leido?.error || 'No se pudo leer' };
   const d = leido.datos;
   const advertencias = leido.advertencias ?? [];
@@ -94,7 +97,7 @@ export async function importarFicha(db, { archivo, modificado, hash, leido, hist
     }
   }
 
-  if (existente.archivoHash === hash) {
+  if (existente.archivoHash === hash && !forzar) {
     // El archivo se guardó sin cambios (o solo cambió la fecha): nada más que la huella.
     await db.ordenTrabajo.update({ where: { id: existente.id }, data: { archivoModificado: modificado, archivo } });
     return { accion: 'igual', id: existente.id, estado: existente.estado };
@@ -109,7 +112,8 @@ export async function importarFicha(db, { archivo, modificado, hash, leido, hist
   }
 
   if (existente.estado === 'PENDIENTE' || existente.estado === 'HISTORICA') {
-    const estado = existente.estado === 'HISTORICA' && !historico ? 'PENDIENTE' : existente.estado;
+    // Una histórica que Diseño volvió a tocar pasa a pendientes (no si solo se releyó a la fuerza).
+    const estado = existente.estado === 'HISTORICA' && !historico && existente.archivoHash !== hash ? 'PENDIENTE' : existente.estado;
     await db.ordenTrabajo.update({
       where: { id: existente.id },
       data: { ...datosPara(d, existente), ...huella, advertencias, origen: 'EXCEL', estado, cambioDisenoEn: null },
@@ -122,8 +126,16 @@ export async function importarFicha(db, { archivo, modificado, hash, leido, hist
     return { accion: 'igual', id: existente.id, estado: existente.estado };
   }
 
-  // EN_PROCESO o FINALIZADA: no se pisa lo que ya está en corte; solo se avisa.
-  await db.ordenTrabajo.update({ where: { id: existente.id }, data: { ...huella, cambioDisenoEn: new Date() } });
+  // EN_PROCESO o FINALIZADA: no se pisa lo que ya está en corte; solo se avisa (y se agregan los dibujos
+  // del Excel si la ficha no tenía).
+  const sinDibujos = !(Array.isArray(existente.imagenes) ? existente.imagenes : []).some((i) => i.tipo === 'frente' || i.tipo === 'espalda');
+  const dibujos = sinDibujos && d.imagenes?.length ? { imagenes: [...d.imagenes, ...(existente.imagenes ?? [])].slice(0, 12) } : {};
+  if (existente.archivoHash === hash) {
+    // Releída a la fuerza sin que Diseño la cambiara: no hay nada que avisar.
+    await db.ordenTrabajo.update({ where: { id: existente.id }, data: { ...huella, ...dibujos } });
+    return { accion: 'igual', id: existente.id, estado: existente.estado };
+  }
+  await db.ordenTrabajo.update({ where: { id: existente.id }, data: { ...huella, ...dibujos, cambioDisenoEn: new Date() } });
   return { accion: 'avisada', id: existente.id, estado: existente.estado };
 }
 

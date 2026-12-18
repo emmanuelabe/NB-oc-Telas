@@ -23,7 +23,8 @@
     "fichas:historico": "node scripts/agente-fichas.mjs --historico",
     "fichas:probar": "node scripts/agente-fichas.mjs --probar",
     "fichas:instalar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-fichas.ps1",
-    "fichas:quitar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-fichas.ps1 -Quitar"
+    "fichas:quitar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-fichas.ps1 -Quitar",
+    "fichas:dibujos": "node scripts/agente-fichas.mjs --historico --forzar"
   },
   "engines": {
     "node": ">=20"

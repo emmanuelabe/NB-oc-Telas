@@ -5,7 +5,7 @@
 //
 // leerFichaExcel(buffer, nombreArchivo) → { ok: true, datos, advertencias } | { ok: false, error }
 // `datos` tiene la misma forma que guarda la página al escribir una orden de trabajo a mano.
-import * as XLSX from 'xlsx';
+import XLSX from 'xlsx';
 
 /** Nombre de archivo de una OP: "11978(60891).xls" → { op: '11978', referencia: '60891' }. */
 export function opDelNombre(nombre) {
@@ -63,7 +63,7 @@ function hojaDeLaOp(libro) {
     const t = XLSX.utils.sheet_to_json(hoja, { header: 1, raw: true, defval: null, blankrows: true });
     const todo = t.flat().map(normal);
     // La Hoja2 es la plantilla en blanco ("LLENA DISEÑO"): tiene las etiquetas pero no la OP.
-    if (todo.includes('REFERENCIA') && todo.includes('INSUMOS') && !todo.some((x) => x.startsWith('LLENA DISENO'))) return t;
+    if (todo.includes('REFERENCIA') && todo.includes('INSUMOS') && !todo.some((x) => x.startsWith('LLENA DISENO'))) return { filas: t, nombre };
   }
   return null;
 }
@@ -79,8 +79,9 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
   } catch (e) {
     return { ok: false, error: `No se pudo abrir el Excel: ${e?.message || e}` };
   }
-  const filas = hojaDeLaOp(libro);
-  if (!filas) return { ok: false, error: 'No parece una ficha técnica: no tiene REFERENCIA e INSUMOS' };
+  const laHoja = hojaDeLaOp(libro);
+  if (!laHoja) return { ok: false, error: 'No parece una ficha técnica: no tiene REFERENCIA e INSUMOS' };
+  const filas = laHoja.filas;
 
   const advertencias = [];
   const celda = (f, c) => filas[f]?.[c] ?? null;
@@ -304,5 +305,5 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
     telas: telas.slice(0, 20),
     imagenes: [],
   };
-  return { ok: true, datos, advertencias };
+  return { ok: true, datos, advertencias, hoja: laHoja.nombre };
 }

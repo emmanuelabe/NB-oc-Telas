@@ -8,6 +8,7 @@
 //                                (se buscan e imprimen, pero no salen en pendientes)
 //   npm run fichas:agente      → lo corre en esta ventana (para probar)
 //   npm run fichas:instalar    → lo deja arrancando solo y oculto con Windows
+//   npm run fichas:dibujos     → vuelve a leer todas las OP (sin cambiar su estado) para agregarles los dibujos
 //   npm run fichas:probar -- "C:\ruta\a\11978(60891).xls"   → muestra lo que lee de un archivo, sin guardar nada
 //
 // En el .env de la carpeta del proyecto:
@@ -17,7 +18,9 @@
 //   FICHAS_CADA=60                      (opcional: segundos entre revisiones)
 // Debe correr en un solo PC a la vez.
 import * as modulo from 'node:module';
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import net from 'node:net';
@@ -54,6 +57,118 @@ modulo.registerHooks({
 
 if (fs.existsSync(path.join(RAIZ, '.env'))) process.loadEnvFile(path.join(RAIZ, '.env'));
 const { leerFichaExcel, opDelNombre } = await import('@/lib/ficha-excel');
+const { dibujosDeFicha } = await import('@/lib/ficha-dibujos');
+
+// ── Dibujos de la ficha (frente y espalda): se sacan del Excel y se pasan a PNG ──
+const ANCHO_DIBUJO = 1000; // px del lado más largo
+const TEMP = path.join(os.tmpdir(), 'nauty-fichas-dibujos');
+const sha1 = (buf) => crypto.createHash('sha1').update(buf).digest('hex');
+// Nombre fijo por contenido (el mismo dibujo siempre se llama igual y no se repite en la base). El
+// "0ecce100-" del principio marca que salió del Excel de Diseño (no se subió en la página).
+const PREFIJO_DIBUJO = '0ecce100-';
+const nombreDibujo = (datos, ext) => {
+  const h = sha1(datos);
+  return `${PREFIJO_DIBUJO}${h.slice(0, 4)}-${h.slice(4, 8)}-${h.slice(8, 12)}-${h.slice(12, 24)}.${ext}`;
+};
+
+/** PowerShell abierto que convierte EMF/WMF/BMP a PNG (uno a la vez, en orden). */
+let convertidor = null;
+function convertir(entrada, salida) {
+  if (process.platform !== 'win32') return Promise.resolve('error: los dibujos EMF solo se pueden convertir en Windows');
+  if (!convertidor) {
+    const ps = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(RAIZ, 'scripts', 'dibujo-a-png.ps1')], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+      windowsHide: true,
+    });
+    convertidor = { ps, pendientes: [], resto: '' };
+    ps.stdout.setEncoding('utf8');
+    ps.stdout.on('data', (t) => {
+      const c = convertidor;
+      if (!c) return;
+      c.resto += t;
+      let i;
+      while ((i = c.resto.indexOf('\n')) >= 0) {
+        const linea = c.resto.slice(0, i).trim();
+        c.resto = c.resto.slice(i + 1);
+        c.pendientes.shift()?.(linea);
+      }
+    });
+    ps.on('exit', () => {
+      const c = convertidor;
+      convertidor = null;
+      for (const f of c?.pendientes ?? []) f('error: se cerró el convertidor de dibujos');
+    });
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve('error: el dibujo tardó demasiado'), 60_000);
+    convertidor.pendientes.push((r) => {
+      clearTimeout(timer);
+      resolve(r);
+    });
+    convertidor.ps.stdin.write(`${entrada}|${salida}|${ANCHO_DIBUJO}\n`);
+  });
+}
+
+/** BMP completo a partir del DIB de Office Art (le falta la cabecera de archivo de 14 bytes). */
+function bmpDeDib(dib) {
+  const tamCab = dib.readUInt32LE(0);
+  const bits = dib.readUInt16LE(14);
+  const colores = dib.readUInt32LE(32) || (bits <= 8 ? 1 << bits : 0);
+  const cab = Buffer.alloc(14);
+  cab.write('BM', 0, 'latin1');
+  cab.writeUInt32LE(14 + dib.length, 2);
+  cab.writeUInt32LE(14 + tamCab + colores * 4, 10);
+  return Buffer.concat([cab, dib]);
+}
+
+/**
+ * Dibujos de la ficha listos para la base: [{ nombre, tipo, datos }] y los que no se pudieron pasar a
+ * imagen (advertencias). El primero es el frente, el segundo la espalda; si hay más, van como muestras.
+ */
+async function dibujosListos(buf, hoja) {
+  const lista = [];
+  const avisos = [];
+  for (const d of dibujosDeFicha(buf, hoja)) {
+    if (d.formato === 'png' || d.formato === 'jpeg') {
+      const ext = d.formato === 'png' ? 'png' : 'jpg';
+      lista.push({ nombre: nombreDibujo(d.datos, ext), tipo: ext === 'png' ? 'image/png' : 'image/jpeg', datos: d.datos });
+      continue;
+    }
+    if (!['emf', 'wmf', 'dib'].includes(d.formato)) {
+      avisos.push(`Un dibujo viene en formato ${d.formato.toUpperCase()} y no se pudo mostrar`);
+      continue;
+    }
+    fs.mkdirSync(TEMP, { recursive: true });
+    const base = path.join(TEMP, `${process.pid}-${sha1(d.datos).slice(0, 12)}`);
+    const entrada = `${base}.${d.formato === 'dib' ? 'bmp' : d.formato}`;
+    const salida = `${base}.png`;
+    try {
+      fs.writeFileSync(entrada, d.formato === 'dib' ? bmpDeDib(d.datos) : d.datos);
+      const r = await convertir(entrada, salida);
+      if (r !== 'ok') {
+        avisos.push(`Un dibujo de la ficha no se pudo pasar a imagen (${r.replace(/^error:\s*/, '')})`);
+        continue;
+      }
+      const png = fs.readFileSync(salida);
+      lista.push({ nombre: nombreDibujo(png, 'png'), tipo: 'image/png', datos: png });
+    } finally {
+      fs.rmSync(entrada, { force: true });
+      fs.rmSync(salida, { force: true });
+    }
+  }
+  const TIPOS = ['frente', 'espalda'];
+  return { dibujos: lista.map((x, i) => ({ ...x, lugar: TIPOS[i] ?? 'muestra' })), avisos };
+}
+
+/** Lee la ficha y sus dibujos. */
+async function leerTodo(buf, archivo) {
+  const leido = leerFichaExcel(buf, archivo);
+  if (!leido.ok) return { leido, dibujos: [] };
+  const { dibujos, avisos } = await dibujosListos(buf, leido.hoja);
+  leido.advertencias.push(...avisos);
+  leido.datos.imagenes = dibujos.map((d) => ({ url: `/api/uploads/${d.nombre}`, tipo: d.lugar }));
+  return { leido, dibujos };
+}
 
 const args = process.argv.slice(2);
 const hora = () => new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota', hour12: false });
@@ -66,15 +181,26 @@ if (args[0] === '--probar') {
     console.error('Uso: npm run fichas:probar -- "C:\\ruta\\11978(60891).xls" [otro.xls …]');
     process.exit(1);
   }
+  // Los dibujos se dejan como PNG en esta carpeta para mirarlos.
+  const carpetaDibujos = path.join(os.tmpdir(), 'fichas-probar-dibujos');
+  fs.mkdirSync(carpetaDibujos, { recursive: true });
   for (const a of archivos) {
-    const r = leerFichaExcel(await fsp.readFile(a), path.basename(a));
+    const { leido, dibujos } = await leerTodo(await fsp.readFile(a), path.basename(a));
     console.log(`\n═══ ${path.basename(a)} ═══`);
-    console.log(JSON.stringify(r, null, 2));
+    console.log(JSON.stringify(leido, null, 2));
+    dibujos.forEach((d, i) => {
+      const f = path.join(carpetaDibujos, `${path.basename(a, path.extname(a))}-${i + 1}-${d.lugar}.${d.nombre.split('.').pop()}`);
+      fs.writeFileSync(f, d.datos);
+      console.log(`dibujo ${i + 1} (${d.lugar}): ${f} · ${(d.datos.length / 1024).toFixed(0)} KB`);
+    });
   }
+  convertidor?.ps.stdin.end();
   process.exit(0);
 }
 
 const HISTORICO = args.includes('--historico');
+// --forzar: vuelve a leer todos los archivos aunque no hayan cambiado (ej. para agregar los dibujos a las ya cargadas).
+const FORZAR = args.includes('--forzar');
 const CARPETA = process.env.FICHAS_CARPETA || '\\\\Trazos3\\FICHAS';
 const CADA = Math.max(15, Number(process.env.FICHAS_CADA) || 60) * 1000;
 const PUERTO_UNICO = 47632; // evita que corran dos agentes de fichas en el mismo PC
@@ -145,8 +271,6 @@ async function archivosDeLaCarpeta() {
   return lista;
 }
 
-const sha1 = (buf) => crypto.createHash('sha1').update(buf).digest('hex');
-
 let primeraVez = true;
 let trabajando = false;
 async function revisar() {
@@ -174,7 +298,7 @@ async function revisar() {
         }
         const cambiados = archivos.filter((a) => {
           const c = b.conocidos.get(a.archivo);
-          return !c || c.modificado !== a.modificado.getTime();
+          return FORZAR || !c || c.modificado !== a.modificado.getTime();
         });
         if (!cambiados.length) {
           if (b.error) log(`${b.nombre}: conexión recuperada.`);
@@ -195,7 +319,12 @@ async function revisar() {
           const hash = sha1(buf);
           let r;
           try {
-            r = await importarFicha(b.db, { archivo: a.archivo, modificado: a.modificado, hash, leido: leerFichaExcel(buf, a.archivo), historico: HISTORICO });
+            const { leido, dibujos } = await leerTodo(buf, a.archivo);
+            // Los dibujos van a la tabla de imágenes (si ya estaban, no se repiten).
+            if (dibujos.length) {
+              await b.db.imagen.createMany({ data: dibujos.map((d) => ({ nombre: d.nombre, tipo: d.tipo, datos: d.datos })), skipDuplicates: true });
+            }
+            r = await importarFicha(b.db, { archivo: a.archivo, modificado: a.modificado, hash, leido, historico: HISTORICO, forzar: FORZAR });
           } catch (e) {
             r = { accion: 'error', error: String(e?.message || e).split('\n').filter(Boolean).pop() };
           }
@@ -236,6 +365,7 @@ const cerrar = async () => {
   process.exit(0);
 };
 if (HISTORICO) {
+  convertidor?.ps.stdin.end();
   log('Carga inicial terminada. Ahora deja corriendo "npm run fichas:instalar" para que las OP nuevas lleguen solas.');
   await cerrar();
 }
