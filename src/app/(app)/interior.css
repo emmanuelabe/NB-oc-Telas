@@ -568,6 +568,7 @@
 .ficha-impresa .ft-tabla th, .ficha-impresa .ft-tabla td { border: 1px solid #000; padding: 1px 4px; text-align: center; vertical-align: middle;
   font-weight: 400; background: none; color: #000; text-transform: none; letter-spacing: 0; white-space: normal; }
 .ficha-impresa .ft-tabla tr { background: none; }
+.ficha-impresa .ft-tabla tbody td, .ficha-impresa .ft-tabla tbody th { height: 1.45em; }
 .ficha-impresa .ft-tabla thead th, .ficha-impresa .ft-tabla tbody th { font-weight: 700; font-size: .9em; }
 .ficha-impresa .ft-tabla th.ft-izq { text-align: left; }
 .ft-tabla .ft-izq { text-align: left; }
@@ -583,10 +584,10 @@
 .ft-muestras-fotos img { height: 70px; width: auto; max-width: 150px; object-fit: cover; }
 .ft-dibujos { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #000; margin-top: 4px; }
 .ft-dibujos > div { display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative;
-  padding: 1.2em .5rem .5rem; min-height: 12em; }
+  padding: 1.2em .5rem .5rem; min-height: 440px; }
 .ft-dibujos > div + div { border-left: 1px solid #000; }
 .ft-dibujos .ft-rotulo { position: absolute; top: 2px; left: 4px; }
-.ft-dibujos img { max-width: 100%; max-height: 320px; object-fit: contain; }
+.ft-dibujos img { max-width: 100%; max-height: 440px; object-fit: contain; }
 .ft-tallas th.ft-izq { width: 18%; }
 .ft-telas tbody th { width: 18%; }
 .ft-precios { width: 70%; margin: 4px 0 0 13%; }
@@ -594,7 +595,8 @@
 /* Versión para imprimir en una sola hoja carta (UnaHoja la pone justo antes de imprimir y, si no cabe,
    la achica). */
 .ficha-impresa.imprimiendo { border: 0; border-radius: 0; padding: 0; font-size: 8.5pt; overflow: visible; }
-.ficha-impresa.imprimiendo .ft-dibujos img { max-height: 85mm; }
+.ficha-impresa.imprimiendo .ft-dibujos > div { min-height: 118mm; }
+.ficha-impresa.imprimiendo .ft-dibujos img { max-height: 118mm; }
 .ficha-impresa.imprimiendo .ft-muestras-fotos img { height: 16mm; }
 @media print {
   @page ficha { size: letter portrait; margin: 8mm; }
