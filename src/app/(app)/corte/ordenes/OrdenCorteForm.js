@@ -24,6 +24,7 @@ import { calcularUso } from '@/modules/salidas-rollo/saldo';
 import { leerCodigoQr, slugTipo } from '@/lib/reglas';
 // La misma cámara del escáner de Telas (lee el QR con la cámara del celular o del computador).
 import { Camara, avisar } from '@/app/(app)/telas/escanear/EscanerInventario';
+import { sinStock } from '@/lib/stock-tela';
 
 const aTexto = (v) => (v === null || v === undefined ? '' : String(v));
 const colorVacio = (tela = '') => ({ tela, color: '', rollo: '', tallas: {}, observacion: '' });
@@ -191,6 +192,16 @@ export default function OrdenCorteForm({
   // Telas (referencia + color) de todas las telas escogidas para la orden.
   const telasDeOrden = (opciones.catalogo ?? []).filter((t) => d.telas.includes(t.referencia));
   const coloresDe = (ref) => [...new Set(telasDeRef(ref).map((t) => t.color))];
+  // Sin nada en bodega (ni metros ni rollos) en ninguno de sus colores.
+  const sinStockRef = (ref) => telasDeRef(ref).length > 0 && telasDeRef(ref).every((t) => sinStock(t));
+  // Si ya hay rollos de esa tela en la hoja, la tela salió de bodega para esta orden: no se avisa.
+  const conRollosEnHoja = (ref) => d.tendidos.some((t) => t.tela === ref && t.rollos?.length);
+  // Una tela en un color (o sin color) sin nada en bodega.
+  const sinStockColor = (ref, color) => {
+    const t = telasDeRef(ref).find((x) => x.color === (color ?? ''));
+    return Boolean(t) && sinStock(t);
+  };
+  const SIN_STOCK = ' — No hay stock en bodega';
 
   /**
    * Cambia las telas de la orden. Al agregar una tela se agrega al tendido una fila por cada color
@@ -670,6 +681,7 @@ export default function OrdenCorteForm({
                 <span key={t} className="chip-tela">
                   {t}
                   <span className="nota"> ({coloresDe(t).filter(Boolean).join(', ') || 'sin color'})</span>
+                  {sinStockRef(t) && !conRollosEnHoja(t) && <span className="aviso-stock">⚠ No hay stock en bodega</span>}
                   <button type="button" className="quitar-trazo" aria-label={`Quitar la tela ${t}`}
                     onClick={() => ponerTelas(d.telas.filter((x) => x !== t))}>✕</button>
                 </span>
@@ -684,7 +696,7 @@ export default function OrdenCorteForm({
                 {opciones.telas
                   .filter((t) => !d.telas.includes(t))
                   .map((t) => (
-                    <option key={t} value={t}>{t}</option>
+                    <option key={t} value={t}>{t}{sinStockRef(t) ? ' — No hay stock en bodega' : ''}</option>
                   ))}
               </select>
             </div>
@@ -883,9 +895,12 @@ export default function OrdenCorteForm({
                       onChange={(e) => cambiarFila('colores', i, { color: e.target.value })}>
                       <option value="">{c.tela ? 'Color…' : '—'}</option>
                       {[...coloresDe(c.tela), ...(c.color && !coloresDe(c.tela).includes(c.color) ? [c.color] : [])].map((col) => (
-                        <option key={col || '(sin color)'} value={col}>{col || '(sin color)'}</option>
+                        <option key={col || '(sin color)'} value={col}>{col || '(sin color)'}{sinStockColor(c.tela, col) ? SIN_STOCK : ''}</option>
                       ))}
                     </select>
+                    {c.tela && c.color && !c.rollo && sinStockColor(c.tela, c.color) && !conRollosEnHoja(c.tela) && (
+                      <span className="aviso-stock">⚠ No hay stock en bodega</span>
+                    )}
                     {c.rollo && <div className="nota">Rollo {c.rollo}</div>}
                   </td>
                   {TALLAS_CORTE.map((t) => (
@@ -1063,10 +1078,13 @@ export default function OrdenCorteForm({
                             : []),
                         ].map((x) => (
                           <option key={`${x.referencia}|${x.color}`} value={`${x.referencia}|${x.color}`}>
-                            {nombreTela(x.referencia, x.color)}
+                            {nombreTela(x.referencia, x.color)}{sinStockColor(x.referencia, x.color) ? SIN_STOCK : ''}
                           </option>
                         ))}
                       </select>
+                      {t.tela && !t.rollos.length && sinStockColor(t.tela, t.color) && (
+                        <span className="aviso-stock">⚠ No hay stock en bodega</span>
+                      )}
                     </td>
                     <td className="celda-rollos">
                       {t.rollos.map((r, k) => {

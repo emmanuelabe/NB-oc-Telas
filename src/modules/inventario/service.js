@@ -141,3 +141,28 @@ export async function pedidosDeTelas(telaIds, limite = 100) {
     })),
   }));
 }
+
+/**
+ * Lo que hay en bodega de cada tela activa (referencia + color): los metros de sus rollos con QR más
+ * el saldo sin QR (kárdex del Drive), igual que en Inventario de telas. Los rollos que están en corte
+ * no cuentan. [{ id, referencia, color, metros, rollos }]
+ */
+export async function existenciasTelas() {
+  const [telas, conQr, sinQr] = await Promise.all([
+    prisma.tela.findMany({ where: { activa: true }, select: { id: true, referencia: true, color: true } }),
+    prisma.$queryRaw`
+      SELECT t.id, COUNT(esc.id)::int AS rollos, COALESCE(SUM(${METROS_ROLLO}), 0)::float AS metros
+      ${desdeInventario(null)}
+      GROUP BY t.id`,
+    prisma.$queryRaw`SELECT tela_id AS id, COALESCE(SUM(metros), 0)::float AS metros FROM movimientos_tela GROUP BY tela_id`,
+  ]);
+  const qr = new Map(conQr.map((c) => [c.id, c]));
+  const saldo = new Map(sinQr.map((s) => [s.id, s.metros]));
+  return telas.map((t) => ({
+    id: t.id,
+    referencia: t.referencia,
+    color: t.color ?? '',
+    metros: redondear(Math.max(0, saldo.get(t.id) ?? 0) + (qr.get(t.id)?.metros ?? 0)),
+    rollos: qr.get(t.id)?.rollos ?? 0,
+  }));
+}

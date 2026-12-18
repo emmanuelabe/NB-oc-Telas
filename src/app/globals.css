@@ -981,3 +981,10 @@ main img { cursor: zoom-in; }
 .fila-escaneos { display: flex; flex-wrap: wrap; gap: .3rem; margin: .3rem 0 0; }
 .fila-escaneo { padding: .1rem .45rem; border-radius: 999px; background: #fff4d6; }
 .fila-escaneo.ok { background: #e3f6e8; }
+/* ¿Hay tela en bodega para la orden? */
+.etiqueta.stock { white-space: nowrap; }
+.etiqueta.stock.SIN_STOCK { background: #fdecea; color: var(--error); }
+.etiqueta.stock.FALTA { background: #fff5e0; color: var(--aviso); }
+.etiqueta.stock.HAY, .etiqueta.stock.SIN_CALCULO { background: #e8f5ec; color: var(--ok); }
+.etiqueta.stock.NO_CATALOGO { background: #eee; color: #666; }
+.aviso-stock { display: block; margin-top: .2rem; color: var(--error); font-weight: 700; font-size: .85rem; }

@@ -16,6 +16,9 @@ import RollosExtendido from './RollosExtendido';
 import { BotonFinalizar, BotonAnular } from './Cierre';
 import FichaImpresa from './ficha/FichaImpresa';
 import { marcarFichasVistas } from '@/modules/fichas-nuevas/service';
+import { existenciasTelas } from '@/modules/inventario/service';
+import { telaParaOrden } from '@/lib/stock-tela';
+import TelaEnBodega from './TelaEnBodega';
 
 export const metadata = { title: 'Orden de trabajo · Nauty Blue' };
 
@@ -56,6 +59,9 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
   const extendido = o.subprocesos.find((s) => s.tipo === 'EXTENDIDO');
   const extendidoAbierto = !['SIN_INICIAR', 'BLOQUEADO'].includes(estadoSubproceso(extendido, o.subprocesos));
   const lista = cortadores.map((c) => ({ id: c.id, nombre: c.nombre, cargo: c.cargo }));
+  // ¿Hay tela? Antes de iniciar y hasta que empiece el Extendido (después los rollos ya salieron de bodega).
+  const verStock = o.estado === 'PENDIENTE' || (enProceso && !extendido?.iniciadoEn);
+  const stock = verStock ? telaParaOrden(o, await existenciasTelas()) : [];
 
   return (
     <>
@@ -124,6 +130,8 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
           </form>
         </div>
       )}
+
+      {stock.length > 0 && <TelaEnBodega filas={stock} />}
 
       {conTiempos && (
         <div className="tarjeta">

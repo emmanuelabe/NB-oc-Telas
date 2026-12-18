@@ -16,6 +16,8 @@ import {
 import { tableroTrabajo } from '@/modules/ordenes-trabajo/service';
 import { iniciarOrdenTrabajoAction } from '@/modules/ordenes-trabajo/actions';
 import TiempoVivo from './TiempoVivo';
+import { existenciasTelas } from '@/modules/inventario/service';
+import { telaParaOrden, resumenStock, TEXTO_STOCK } from '@/lib/stock-tela';
 
 export const metadata = { title: 'Órdenes de trabajo · Nauty Blue' };
 
@@ -24,6 +26,9 @@ export default async function TableroTrabajoPage({ searchParams }) {
   const sp = await searchParams;
   const busqueda = typeof sp?.q === 'string' ? sp.q.trim() : '';
   const { pendientes, enProceso, finalizadas, historicas } = await tableroTrabajo({ busqueda });
+  // ¿Hay tela en bodega para cada pendiente? (por las telas de su ficha)
+  const catalogo = pendientes.length ? await existenciasTelas() : [];
+  const stockDe = (o) => resumenStock(telaParaOrden(o, catalogo));
   // Si se buscó y salió una sola orden, se abre de una con su ficha técnica.
   const todas = [...pendientes, ...enProceso, ...finalizadas, ...historicas];
   if (busqueda && todas.length === 1) redirect(`/corte/trabajo/${todas[0].id}`);
@@ -125,6 +130,7 @@ export default async function TableroTrabajoPage({ searchParams }) {
                 <th>Referencia</th>
                 <th>Descripción</th>
                 <th>Montada</th>
+                <th>Tela en bodega</th>
                 <th></th>
               </tr>
             </thead>
@@ -138,6 +144,9 @@ export default async function TableroTrabajoPage({ searchParams }) {
                   <td data-label="Montada">
                     {formatoFechaHora(o.archivoModificado ?? o.creadoEn)}
                     {o.origen !== 'MANUAL' && <div className="nota">desde Excel de Diseño</div>}
+                  </td>
+                  <td data-label="Tela en bodega">
+                    <EstadoStock resumen={stockDe(o)} ordenId={o.id} />
                   </td>
                   <td className="celda-accion">
                     <div className="acciones-fila">
@@ -224,5 +233,17 @@ export default async function TableroTrabajoPage({ searchParams }) {
         </>
       )}
     </>
+  );
+}
+
+/** Etiqueta de la lista de pendientes: el peor estado de las telas de la ficha. */
+function EstadoStock({ resumen, ordenId }) {
+  if (!resumen) return <span className="nota">La ficha no trae telas</span>;
+  const varias = resumen.n > 1 ? ` (${resumen.n} telas)` : '';
+  const texto = resumen.estado === 'FALTA' ? 'No alcanza' : TEXTO_STOCK[resumen.estado];
+  return (
+    <Link href={`/corte/trabajo/${ordenId}#tela-bodega`} className={`etiqueta stock ${resumen.estado}`}>
+      {texto}{resumen.estado === 'HAY' ? '' : varias}
+    </Link>
   );
 }
