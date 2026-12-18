@@ -78,31 +78,32 @@ function textoPie(f) {
 const BORDE = '#555555';
 const FONDO_TITULO = '#F3E5EE';
 const FONDO_CORTE = '#FFF8FC';
-const lineasTabla = {
+/** Bordes de las tablas; `apretado` quita espacio dentro de las celdas para que quepa en una hoja. */
+const lineas = (apretado = false) => ({
   hLineColor: () => BORDE,
   vLineColor: () => BORDE,
   hLineWidth: () => 0.7,
   vLineWidth: () => 0.7,
   paddingLeft: () => 3,
   paddingRight: () => 3,
-  paddingTop: () => 2,
-  paddingBottom: () => 2,
-};
+  paddingTop: () => (apretado ? 0.6 : 2),
+  paddingBottom: () => (apretado ? 0.6 : 2),
+});
 const casillaPdf = (titulo, valor, tamano = 9) => ({
   stack: [
     { text: titulo.toUpperCase(), fontSize: 6.5, bold: true, color: '#444444' },
     { text: valor || ' ', fontSize: tamano, margin: [0, 1, 0, 0] },
   ],
 });
-const filaCasillas = (casillas, widths) => ({
+const filaCasillas = (casillas, widths, apretado) => ({
   table: { widths: widths ?? casillas.map(() => '*'), body: [casillas] },
-  layout: lineasTabla,
+  layout: lineas(apretado),
   margin: [0, -0.7, 0, 0],
 });
 const tituloCol = (t, num) => ({ text: t.toUpperCase(), bold: true, fontSize: 6.5, fillColor: FONDO_TITULO, alignment: num ? 'right' : 'left' });
 
 /** Tabla de la ficha en PDF: títulos con fondo y filas con borde. */
-function tablaPdfFicha(columnas, filas, { widths, fondo = () => null, letra = 8 } = {}) {
+function tablaPdfFicha(columnas, filas, { widths, fondo = () => null, letra = 8, apretado = false } = {}) {
   return {
     table: {
       headerRows: 1,
@@ -120,7 +121,7 @@ function tablaPdfFicha(columnas, filas, { widths, fondo = () => null, letra = 8 
         ),
       ],
     },
-    layout: lineasTabla,
+    layout: lineas(apretado),
     margin: [0, -0.7, 0, 0],
   };
 }
@@ -153,85 +154,123 @@ export async function pdfFichaTecnica(f, { conPrecios = false } = {}) {
   const deCorte = new Set([4, 5, 6, 8, 9]);
 
   const anchoImagenes = ANCHO_UTIL - 8;
-  const contenido = [
-    {
-      table: {
-        widths: [125, '*', 70],
-        body: [
-          [
-            { image: 'logo', width: 115, margin: [0, 3, 0, 0] },
-            { text: 'FICHA TÉCNICA / ORDEN DE TRABAJO', bold: true, fontSize: 13, alignment: 'center', margin: [0, 9, 0, 0] },
-            { stack: [{ text: 'N°', fontSize: 7, bold: true }, { text: f.op, fontSize: 15, bold: true, color: color(ROSA) }], alignment: 'center' },
-          ],
-        ],
-      },
-      layout: { ...lineasTabla, hLineWidth: () => 1.2, vLineWidth: () => 1.2, hLineColor: () => '#333333', vLineColor: () => '#333333' },
-    },
-    filaCasillas([casillaPdf('Referencia', f.referencia, 12), casillaPdf('Fecha', fechaCorta(f.fecha)), casillaPdf('PLU', f.plu)], ['40%', '30%', '30%']),
-    filaCasillas([casillaPdf('Molde', f.molde), casillaPdf('Estado', ESTADOS_TRABAJO[f.estado] ?? f.estado)]),
-    filaCasillas([casillaPdf('Descripción de diseño', f.descripcion)]),
-    filaCasillas([casillaPdf('Instrucción de lavado', f.lavado)]),
-    filaCasillas([casillaPdf('Hilos', f.hilos)]),
-    tablaPdfFicha(columnasInsumo, insumos, { widths: ['*', 60, 48, ...f.tallas.map(() => 34)] }),
-    filaCasillas([casillaPdf('Procesos', f.procesos), casillaPdf('Marquilla', f.marquilla)]),
-    filaCasillas([casillaPdf('Especificaciones', f.especificaciones)]),
-    {
-      table: {
-        widths: ['38%', '62%'],
-        dontBreakRows: true,
-        body: [
-          [
-            {
-              stack: [
-                { text: 'MUESTRAS TELAS', fontSize: 6.5, bold: true, color: '#444444', margin: [0, 0, 0, 3] },
-                muestras.length
-                  ? { columns: muestras.slice(0, 6).map((m) => ({ image: clave(m), fit: [62, 62], width: 66 })), columnGap: 3 }
-                  : { text: 'Sin muestras', fontSize: 8, color: color(GRIS) },
-              ],
-            },
-            {
-              stack: [
-                { text: 'FRENTE / ESPALDA', fontSize: 6.5, bold: true, color: '#444444', margin: [0, 0, 0, 3] },
-                dibujos.length
-                  ? {
-                      columns: dibujos.map((d) => ({
-                        stack: [
-                          { image: clave(d), fit: [(anchoImagenes * 0.62) / dibujos.length - 10, 175], alignment: 'center' },
-                          { text: d.tipo === 'frente' ? 'FRENTE' : 'ESPALDA', fontSize: 6.5, bold: true, alignment: 'center' },
-                        ],
-                      })),
-                    }
-                  : { text: 'Sin dibujos', fontSize: 8, color: color(GRIS) },
-              ],
-            },
-          ],
-        ],
-      },
-      layout: lineasTabla,
-      margin: [0, -0.7, 0, 0],
-    },
-    tablaPdfFicha(columnasTalla, filasTalla, {
-      widths: [80, ...f.tallas.map(() => '*'), 45],
-      fondo: (_c, k, r) => (r.corte && k > 0 ? FONDO_CORTE : k === 0 ? '#FAF5F8' : null),
-    }),
-    tablaPdfFicha(COLUMNAS_TELA, telas, {
-      widths: ['*', 38, 48, 46, 42, 34, 46, 34, 38, 52],
-      letra: 7.5,
-      fondo: (_c, k) => (deCorte.has(k) ? FONDO_CORTE : null),
-    }),
-  ];
-  if (conPrecios) contenido.push({ ...tablaPdfFicha(COLUMNAS_PRECIO, f.precios?.length ? f.precios : telas, { widths: ['*', 80, 80, 90] }), margin: [0, 6, 0, 0] });
   const pie = textoPie(f);
-  if (pie) contenido.push({ text: pie, fontSize: 8, margin: [0, 6, 0, 0] });
+  // a: versión apretada (menos espacio en las celdas); altoDibujo: alto máximo de frente y espalda.
+  const armar = ({ altoDibujo, a }) => {
+    const contenido = [
+      {
+        table: {
+          widths: [125, '*', 70],
+          body: [
+            [
+              { image: 'logo', width: 115, margin: [0, 3, 0, 0] },
+              { text: 'FICHA TÉCNICA / ORDEN DE TRABAJO', bold: true, fontSize: 13, alignment: 'center', margin: [0, 9, 0, 0] },
+              { stack: [{ text: 'N°', fontSize: 7, bold: true }, { text: f.op, fontSize: 15, bold: true, color: color(ROSA) }], alignment: 'center' },
+            ],
+          ],
+        },
+        layout: { ...lineas(a), hLineWidth: () => 1.2, vLineWidth: () => 1.2, hLineColor: () => '#333333', vLineColor: () => '#333333' },
+      },
+      filaCasillas([casillaPdf('Referencia', f.referencia, 12), casillaPdf('Fecha', fechaCorta(f.fecha)), casillaPdf('PLU', f.plu)], ['40%', '30%', '30%'], a),
+      filaCasillas([casillaPdf('Molde', f.molde), casillaPdf('Estado', ESTADOS_TRABAJO[f.estado] ?? f.estado)], undefined, a),
+      filaCasillas([casillaPdf('Descripción de diseño', f.descripcion)], undefined, a),
+      filaCasillas([casillaPdf('Instrucción de lavado', f.lavado)], undefined, a),
+      filaCasillas([casillaPdf('Hilos', f.hilos)], undefined, a),
+      tablaPdfFicha(columnasInsumo, insumos, { widths: ['*', 60, 48, ...f.tallas.map(() => 34)], apretado: a }),
+      filaCasillas([casillaPdf('Procesos', f.procesos), casillaPdf('Marquilla', f.marquilla)], undefined, a),
+      filaCasillas([casillaPdf('Especificaciones', f.especificaciones)], undefined, a),
+      {
+        table: {
+          widths: ['38%', '62%'],
+          dontBreakRows: true,
+          body: [
+            [
+              {
+                stack: [
+                  { text: 'MUESTRAS TELAS', fontSize: 6.5, bold: true, color: '#444444', margin: [0, 0, 0, 3] },
+                  muestras.length
+                    ? { columns: muestras.slice(0, 6).map((m) => ({ image: clave(m), fit: [62, 62], width: 66 })), columnGap: 3 }
+                    : { text: 'Sin muestras', fontSize: 8, color: color(GRIS) },
+                ],
+              },
+              {
+                stack: [
+                  { text: 'FRENTE / ESPALDA', fontSize: 6.5, bold: true, color: '#444444', margin: [0, 0, 0, 3] },
+                  dibujos.length
+                    ? {
+                        columns: dibujos.map((d) => ({
+                          stack: [
+                            { image: clave(d), fit: [(anchoImagenes * 0.62) / dibujos.length - 10, altoDibujo], alignment: 'center' },
+                            { text: d.tipo === 'frente' ? 'FRENTE' : 'ESPALDA', fontSize: 6.5, bold: true, alignment: 'center' },
+                          ],
+                        })),
+                      }
+                    : { text: 'Sin dibujos', fontSize: 8, color: color(GRIS) },
+                ],
+              },
+            ],
+          ],
+        },
+        layout: lineas(a),
+        margin: [0, -0.7, 0, 0],
+      },
+      tablaPdfFicha(columnasTalla, filasTalla, {
+        widths: [80, ...f.tallas.map(() => '*'), 45],
+        apretado: a,
+        fondo: (_c, k, r) => (r.corte && k > 0 ? FONDO_CORTE : k === 0 ? '#FAF5F8' : null),
+      }),
+      tablaPdfFicha(COLUMNAS_TELA, telas, {
+        widths: ['*', 38, 48, 46, 42, 34, 46, 34, 38, 52],
+        letra: 7.5,
+        apretado: a,
+        fondo: (_c, k) => (deCorte.has(k) ? FONDO_CORTE : null),
+      }),
+    ];
+    if (conPrecios) contenido.push({ ...tablaPdfFicha(COLUMNAS_PRECIO, f.precios?.length ? f.precios : telas, { widths: ['*', 80, 80, 90], apretado: a }), margin: [0, a ? 3 : 6, 0, 0] });
+    if (pie) contenido.push({ text: pie, fontSize: 8, margin: [0, a ? 3 : 6, 0, 0] });
+    return contenido;
+  };
 
-  return generarPdf({
-    nombreReporte: NOMBRE,
-    asunto: `OP ${f.op} · Ref. ${f.referencia}`,
-    pie: `OP ${f.op} · Ref. ${f.referencia}`,
-    contenido,
-    imagenes: extra,
-  });
+  // La ficha va en una sola hoja: si no cabe, se aprietan las celdas y se achican los dibujos poco a poco.
+  // e: tamaño de la letra (1 = normal).
+  const intentos = [
+    { altoDibujo: 175, a: false, e: 1 },
+    { altoDibujo: 175, a: true, e: 1 },
+    { altoDibujo: 145, a: true, e: 1 },
+    { altoDibujo: 145, a: true, e: 0.9 },
+    { altoDibujo: 115, a: true, e: 0.9 },
+    { altoDibujo: 115, a: true, e: 0.8 },
+    { altoDibujo: 90, a: true, e: 0.8 },
+    { altoDibujo: 90, a: true, e: 0.7 },
+    { altoDibujo: 70, a: true, e: 0.6 },
+  ];
+  let pdf;
+  for (const intento of intentos) {
+    pdf = await generarPdf({
+      nombreReporte: NOMBRE,
+      asunto: `OP ${f.op} · Ref. ${f.referencia}`,
+      pie: `OP ${f.op} · Ref. ${f.referencia}`,
+      contenido: letraA(armar(intento), intento.e),
+      imagenes: extra,
+    });
+    if (paginasPdf(pdf) <= 1) break;
+  }
+  return pdf;
 }
+
+/** Cambia el tamaño de todas las letras del contenido (e: 0,8 = 80 %). */
+function letraA(nodo, e) {
+  if (e === 1) return nodo;
+  if (Array.isArray(nodo)) return nodo.map((n) => letraA(n, e));
+  if (!nodo || typeof nodo !== 'object' || Buffer.isBuffer(nodo)) return nodo;
+  const copia = Object.fromEntries(Object.entries(nodo).map(([k, v]) => [k, typeof v === 'function' ? v : letraA(v, e)]));
+  if (typeof copia.fontSize === 'number') copia.fontSize *= e;
+  else if (typeof copia.text === 'string') copia.fontSize = 9 * e;
+  return copia;
+}
+
+/** Cuántas hojas tiene un PDF ya generado. */
+const paginasPdf = (buffer) => (buffer.toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length;
 
 // ---------------------------------------------------------------- Excel
 
