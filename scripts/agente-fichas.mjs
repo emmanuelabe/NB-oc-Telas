@@ -16,6 +16,7 @@
 //                                        Trazos3\lectorot en el Administrador de credenciales de Windows)
 //   FICHAS_BASES=DATABASE_URL           (opcional: bases a llenar, separadas por coma; como IMPRESION_BASES)
 //   FICHAS_CADA=60                      (opcional: segundos entre revisiones)
+//   FICHAS_PARALELO=6                   (opcional: fichas que se procesan a la vez)
 // Debe correr en un solo PC a la vez.
 import * as modulo from 'node:module';
 import { spawn } from 'node:child_process';
@@ -71,41 +72,47 @@ const nombreDibujo = (datos, ext) => {
   return `${PREFIJO_DIBUJO}${h.slice(0, 4)}-${h.slice(4, 8)}-${h.slice(8, 12)}-${h.slice(12, 24)}.${ext}`;
 };
 
-/** PowerShell abierto que convierte EMF/WMF/BMP a PNG (uno a la vez, en orden). */
-let convertidor = null;
+/** PowerShell abiertos que convierten EMF/WMF/BMP a PNG (cada uno, uno a la vez y en orden). */
+const PARALELO = Math.min(16, Math.max(1, Number(process.env.FICHAS_PARALELO) || 6));
+const convertidores = [];
+function nuevoConvertidor() {
+  const ps = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(RAIZ, 'scripts', 'dibujo-a-png.ps1')], {
+    stdio: ['pipe', 'pipe', 'ignore'],
+    windowsHide: true,
+  });
+  const c = { ps, pendientes: [], resto: '' };
+  ps.stdout.setEncoding('utf8');
+  ps.stdout.on('data', (t) => {
+    c.resto += t;
+    let i;
+    while ((i = c.resto.indexOf('\n')) >= 0) {
+      const linea = c.resto.slice(0, i).trim();
+      c.resto = c.resto.slice(i + 1);
+      c.pendientes.shift()?.(linea);
+    }
+  });
+  ps.on('exit', () => {
+    const k = convertidores.indexOf(c);
+    if (k >= 0) convertidores.splice(k, 1);
+    for (const f of c.pendientes) f('error: se cerró el convertidor de dibujos');
+    c.pendientes = [];
+  });
+  convertidores.push(c);
+  return c;
+}
+const cerrarConvertidores = () => { for (const c of convertidores) c.ps.stdin.end(); };
 function convertir(entrada, salida) {
   if (process.platform !== 'win32') return Promise.resolve('error: los dibujos EMF solo se pueden convertir en Windows');
-  if (!convertidor) {
-    const ps = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(RAIZ, 'scripts', 'dibujo-a-png.ps1')], {
-      stdio: ['pipe', 'pipe', 'ignore'],
-      windowsHide: true,
-    });
-    convertidor = { ps, pendientes: [], resto: '' };
-    ps.stdout.setEncoding('utf8');
-    ps.stdout.on('data', (t) => {
-      const c = convertidor;
-      if (!c) return;
-      c.resto += t;
-      let i;
-      while ((i = c.resto.indexOf('\n')) >= 0) {
-        const linea = c.resto.slice(0, i).trim();
-        c.resto = c.resto.slice(i + 1);
-        c.pendientes.shift()?.(linea);
-      }
-    });
-    ps.on('exit', () => {
-      const c = convertidor;
-      convertidor = null;
-      for (const f of c?.pendientes ?? []) f('error: se cerró el convertidor de dibujos');
-    });
-  }
+  // El menos ocupado; se abren hasta PARALELO.
+  let c = convertidores.reduce((m, x) => (!m || x.pendientes.length < m.pendientes.length ? x : m), null);
+  if (!c || (c.pendientes.length > 0 && convertidores.length < PARALELO)) c = nuevoConvertidor();
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve('error: el dibujo tardó demasiado'), 60_000);
-    convertidor.pendientes.push((r) => {
+    c.pendientes.push((r) => {
       clearTimeout(timer);
       resolve(r);
     });
-    convertidor.ps.stdin.write(`${entrada}|${salida}|${ANCHO_DIBUJO}\n`);
+    c.ps.stdin.write(`${entrada}|${salida}|${ANCHO_DIBUJO}\n`);
   });
 }
 
@@ -125,6 +132,7 @@ function bmpDeDib(dib) {
  * Dibujos de la ficha listos para la base: [{ nombre, tipo, datos }] y los que no se pudieron pasar a
  * imagen (advertencias). El primero es el frente, el segundo la espalda; si hay más, van como muestras.
  */
+let numTemp = 0;
 async function dibujosListos(buf, hoja) {
   const lista = [];
   const avisos = [];
@@ -139,7 +147,7 @@ async function dibujosListos(buf, hoja) {
       continue;
     }
     fs.mkdirSync(TEMP, { recursive: true });
-    const base = path.join(TEMP, `${process.pid}-${sha1(d.datos).slice(0, 12)}`);
+    const base = path.join(TEMP, `${process.pid}-${++numTemp}-${sha1(d.datos).slice(0, 12)}`);
     const entrada = `${base}.${d.formato === 'dib' ? 'bmp' : d.formato}`;
     const salida = `${base}.png`;
     try {
@@ -194,7 +202,7 @@ if (args[0] === '--probar') {
       console.log(`dibujo ${i + 1} (${d.lugar}): ${f} · ${(d.datos.length / 1024).toFixed(0)} KB`);
     });
   }
-  convertidor?.ps.stdin.end();
+  cerrarConvertidores();
   process.exit(0);
 }
 
@@ -310,7 +318,9 @@ async function revisar() {
         let sinLeer = 0;
         let fallosSeguidos = 0;
         let carpetaPerdida = false;
-        for (const a of cambiados) {
+        // Varias fichas a la vez (FICHAS_PARALELO, 6 por defecto): leer por la red y guardar en Railway tarda.
+        let siguiente = 0;
+        const procesar = async (a) => {
           let buf;
           try {
             buf = await fsp.readFile(path.join(CARPETA, a.archivo));
@@ -324,12 +334,12 @@ async function revisar() {
               } catch {
                 carpetaPerdida = true;
                 log(`${b.nombre}: se perdió la carpeta ${CARPETA} (¿el PC de Diseño se apagó o salió de la red?). Se detiene esta vuelta; las que faltan se cargan cuando vuelva.`);
-                break;
+                return;
               }
             }
             // Abierto en Excel o guardándose: se intenta en la siguiente vuelta.
             if (!HISTORICO) log(`${a.archivo}: no se pudo leer ahora (${e?.code || e?.message}); se reintenta.`);
-            continue;
+            return;
           }
           fallosSeguidos = 0;
           const hash = sha1(buf);
@@ -354,7 +364,10 @@ async function revisar() {
           }
           const hechos = Object.values(cuenta).reduce((x, y) => x + y, 0);
           if (cambiados.length > 50 && hechos % 250 === 0) log(`  … ${hechos} de ${cambiados.length}`);
-        }
+        };
+        await Promise.all(Array.from({ length: Math.min(PARALELO, cambiados.length) }, async () => {
+          while (!carpetaPerdida && siguiente < cambiados.length) await procesar(cambiados[siguiente++]);
+        }));
         if (HISTORICO || cambiados.length > 5) {
           log(`${b.nombre}: listo en ${((Date.now() - inicio) / 1000).toFixed(0)} s · nuevas ${cuenta.nueva} · actualizadas ${cuenta.actualizada} · sin cambios ${cuenta.igual} · avisadas ${cuenta.avisada} · con error ${cuenta.error} · sin poder leer ${sinLeer}`);
         }
@@ -385,7 +398,7 @@ const cerrar = async () => {
   process.exit(process.exitCode ?? 0);
 };
 if (HISTORICO) {
-  convertidor?.ps.stdin.end();
+  cerrarConvertidores();
   if (process.exitCode) log('Carga inicial INCOMPLETA: se perdió la carpeta. Cuando vuelva, corre otra vez el mismo comando (salta las que ya están).');
   else log('Carga inicial terminada. Ahora deja corriendo "npm run fichas:instalar" para que las OP nuevas lleguen solas.');
   await cerrar();
