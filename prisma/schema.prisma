@@ -63,6 +63,7 @@ model Usuario {
   correccionesTramo         CorreccionTramo[]
   movimientosTela           MovimientoTela[]
   fichasVistas              FichaVista[]
+  suscripcionesPush         PushSuscripcion[]
 
   @@map("usuarios")
 }
@@ -261,6 +262,7 @@ model OrdenTrabajo {
   ordenCorte        OrdenCorte?        // hoja de corte con que se cierra
   salidasRollo      SalidaRollo[]      // rollos escaneados en Extendido (quedan en corte hasta anotar lo usado)
   vistas            FichaVista[]       // quién ya vio el aviso de ficha nueva
+  avisoPushEn       DateTime?          @map("aviso_push_en") // cuándo se mandó la notificación push de ficha nueva
 
   @@unique([op, referencia])
   @@index([estado])
@@ -280,6 +282,29 @@ model FichaVista {
   @@id([usuarioId, ordenTrabajoId])
   @@index([ordenTrabajoId])
   @@map("fichas_vistas")
+}
+
+// Celular, tablet o PC que aceptó las notificaciones push (suenan aunque la app esté cerrada).
+model PushSuscripcion {
+  id        Int      @id @default(autoincrement())
+  usuarioId Int      @map("usuario_id")
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String   @db.VarChar(200)
+  auth      String   @db.VarChar(100)
+  equipo    String?  @db.VarChar(300) // navegador del equipo (para saber cuál es)
+  creadoEn  DateTime @default(now()) @map("creado_en")
+
+  @@index([usuarioId])
+  @@map("push_suscripciones")
+}
+
+// Ajustes internos de la app (ej. las llaves de las notificaciones push, que se crean solas).
+model Ajuste {
+  clave String @id @db.VarChar(60)
+  valor String
+
+  @@map("ajustes")
 }
 
 // Un subproceso de una orden de trabajo. Su tiempo sale de los tramos de las personas que lo hacen.
