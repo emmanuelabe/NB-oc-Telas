@@ -325,7 +325,11 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
     }
     const mismaCantidad = precios.length === telas.length;
     precios.forEach((p, i) => {
-      let t = telas.find((x) => !x._precio && normal(x.tela) === normal(p.tela));
+      // Mismo nombre, o uno cortado del otro ("ALG CAIRO ESTAM" / "ALG CAIRO ESTAMP"), sin contar guiones ni espacios.
+      const clave = (x) => normal(x).replace(/[^A-Z0-9]/g, '');
+      const k = clave(p.tela);
+      let t = telas.find((x) => !x._precio && clave(x.tela) === k);
+      if (!t && k.length >= 6) t = telas.find((x) => { const kx = clave(x.tela); return !x._precio && kx.length >= 6 && (kx.startsWith(k) || k.startsWith(kx)); });
       if (!t && mismaCantidad && !telas[i]._precio) t = telas[i];
       if (!t) {
         t = { tela: corta(p.tela || 'Tela', 120), color: '', ancho: '', largoTrazo: '', promedioTeorico: '', promedioReal: '' };
