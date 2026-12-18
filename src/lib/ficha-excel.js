@@ -6,7 +6,6 @@
 // leerFichaExcel(buffer, nombreArchivo) → { ok: true, datos, advertencias } | { ok: false, error }
 // `datos` tiene la misma forma que guarda la página al escribir una orden de trabajo a mano.
 import XLSX from 'xlsx';
-import { formatoMoneda as formatoPeso } from '@/lib/formato';
 
 /** Nombre de archivo de una OP: "11978(60891).xls" → { op: '11978', referencia: '60891' }. */
 export function opDelNombre(nombre) {
@@ -304,8 +303,8 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
     let vacias = 0;
     for (let f = fh + 1; f < Math.min(filas.length, fh + 25); f++) {
       const nombre = txt(f, cNom);
-      const crudoPrecio = celda(f, cPrecio);
-      const precio = typeof crudoPrecio === 'number' ? formatoPeso(crudoPrecio) : txt(f, cPrecio);
+      // Tal cual está en el Excel (sin darle formato de pesos).
+      const precio = txt(f, cPrecio);
       const fechaCruda = cFecha !== null ? celda(f, cFecha) : null;
       const iso = fechaCruda !== null ? fechaDe(fechaCruda) : null;
       const fechaEntrada = iso ? iso.split('-').reverse().join('/') : cFecha !== null ? txt(f, cFecha) : '';
