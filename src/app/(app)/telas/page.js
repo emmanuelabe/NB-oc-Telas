@@ -5,7 +5,9 @@ import { cambiarFotoTelaAction, crearTelaAction, cambiarActivaTelaAction } from 
 import { formatoNumero, formatoMoneda, formatoFechaHora, ESTADOS_ORDEN, RESULTADOS_RECEPCION, resultadoTela, normalizarBusqueda } from '@/lib/formato';
 import { redondear } from '@/lib/reglas';
 import NuevaTelaForm from './NuevaTelaForm';
-import ListaTelas from './ListaTelas';
+import TablaTelas from './TablaTelas';
+import { listarTelasConInventario } from '@/modules/inventario/service';
+import { colorDe } from '@/lib/colores';
 import CambiarFoto from './CambiarFoto';
 import BotonActivaTela from './BotonActivaTela';
 import { qrRolloSvg, qrSinOcSvg, barrasRolloSvg, barrasSinOcSvg } from '@/lib/qr';
@@ -40,7 +42,15 @@ export default async function TelasPage({ searchParams }) {
   const editaUbicacion = sesion.rol !== 'CORTE';
   const sp = await searchParams;
 
-  const [categorias, provPorTela] = await Promise.all([listarCategoriasTelas(), proveedoresPorTela()]);
+  const [categorias, provPorTela, saldosTodos, conQr] = await Promise.all([
+    listarCategoriasTelas(),
+    proveedoresPorTela(),
+    saldosPorTela(null),
+    listarTelasConInventario(),
+  ]);
+  // Metros con QR en bodega por tela (rollo por rollo) y sin QR (lo del Drive y sus movimientos).
+  const metrosQr = new Map(conQr.flatMap((c) => c.colores.map((x) => [x.id, x.metros])));
+  const metrosDe = (id) => Math.max(0, saldosTodos[id]?.metros ?? 0) + (metrosQr.get(id) ?? 0);
   const elegida = categorias.find((c) => c.slug === texto(sp.tipo)) ?? null;
   const proveedor = texto(sp.prov);
   const busqueda = texto(sp.q).trim();
@@ -91,7 +101,7 @@ export default async function TelasPage({ searchParams }) {
         <Link href="/telas/escanear" className="boton">📷 Escáner</Link>
       </div>
       <p className="ayuda">
-        Escoge una tela para ver sus colores y sus pedidos. Una tela se identifica por su referencia y su color.
+        Busca una tela y tócala para ver sus colores, metros, rollos y movimientos. Una tela se identifica por su referencia y su color.
       </p>
       {puedeEditar && <NuevaTelaForm accion={crearTelaAction} />}
 
@@ -100,25 +110,67 @@ export default async function TelasPage({ searchParams }) {
           <p>No hay telas registradas.</p>
         </div>
       ) : (
-        <div className="inventario">
-          <ListaTelas
-            categorias={categorias.map((c) => ({
-              slug: c.slug,
-              nombre: c.nombre,
-              colores: c.colores.length,
-              busqueda: c.colores.flatMap((x) => [x.referencia, x.color ?? '']),
-              proveedores: [...new Set(c.colores.flatMap((x) => provPorTela[x.id] ?? []))],
-              inactiva: c.colores.every((x) => !x.activa),
-            }))}
-            elegida={elegida?.slug ?? null}
-            proveedor={proveedor}
-            busquedaInicial={busqueda}
-          />
+        <>
+          <div className={`inventario-b ${elegida ? 'con-panel' : ''}`}>
+            <TablaTelas
+              categorias={categorias.map((c) => {
+                const metros = c.colores.reduce((t, x) => t + metrosDe(x.id), 0);
+                return {
+                  slug: c.slug,
+                  nombre: c.nombre,
+                  metros: Math.round(metros * 100) / 100,
+                  materiales: [...new Set(c.colores.map((x) => x.material).filter(Boolean))],
+                  subtipos: [...new Set(c.colores.map((x) => x.subtipo).filter(Boolean))],
+                  ubicaciones: [...new Set(c.colores.flatMap((x) => saldosTodos[x.id]?.ubicaciones ?? []))],
+                  colores: c.colores.map((x) => ({ id: x.id, etiqueta: x.etiqueta })),
+                  busqueda: [
+                    ...c.colores.flatMap((x) => [x.referencia, x.color ?? '', x.uso ?? '', ...(saldosTodos[x.id]?.ubicaciones ?? [])]),
+                    ...c.colores.flatMap((x) => provPorTela[x.id] ?? []),
+                  ],
+                  inactiva: c.colores.every((x) => !x.activa),
+                };
+              })}
+              elegida={elegida?.slug ?? null}
+              busquedaInicial={busqueda}
+              proveedor={proveedor}
+            />
+            {elegida && (
+              <aside className="tarjeta panel-tela">
+                <h2>{elegida.nombre}</h2>
+                <div className="datos-tela">
+                  {[...new Set(elegida.colores.map((x) => x.material).filter(Boolean))].map((m) => (
+                    <span key={m} className={`tag-tejido tag-${m.toLowerCase()}`}>{MATERIALES[m]}</span>
+                  ))}
+                  {(() => {
+                    const ub = [...new Set(elegida.colores.flatMap((x) => saldosTodos[x.id]?.ubicaciones ?? []))];
+                    return ub.length ? <span className="nota">Ubic. {ub.slice(0, 3).join(' · ')}</span> : null;
+                  })()}
+                </div>
+                <div className="total-panel">{formatoNumero(redondear(elegida.colores.reduce((t, x) => t + metrosDe(x.id), 0)))} m</div>
+                <div className="nota" style={{ marginBottom: '.4rem' }}>
+                  {elegida.colores.length} color{elegida.colores.length === 1 ? '' : 'es'}
+                </div>
+                <ul className="colores-panel">
+                  {[...elegida.colores].sort((a, b) => metrosDe(b.id) - metrosDe(a.id)).map((x) => (
+                    <li key={x.id} className={colorElegido?.id === x.id ? 'activo' : ''}>
+                      <Link href={enlace(x.id)} scroll={false}>
+                        <span className="punto-color" style={{ background: colorDe(x.etiqueta) }} /> {x.etiqueta}
+                      </Link>
+                      <strong>{metrosDe(x.id) > 0.005 ? `${formatoNumero(redondear(metrosDe(x.id)))} m` : <span className="nota">Liquidado</span>}</strong>
+                    </li>
+                  ))}
+                </ul>
+                <div className="acciones-panel">
+                  <a href="#movimientos" className="boton pequeno">+ Registrar movimiento</a>
+                  <a href="#movimientos" className="boton secundario pequeno">Ver movimientos</a>
+                  <a href="#detalle-tela" className="boton secundario pequeno">Rollos y pedidos</a>
+                </div>
+              </aside>
+            )}
+          </div>
 
-          <div className="inventario-detalle">
-            {!elegida ? (
-              <div className="tarjeta vacio">← Escoge una tela para ver sus colores y pedidos.</div>
-            ) : (
+          <div className="inventario-detalle" id="detalle-tela">
+            {!elegida ? null : (
               <>
                 <div className="tarjeta">
                   <div className="encabezado" style={{ marginBottom: '.25rem' }}>
@@ -320,7 +372,7 @@ export default async function TelasPage({ searchParams }) {
                 </div>
 
                 <div className="encabezado" style={{ marginBottom: '.25rem' }}>
-                  <h2 style={{ margin: 0 }}>Inventario sin QR{colorElegido ? ` · ${colorElegido.etiqueta}` : ''}</h2>
+                  <h2 style={{ margin: 0 }} id="movimientos">Inventario sin QR{colorElegido ? ` · ${colorElegido.etiqueta}` : ''}</h2>
                 </div>
                 <div className="tarjeta">
                   <p className="nota" style={{ marginTop: 0 }}>
@@ -456,7 +508,7 @@ export default async function TelasPage({ searchParams }) {
               </>
             )}
           </div>
-        </div>
+        </>
       )}
     </>
   );
