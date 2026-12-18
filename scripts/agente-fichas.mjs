@@ -307,15 +307,31 @@ async function revisar() {
         }
         if (primeraVez || cambiados.length > 5) log(`${b.nombre}: ${cambiados.length} archivo(s) nuevos o cambiados…`);
         const cuenta = { nueva: 0, actualizada: 0, igual: 0, avisada: 0, error: 0 };
+        let sinLeer = 0;
+        let fallosSeguidos = 0;
+        let carpetaPerdida = false;
         for (const a of cambiados) {
           let buf;
           try {
             buf = await fsp.readFile(path.join(CARPETA, a.archivo));
           } catch (e) {
+            sinLeer++;
+            fallosSeguidos++;
+            // Varios fallos seguidos: puede que la carpeta (el PC de Diseño) se haya caído de la red.
+            if (fallosSeguidos >= 5) {
+              try {
+                await fsp.access(CARPETA);
+              } catch {
+                carpetaPerdida = true;
+                log(`${b.nombre}: se perdió la carpeta ${CARPETA} (¿el PC de Diseño se apagó o salió de la red?). Se detiene esta vuelta; las que faltan se cargan cuando vuelva.`);
+                break;
+              }
+            }
             // Abierto en Excel o guardándose: se intenta en la siguiente vuelta.
             if (!HISTORICO) log(`${a.archivo}: no se pudo leer ahora (${e?.code || e?.message}); se reintenta.`);
             continue;
           }
+          fallosSeguidos = 0;
           const hash = sha1(buf);
           let r;
           try {
@@ -340,7 +356,11 @@ async function revisar() {
           if (cambiados.length > 50 && hechos % 250 === 0) log(`  … ${hechos} de ${cambiados.length}`);
         }
         if (HISTORICO || cambiados.length > 5) {
-          log(`${b.nombre}: listo en ${((Date.now() - inicio) / 1000).toFixed(0)} s · nuevas ${cuenta.nueva} · actualizadas ${cuenta.actualizada} · sin cambios ${cuenta.igual} · avisadas ${cuenta.avisada} · con error ${cuenta.error}`);
+          log(`${b.nombre}: listo en ${((Date.now() - inicio) / 1000).toFixed(0)} s · nuevas ${cuenta.nueva} · actualizadas ${cuenta.actualizada} · sin cambios ${cuenta.igual} · avisadas ${cuenta.avisada} · con error ${cuenta.error} · sin poder leer ${sinLeer}`);
+        }
+        if (carpetaPerdida) {
+          if (HISTORICO) process.exitCode = 1;
+          throw new Error(`no se pudo leer la carpeta ${CARPETA}`);
         }
         b.error = null;
       } catch (e) {
@@ -362,11 +382,12 @@ await revisar();
 const cerrar = async () => {
   log('Agente de fichas detenido.');
   await Promise.allSettled(bases.map((b) => b.db.$disconnect()));
-  process.exit(0);
+  process.exit(process.exitCode ?? 0);
 };
 if (HISTORICO) {
   convertidor?.ps.stdin.end();
-  log('Carga inicial terminada. Ahora deja corriendo "npm run fichas:instalar" para que las OP nuevas lleguen solas.');
+  if (process.exitCode) log('Carga inicial INCOMPLETA: se perdió la carpeta. Cuando vuelva, corre otra vez el mismo comando (salta las que ya están).');
+  else log('Carga inicial terminada. Ahora deja corriendo "npm run fichas:instalar" para que las OP nuevas lleguen solas.');
   await cerrar();
 }
 setInterval(revisar, CADA);
