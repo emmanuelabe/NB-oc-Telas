@@ -182,9 +182,9 @@ model OrdenCorteTendidoRollo {
   tendido          OrdenCorteTendido @relation(fields: [tendidoId], references: [id], onDelete: Cascade)
   posicion         Int
   recepcionRolloId Int?              @map("recepcion_rollo_id")
-  recepcionRollo   RecepcionRollo?   @relation(fields: [recepcionRolloId], references: [id])
+  recepcionRollo   RecepcionRollo?   @relation(fields: [recepcionRolloId], references: [id], onDelete: Restrict)
   rolloSinOcId     Int?              @map("rollo_sin_oc_id")
-  rolloSinOc       RolloSinOc?       @relation(fields: [rolloSinOcId], references: [id])
+  rolloSinOc       RolloSinOc?       @relation(fields: [rolloSinOcId], references: [id], onDelete: Restrict)
 
   @@index([tendidoId])
   @@index([recepcionRolloId])

@@ -5,6 +5,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { redondear } from '@/lib/reglas';
+import { fechaHoy } from '@/lib/formato';
 
 /** Tipos que se registran a mano y quién puede registrar cada uno. */
 export const TIPOS_MOVIMIENTO = {
@@ -101,8 +102,8 @@ export async function registrarMovimiento(datos, usuarioId) {
       return { ok: false, error: `Esta tela solo tiene ${saldo} m sin QR. Revisa los metros o haz primero un ajuste.` };
     }
   }
-  const hoy = new Date();
-  const fecha = datos.fecha ?? new Date(Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()));
+  // Hoy en Colombia (el servidor de Railway está en UTC: después de las 7 p. m. ya sería "mañana").
+  const fecha = datos.fecha ?? new Date(`${fechaHoy()}T00:00:00Z`);
   // El precio de una salida es el último de la tela (para que el valor del inventario baje igual).
   let precioMetro = datos.precioMetro ?? null;
   if (precioMetro === null) precioMetro = (await saldosPorTela([datos.telaId]))[datos.telaId]?.ultimoPrecio ?? null;
