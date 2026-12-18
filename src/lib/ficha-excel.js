@@ -9,8 +9,13 @@ import XLSX from 'xlsx';
 
 /** Nombre de archivo de una OP: "11978(60891).xls" → { op: '11978', referencia: '60891' }. */
 export function opDelNombre(nombre) {
-  const m = String(nombre ?? '').match(/^\s*(\d{3,})\s*\(([^)]*)\)\s*\.xlsx?$/i);
-  return m ? { op: m[1], referencia: m[2].trim() } : null;
+  const t = String(nombre ?? '');
+  const m = t.match(/^\s*(\d{3,})\s*\(([^)]*)\)\s*\.xlsx?$/i);
+  if (m) return { op: m[1], referencia: m[2].trim() };
+  // Nombres mal escritos por Diseño: "10052-1(19357).xls", "10107(50841)xls", "6755(8213.xls".
+  // La OP y la referencia de verdad salen de las celdas; esto solo dice que el archivo es una OP.
+  const r = t.match(/^\s*(\d{3,})(?:\s*-\s*\d+)?\s*\(\s*([^)]*?)\s*\)?\s*(?:\.?xlsx?)?$/i);
+  return r ? { op: r[1], referencia: r[2].trim(), malEscrito: true } : null;
 }
 
 const normal = (t) =>
@@ -124,6 +129,7 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
   const posRef = buscar(es('REFERENCIA'), 0, cab);
   const posFecha = buscar(es('FECHA'), 0, cab);
   const delNombre = opDelNombre(nombreArchivo);
+  if (delNombre?.malEscrito) advertencias.push(`El nombre del archivo está mal escrito (${corta(nombreArchivo, 80)}); debería ser OP(REFERENCIA).xls`);
 
   let op = derecha(posN).replace(/\.0+$/, '');
   if (!op && delNombre) {
