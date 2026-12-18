@@ -1,0 +1,10 @@
+{
+  "name": "Nauty Blue",
+  "short_name": "Nauty Blue",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#c8007a",
+  "icons": [{ "src": "/marca/logo-cuadrado.png", "sizes": "447x447", "type": "image/png", "purpose": "any" }]
+}

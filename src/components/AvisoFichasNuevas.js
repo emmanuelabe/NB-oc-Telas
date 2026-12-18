@@ -86,6 +86,36 @@ async function notificar(fichas) {
   }
 }
 
+const deBase64 = (b64) => {
+  const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+};
+
+/**
+ * Suscribe este equipo a las notificaciones push (llegan aunque la app esté cerrada) y se lo dice al
+ * servidor. Se repite en cada carga: si otra persona entra en el mismo equipo, las recibe ella.
+ */
+async function suscribirPush() {
+  if (!hayNotificaciones() || Notification.permission !== 'granted' || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const r = await fetch('/api/fichas-nuevas/push', { cache: 'no-store' });
+      if (!r.ok) return;
+      const { clavePublica } = await r.json();
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: deBase64(clavePublica) });
+    }
+    await fetch('/api/fichas-nuevas/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ suscripcion: sub.toJSON() }),
+    });
+  } catch {
+    /* el navegador no tiene push (o no hay internet): quedan el aviso y el sonido con la app abierta */
+  }
+}
+
 /**
  * Aviso arriba en todas las pantallas del Administrador y de Cortes: fichas técnicas que llegaron
  * (de la carpeta FICHAS o montadas en la página) y que la persona aún no ha abierto.
@@ -149,7 +179,11 @@ export default function AvisoFichasNuevas({ inicial = [] }) {
     };
     window.addEventListener('pointerdown', desbloquear);
     window.addEventListener('keydown', desbloquear);
-    if (window.isSecureContext && 'serviceWorker' in navigator) navigator.serviceWorker.register('/avisos-sw.js').catch(() => {});
+    if (window.isSecureContext && 'serviceWorker' in navigator)
+      navigator.serviceWorker
+        .register('/avisos-sw.js')
+        .then(() => suscribirPush())
+        .catch(() => {});
     if (hayNotificaciones() && Notification.permission === 'default' && !localStorage.getItem(CLAVE_SIN_NOTIFICACIONES)) setPedirPermiso(true);
     return () => {
       window.removeEventListener('pointerdown', desbloquear);
@@ -174,7 +208,8 @@ export default function AvisoFichasNuevas({ inicial = [] }) {
   const activar = async () => {
     setPedirPermiso(false);
     const r = await Notification.requestPermission().catch(() => 'denied');
-    if (r !== 'granted') localStorage.setItem(CLAVE_SIN_NOTIFICACIONES, '1');
+    if (r === 'granted') suscribirPush();
+    else localStorage.setItem(CLAVE_SIN_NOTIFICACIONES, '1');
   };
   const ahoraNo = () => {
     setPedirPermiso(false);
@@ -188,7 +223,7 @@ export default function AvisoFichasNuevas({ inicial = [] }) {
 
   const invitacion = pedirPermiso && (
     <div className="aviso-fichas-permiso">
-      <span>🔔 Activa las notificaciones para que este equipo suene cuando llegue una ficha técnica nueva.</span>
+      <span>🔔 Activa las notificaciones para que este equipo suene cuando llegue una ficha técnica nueva, aunque la app esté cerrada.</span>
       <button type="button" className="pequeno" onClick={activar}>
         Activar
       </button>

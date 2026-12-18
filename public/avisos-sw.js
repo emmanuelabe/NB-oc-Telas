@@ -1,7 +1,28 @@
 // Muestra las notificaciones de la app (fichas técnicas nuevas) en Windows, celular y tablet.
 // No guarda nada en caché: solo sirve para mostrar el aviso y abrir la ficha al tocarlo.
+// También recibe las notificaciones push del servidor, que llegan aunque la app esté cerrada.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+
+self.addEventListener('push', (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { cuerpo: e.data?.text() };
+  }
+  e.waitUntil(
+    self.registration.showNotification(d.titulo || 'Ficha técnica nueva', {
+      body: d.cuerpo || '',
+      tag: d.tag || 'ficha-nueva',
+      icon: '/marca/logo-cuadrado.png',
+      badge: '/marca/logo-cuadrado.png',
+      data: { url: d.url || '/corte/trabajo' },
+      vibrate: [300, 150, 300],
+      requireInteraction: true,
+    }),
+  );
+});
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

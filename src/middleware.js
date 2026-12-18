@@ -60,5 +60,5 @@ export async function middleware(request) {
 
 export const config = {
   // Excluye archivos de Next, el ícono y el logo (se ven también en el login sin sesión).
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.png|marca/|avisos-sw.js).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.png|marca/|avisos-sw.js|manifest.webmanifest).*)'],
 };

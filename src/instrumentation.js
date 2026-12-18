@@ -4,5 +4,8 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { iniciarColaImpresion } = await import('./modules/etiquetas/cola');
     await iniciarColaImpresion();
+    // Notificaciones push de fichas técnicas nuevas (Administrador y Cortes).
+    const { iniciarAvisosPush } = await import('./modules/fichas-nuevas/push');
+    iniciarAvisosPush();
   }
 }
