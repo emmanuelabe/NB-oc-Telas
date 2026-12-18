@@ -596,3 +596,11 @@
 .personas-op { margin-top: .3rem; font-size: .82rem; }
 .personas-op summary { cursor: pointer; color: var(--rosa, #ec008b); }
 .personas-op ul { margin: .3rem 0 0; padding-left: 1rem; }
+
+/* Botón que se ve como un enlace (ej. ubicación de un rollo) */
+button.enlace { background: none; border: 0; padding: 0; color: var(--primario); text-decoration: underline dotted; cursor: pointer; font: inherit; }
+/* Inventario sin QR (lo que venía del Drive) */
+.datos-tela { display: flex; flex-wrap: wrap; gap: .35rem; margin: .2rem 0; }
+.cifras-inventario { display: flex; flex-wrap: wrap; gap: 1.2rem; margin: .4rem 0 .6rem; }
+.cifras-inventario .cifra strong { display: block; font-size: 1.25rem; }
+.num-negativo { color: var(--error); }

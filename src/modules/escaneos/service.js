@@ -327,11 +327,12 @@ export async function rollosRegistrados(telaIds, limite = 300) {
           id: true,
           numero: true,
           metraje: true,
+          ubicacion: true,
           detalle: { select: { _count: { select: { rollos: true } } } },
           salidas: { orderBy: { id: 'desc' }, select: SELECT_SALIDA_CON_OP },
         },
       },
-      rolloSinOc: { select: { id: true, metraje: true, salidas: { orderBy: { id: 'desc' }, select: SELECT_SALIDA_CON_OP } } },
+      rolloSinOc: { select: { id: true, metraje: true, ubicacion: true, salidas: { orderBy: { id: 'desc' }, select: SELECT_SALIDA_CON_OP } } },
     },
   });
   return registros.map((e) => ({
@@ -349,6 +350,7 @@ export async function rollosRegistrados(telaIds, limite = 300) {
     metraje: e.rollo ? Number(e.rollo.metraje) : e.rolloSinOc.metraje === null ? null : Number(e.rolloSinOc.metraje),
     ordenId: e.ordenDetalle?.orden.id ?? null,
     numero: e.ordenDetalle?.orden.numero ?? null,
+    ubicacion: (e.rollo ?? e.rolloSinOc).ubicacion ?? null,
     fecha: e.escaneadoEn.toISOString(),
     usuario: e.usuario.nombre,
   }));
