@@ -14,7 +14,7 @@ export function opDelNombre(nombre) {
   if (m) return { op: m[1], referencia: m[2].trim() };
   // Nombres mal escritos por Diseño: "10052-1(19357).xls", "10107(50841)xls", "6755(8213.xls".
   // La OP y la referencia de verdad salen de las celdas; esto solo dice que el archivo es una OP.
-  const r = t.match(/^\s*(\d{3,})(?:\s*-\s*\d+)?\s*\(\s*([^)]*?)\s*\)?\s*(?:\.?xlsx?)?$/i);
+  const r = t.match(/^\s*(\d{3,})(?:\s*-\s*\d+)?\s*\(\s*([^)]*?)\s*\)?\s*(?:\.?xlsx?)*$/i);
   return r ? { op: r[1], referencia: r[2].trim(), malEscrito: true } : null;
 }
 

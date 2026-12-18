@@ -80,6 +80,15 @@ En el PC de la Brother (una sola vez, con Node 22.15 o más nuevo):
 Para probarlo sin impresora: `IMPRESION_SIMULAR=1` (marca las solicitudes como impresas sin
 imprimir). En los PC que no tienen la Brother va `COLA_IMPRESION=apagada` y no se instala el agente.
 
+## Copia de seguridad de la base de Railway
+
+La base de Railway no guarda copias sola. En el PC que tenga `RAILWAY_DATABASE_URL` (o `DATABASE_URL`
+apuntando a Railway) en el `.env` y PostgreSQL instalado:
+
+- `npm run respaldo:railway` (o doble clic en `RESPALDAR-RAILWAY.bat`): deja un `.dump` en `C:\Dumesa\respaldos`
+  (guarda los últimos 30). Las fotos y dibujos están dentro de la base, así que el archivo tiene todo.
+- `npm run respaldo:programar`: lo deja corriendo solo todos los días a las 6:30 p. m.
+
 ## Pensado para que sea fácil de usar
 
 - El menú resalta la sección en la que estás.

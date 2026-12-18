@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { SESSION_COOKIE, verificarToken, inicioPara, RUTAS_VERIFICADOR, RUTAS_CORTE, RUTA_CAMBIAR_CONTRASENA } from '@/lib/session-token';
+import { SESSION_COOKIE, RENOVAR_CADA_MS, MAXIMO_DESDE_INGRESO_MS, opcionesCookie, firmarToken, verificarToken, inicioPara, RUTAS_VERIFICADOR, RUTAS_CORTE, RUTA_CAMBIAR_CONTRASENA } from '@/lib/session-token';
 
 // Protege todas las rutas: sin sesión válida se va al login.
 export async function middleware(request) {
@@ -45,7 +45,17 @@ export async function middleware(request) {
     return NextResponse.redirect(new URL(inicioPara(sesion.rol), request.url));
   }
 
-  return NextResponse.next();
+  const respuesta = NextResponse.next();
+  // Sesión que se sigue usando: se renueva para que no se cierre a mitad de la jornada.
+  if (Date.now() - sesion.emitido > RENOVAR_CADA_MS && Date.now() - sesion.ingreso < MAXIMO_DESDE_INGRESO_MS) {
+    try {
+      const nuevo = await firmarToken({ id: sesion.id, nombre: sesion.nombre, rol: sesion.rol, debeCambiarPassword: sesion.cambiar, ingreso: sesion.ingreso });
+      respuesta.cookies.set(SESSION_COOKIE, nuevo, opcionesCookie());
+    } catch {
+      /* si no se pudo renovar, sigue con la sesión actual */
+    }
+  }
+  return respuesta;
 }
 
 export const config = {

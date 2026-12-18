@@ -61,6 +61,7 @@ model Usuario {
   ordenesTrabajoIniciadas   OrdenTrabajo[]    @relation("OrdenTrabajoIniciadaPor")
   ordenesTrabajoFinalizadas OrdenTrabajo[]    @relation("OrdenTrabajoFinalizadaPor")
   correccionesTramo         CorreccionTramo[]
+  movimientosTela           MovimientoTela[]
 
   @@map("usuarios")
 }
@@ -181,9 +182,9 @@ model OrdenCorteTendidoRollo {
   tendido          OrdenCorteTendido @relation(fields: [tendidoId], references: [id], onDelete: Cascade)
   posicion         Int
   recepcionRolloId Int?              @map("recepcion_rollo_id")
-  recepcionRollo   RecepcionRollo?   @relation(fields: [recepcionRolloId], references: [id])
+  recepcionRollo   RecepcionRollo?   @relation(fields: [recepcionRolloId], references: [id], onDelete: Restrict)
   rolloSinOcId     Int?              @map("rollo_sin_oc_id")
-  rolloSinOc       RolloSinOc?       @relation(fields: [rolloSinOcId], references: [id])
+  rolloSinOc       RolloSinOc?       @relation(fields: [rolloSinOcId], references: [id], onDelete: Restrict)
 
   @@index([tendidoId])
   @@index([recepcionRolloId])
@@ -342,7 +343,12 @@ model Tela {
   color      String?              @db.VarChar(60) // ej.: Azul (opcional)
   fotoUrl    String?              @map("foto_url")
   activa     Boolean              @default(true) // deshabilitada = no se puede usar en nuevas órdenes
+  // Datos del inventario (como en el Drive): tejido, subtipo (bordado, forro, flores…) y uso (vestidos, camisetas…).
+  material   MaterialTela?
+  subtipo    String?              @db.VarChar(80)
+  uso        String?              @db.VarChar(200)
   detalles   OrdenCompraDetalle[]
+  movimientos MovimientoTela[]
   escaneos   EscaneoRollo[]
   rollosSinOc RolloSinOc[]
 
@@ -433,6 +439,7 @@ model RecepcionRollo {
   recepcionDetalleId Int              @map("recepcion_detalle_id")
   numero             Int
   metraje            Decimal          @db.Decimal(12, 2)
+  ubicacion          String?          @db.VarChar(60) // dónde está en bodega (ej. G3, ESTIVA MEDIA)
   devuelto           Boolean          @default(false) // el rollo se devuelve: no entra a inventario ni lleva QR
   motivoDevolucion   String?          @map("motivo_devolucion") @db.VarChar(300) // justificación (obligatoria si se devuelve)
   detalle            RecepcionDetalle @relation(fields: [recepcionDetalleId], references: [id], onDelete: Cascade)
@@ -493,6 +500,7 @@ model RolloSinOc {
   id              Int           @id @default(autoincrement())
   telaId          Int           @map("tela_id")
   metraje         Decimal?      @db.Decimal(12, 2) // opcional
+  ubicacion       String?       @db.VarChar(60) // dónde está en bodega (ej. G3, ESTIVA MEDIA)
   observacion     String?       @db.VarChar(300) // motivo de la solicitud (opcional)
   solicitadoPorId Int           @map("solicitado_por_id")
   solicitadoEn    DateTime      @default(now()) @map("solicitado_en")
@@ -590,4 +598,60 @@ model ImpresionEtiquetas {
   @@index([fecha])
   @@index([estado])
   @@map("impresiones_etiquetas")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Inventario por tela (sin QR): el kárdex que se llevaba en el Drive ("INVENTARIO 2025.xlsx") y los
+// movimientos que se registran a mano en el aplicativo. El saldo de una tela sin QR es la suma de
+// sus metros (entradas positivas, salidas negativas) y su valor es la suma de metros × precio.
+// Los rollos con QR (los que llegan desde ahora) se siguen llevando rollo por rollo.
+// ---------------------------------------------------------------------------------------------
+enum MaterialTela {
+  PLANO
+  PUNTO
+  INDIGO
+}
+
+enum TipoMovimientoTela {
+  ENTRADA      // llegada de tela (las del Drive)
+  SALIDA_CORTE // salida a producción (con OP)
+  MUESTRA      // tela para muestras o prototipos de diseño
+  REPOSICION   // tela extra para reponer piezas de una OP ya cortada (con OP)
+  DEVOLUCION   // tela que ya había entrado y se devuelve al proveedor
+  AJUSTE       // ajuste por conteo físico (+ o −)
+}
+
+enum OrigenMovimiento {
+  DRIVE // importado del archivo del Drive
+  APP   // registrado en el aplicativo
+}
+
+model MovimientoTela {
+  id             Int                @id @default(autoincrement())
+  telaId         Int                @map("tela_id")
+  tipo           TipoMovimientoTela
+  metros         Decimal            @db.Decimal(12, 2) // + entra, − sale
+  fecha          DateTime           @db.Date // fecha del movimiento
+  op             String?            @db.VarChar(30)
+  factura        String?            @db.VarChar(60)
+  rollos         Int?               // # de rollos (en las entradas)
+  metrosPorRollo String?            @map("metros_por_rollo") @db.VarChar(400) // ej. 53,5/81,2/62
+  ubicacion      String?            @db.VarChar(60)
+  precioMetro    Decimal?           @map("precio_metro") @db.Decimal(14, 2) // lo digita Compras
+  fechaLote      DateTime?          @map("fecha_lote") @db.Date // fecha de compra del lote
+  anioLote       Int?               @map("anio_lote") // año del lote (antigüedad)
+  uso            String?            @db.VarChar(200)
+  motivo         String?            @db.VarChar(300)
+  origen         OrigenMovimiento   @default(APP)
+  filaDrive      Int?               @map("fila_drive") // fila del Excel de donde salió (importación)
+  usuarioId      Int?               @map("usuario_id")
+  creadoEn       DateTime           @default(now()) @map("creado_en")
+  tela           Tela               @relation(fields: [telaId], references: [id], onDelete: Cascade)
+  usuario        Usuario?           @relation(fields: [usuarioId], references: [id])
+
+  @@index([telaId])
+  @@index([tipo])
+  @@index([fecha])
+  @@index([op])
+  @@map("movimientos_tela")
 }

@@ -361,18 +361,30 @@ async function revisar() {
           fallosSeguidos = 0;
           const hash = sha1(buf);
           let r;
+          let leido;
+          let dibujos;
           try {
-            const { leido, dibujos } = await leerTodo(buf, a.archivo);
-            // Los dibujos van a la tabla de imágenes (si ya estaban, no se repiten).
-            if (dibujos.length) {
-              await b.db.imagen.createMany({ data: dibujos.map((d) => ({ nombre: d.nombre, tipo: d.tipo, datos: d.datos })), skipDuplicates: true });
-            }
-            r = await importarFicha(b.db, { archivo: a.archivo, modificado: a.modificado, hash, leido, historico: HISTORICO, forzar: FORZAR, enCarpeta });
+            ({ leido, dibujos } = await leerTodo(buf, a.archivo));
           } catch (e) {
             r = { accion: 'error', error: String(e?.message || e).split('\n').filter(Boolean).pop() };
           }
+          if (!r) {
+            try {
+              // Los dibujos van a la tabla de imágenes (si ya estaban, no se repiten).
+              if (dibujos.length) {
+                await b.db.imagen.createMany({ data: dibujos.map((d) => ({ nombre: d.nombre, tipo: d.tipo, datos: d.datos })), skipDuplicates: true });
+              }
+              r = await importarFicha(b.db, { archivo: a.archivo, modificado: a.modificado, hash, leido, historico: HISTORICO, forzar: FORZAR, enCarpeta });
+            } catch (e) {
+              // Falló al guardar en la base (internet o Railway caído un momento): NO se marca como vista,
+              // así se vuelve a intentar en la siguiente vuelta y la OP nueva no se pierde.
+              cuenta.error++;
+              log(`${a.archivo}: no se pudo guardar en ${b.nombre} (${String(e?.message || e).split('\n').filter(Boolean).pop()}); se reintenta en la siguiente vuelta.`);
+              return;
+            }
+          }
           cuenta[r.accion] = (cuenta[r.accion] ?? 0) + 1;
-          // Los errores se recuerdan con su fecha para no repetirlos cada vuelta (se reintenta si el archivo cambia).
+          // Los errores de lectura del Excel se recuerdan con su fecha para no repetirlos cada vuelta (se reintenta si el archivo cambia).
           b.conocidos.set(a.archivo, { modificado: a.modificado.getTime(), hash });
           if (r.accion === 'error') log(`${a.archivo}: ERROR · ${r.error}`);
           else if (r.accion === 'duplicada') log(`${a.archivo}: misma OP y referencia que ${r.otro}; se deja la de ${r.otro} (no se carga dos veces).`);

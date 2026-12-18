@@ -133,7 +133,7 @@ export async function resumenPorTipo(slug) {
 export async function listarCategoriasTelas() {
   const telas = await prisma.tela.findMany({
     orderBy: [{ activa: 'desc' }, { referencia: 'asc' }, { color: 'asc' }],
-    select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true, activa: true },
+    select: { id: true, referencia: true, nombre: true, color: true, fotoUrl: true, activa: true, material: true, subtipo: true, uso: true },
   });
   const categorias = new Map();
   for (const t of telas) {
@@ -147,6 +147,9 @@ export async function listarCategoriasTelas() {
       etiqueta: t.color ?? t.referencia,
       fotoUrl: t.fotoUrl,
       activa: t.activa,
+      material: t.material,
+      subtipo: t.subtipo,
+      uso: t.uso,
     });
   }
   return [...categorias.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));

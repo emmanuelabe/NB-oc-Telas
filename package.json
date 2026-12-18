@@ -24,7 +24,9 @@
     "fichas:probar": "node scripts/agente-fichas.mjs --probar",
     "fichas:instalar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-fichas.ps1",
     "fichas:quitar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/instalar-agente-fichas.ps1 -Quitar",
-    "fichas:dibujos": "node scripts/agente-fichas.mjs --historico --forzar"
+    "fichas:dibujos": "node scripts/agente-fichas.mjs --historico --forzar",
+    "respaldo:railway": "node scripts/respaldo-railway.mjs",
+    "respaldo:programar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/programar-respaldo-railway.ps1"
   },
   "engines": {
     "node": ">=20"
