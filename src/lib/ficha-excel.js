@@ -29,6 +29,17 @@ const corta = (t, max) => {
   const s = String(t ?? '').replace(/\s+\n/g, '\n').trim();
   return s.length > max ? s.slice(0, max) : s;
 };
+// Etiquetas fijas de la plantilla de la OP (no son datos).
+const ETIQUETAS = new Set(
+  [
+    'N', 'N°', 'NO', 'NO.', 'N.', 'FECHA', 'REFERENCIA', 'MOLDE', 'PLU', 'DESCRIPCION DE DISENO', 'DESCRIPCION', 'LAVADO', 'HILOS',
+    'INSUMOS', 'INSUMO', 'MEDIDA', 'MEDIDAS', 'CANT. / PRENDA', 'CANT./PRENDA', 'CANT / PRENDA', 'CANTIDAD', 'PROCESOS', 'MARQUILLA',
+    'ESPECIFICACIONES', 'MUESTRA TELAS', 'MUESTRA TELA', 'TALLAS', 'TALLA', 'PROPORCION', 'PROPORCION REAL', 'REAL',
+    'UNIDADES CORTADAS', 'TOTAL UNIDADES CORTADAS', 'TOTAL', 'TOTALES', 'TELA', 'TELAS', 'ANCHO TELA', 'ANCHO', 'LARGO TRAZO', 'LARGO',
+    'PROMEDIOS', 'PROMEDIO', 'TEORICO', 'CAPAS', 'MTS EXTENDIDO', 'MTS EXTENDIDOS', 'SESGOS', 'SESGO', 'RETAZOS', 'RETAZO', 'FALTANTE',
+    'PRECIO ($)', 'PRECIO', 'FECHA ENTRADA', 'FECHA DE ENTRADA', 'NO. FACTURA', 'N° FACTURA', 'FACTURA', 'FICHA TECNICA', 'ORDEN DE PRODUCCION',
+  ].map((x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()),
+);
 const dosDig = (n) => String(n).padStart(2, '0');
 
 /** Fecha de la celda: fecha de Excel, número de serie o texto "dd/mm/aaaa" → "AAAA-MM-DD" (o null). */
@@ -255,8 +266,7 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
       if (!etiqueta(f + 1, posTallas.c) && sig.length === 1 && !/^[\d.,\s]+$/.test(sig[0])) notasProporcion.push(sig[0]);
     }
     // El rótulo "PROPORCION BEIGE" se guarda tal cual en las notas de la proporción.
-    for (const p of proporciones) if (p.color && normal(p.etiqueta) !== 'PROPORCION') notasProporcion.unshift(p.etiqueta);
-    for (const p of proporciones) if (p.color && normal(p.etiqueta) === 'PROPORCION') notasProporcion.unshift(p.color);
+    notasProporcion.unshift(...proporciones.filter((p) => p.color).map((p) => (normal(p.etiqueta) !== 'PROPORCION' ? p.etiqueta : p.color)));
     if (proporciones.length > 1) {
       advertencias.push(`La proporción viene por color (${proporciones.map((p) => p.color || 'sin color').join(', ')}): se guardó junta, separada por " / "`);
     } else if (proporciones[0]?.color) {
@@ -373,5 +383,33 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
     precios: preciosExcel.slice(0, 20),
     imagenes: [],
   };
+
+  // ── Lo que no cupo en ningún campo: se guarda tal cual en "Otros datos del Excel" para no perder nada ──
+  // (textos junto a un insumo, notas de la proporción real o de las unidades cortadas, notas sueltas…).
+  const plano = (x) => normal(x).replace(/[^A-Z0-9]/g, '');
+  const guardado = plano(JSON.stringify(datos));
+  const tallasNombres = new Set(tallas.map((t) => plano(t.talla)));
+  const otros = [];
+  for (let f = 0; f < filas.length; f++) {
+    for (let c = 0; c < (filas[f]?.length ?? 0); c++) {
+      const v = celda(f, c);
+      if (v === null || v === '') continue;
+      if (f === 0 && c === 0 && typeof v === 'number') continue; // código fijo de la plantilla (2504)
+      const t = textoDe(v);
+      const k = plano(t);
+      if (!k || typeof v === 'number' || v instanceof Date) continue; // los números ya van en sus tablas
+      if (fechaDe(v) && guardado.includes(plano(fechaDe(v)))) continue;
+      if (ETIQUETAS.has(normal(t)) || tallasNombres.has(k) || guardado.includes(k)) continue;
+      // Rótulo de la fila (columna A) o etiqueta más cercana arriba, para saber de qué es.
+      let rotulo = c > 0 ? txt(f, 0) : '';
+      if (!rotulo || plano(rotulo) === k) {
+        for (let g = f - 1; g >= 0 && !rotulo; g--) if (ETIQUETAS.has(etiqueta(g, 0))) rotulo = txt(g, 0);
+      }
+      otros.push(rotulo && plano(rotulo) !== k ? `${rotulo}: ${t}` : t);
+    }
+  }
+  if (otros.length) {
+    datos.especificaciones = corta([datos.especificaciones, `Otros datos del Excel: ${otros.join(' · ')}`].filter(Boolean).join('\n'), 5000);
+  }
   return { ok: true, datos, advertencias, hoja: laHoja.nombre };
 }
