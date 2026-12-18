@@ -5,7 +5,7 @@ import { formatoDuracion } from '@/lib/corte';
 import { numeroFicha, textoFaltante } from '@/lib/ficha';
 import { ESTADOS_TRABAJO } from '@/lib/trabajo';
 import { EMPRESA, ROSA, GRIS, paraArchivo } from './comun';
-import { color, ANCHO_UTIL, generarPdf } from './pdf';
+import { ANCHO_UTIL, generarPdf } from './pdf';
 import { nuevoLibro, bufferDeLibro } from './excel';
 
 const NOMBRE = 'Ficha técnica / orden de trabajo';
@@ -74,173 +74,224 @@ function textoPie(f) {
 }
 
 // ---------------------------------------------------------------- PDF
+// Mismo formato del Excel de Diseño: blanco y negro, rótulos a la izquierda y casillas con borde.
 
-const BORDE = '#555555';
-const FONDO_TITULO = '#F3E5EE';
-const FONDO_CORTE = '#FFF8FC';
-/** Bordes de las tablas; `apretado` quita espacio dentro de las celdas para que quepa en una hoja. */
+const NEGRO = '#000000';
+/** Bordes negros finos; `apretado` quita espacio dentro de las celdas para que quepa en una hoja. */
 const lineas = (apretado = false) => ({
-  hLineColor: () => BORDE,
-  vLineColor: () => BORDE,
-  hLineWidth: () => 0.7,
-  vLineWidth: () => 0.7,
+  hLineColor: () => NEGRO,
+  vLineColor: () => NEGRO,
+  hLineWidth: () => 0.6,
+  vLineWidth: () => 0.6,
   paddingLeft: () => 3,
   paddingRight: () => 3,
-  paddingTop: () => (apretado ? 0.6 : 2),
-  paddingBottom: () => (apretado ? 0.6 : 2),
+  paddingTop: () => (apretado ? 0.5 : 1.5),
+  paddingBottom: () => (apretado ? 0.5 : 1.5),
 });
-const casillaPdf = (titulo, valor, tamano = 9) => ({
-  stack: [
-    { text: titulo.toUpperCase(), fontSize: 6.5, bold: true, color: '#444444' },
-    { text: valor || ' ', fontSize: tamano, margin: [0, 1, 0, 0] },
-  ],
-});
-const filaCasillas = (casillas, widths, apretado) => ({
-  table: { widths: widths ?? casillas.map(() => '*'), body: [casillas] },
-  layout: lineas(apretado),
-  margin: [0, -0.7, 0, 0],
-});
-const tituloCol = (t, num) => ({ text: t.toUpperCase(), bold: true, fontSize: 6.5, fillColor: FONDO_TITULO, alignment: num ? 'right' : 'left' });
+const SIN_BORDE = [false, false, false, false];
+const rotulo = (texto, extra = {}) => ({ text: texto, bold: true, fontSize: 7, border: SIN_BORDE, ...extra });
+const valor = (texto, extra = {}) => ({ text: texto || ' ', fontSize: 8, ...extra });
 
-/** Tabla de la ficha en PDF: títulos con fondo y filas con borde. */
-function tablaPdfFicha(columnas, filas, { widths, fondo = () => null, letra = 8, apretado = false } = {}) {
+/** Fila de arriba: rótulo sin borde y su casilla con borde. */
+const filaRotulo = (titulo, texto, a) => ({
+  table: { widths: ['18%', '*'], body: [[rotulo(titulo, { margin: [0, 2, 0, 0] }), valor(texto)]] },
+  layout: lineas(a),
+  margin: [0, 0, 0, 1.5],
+});
+
+/** Casilla con su título adentro (Procesos, Marquilla, Especificaciones). */
+const recuadro = (titulo, texto) => ({ stack: [{ text: titulo, bold: true, fontSize: 7 }, valor(texto)] });
+
+/** Tabla centrada con títulos en negrilla. columnas: [{ titulo, valor, izq }]. */
+function tablaFicha(columnas, filas, { widths, a, encabezado } = {}) {
   return {
     table: {
-      headerRows: 1,
+      headerRows: encabezado ? encabezado.length : 1,
       dontBreakRows: true,
       widths: widths ?? columnas.map(() => '*'),
       body: [
-        columnas.map((c) => tituloCol(c.titulo, c.num)),
+        ...(encabezado ?? [columnas.map((c) => ({ text: c.titulo, bold: true, fontSize: 7, alignment: c.izq ? 'left' : 'center' }))]),
         ...filas.map((f) =>
-          columnas.map((c, k) => ({
-            text: String(c.valor(f) ?? ''),
-            fontSize: letra,
-            alignment: c.num ? 'right' : 'left',
-            fillColor: fondo(c, k, f) ?? undefined,
-          })),
+          columnas.map((c) => {
+            const v = c.valor(f);
+            return typeof v === 'object' && v ? v : { text: String(v ?? ''), fontSize: 8, bold: Boolean(c.rotulo), alignment: c.izq ? 'left' : 'center' };
+          }),
         ),
       ],
     },
-    layout: lineas(apretado),
-    margin: [0, -0.7, 0, 0],
+    layout: lineas(a),
+    margin: [0, 3, 0, 0],
   };
 }
 
 export async function pdfFichaTecnica(f, { conPrecios = false } = {}) {
   const imagenes = await leerImagenes(f.imagenes);
   const muestras = imagenes.filter((i) => i.tipo === 'muestra');
-  const dibujos = ['frente', 'espalda'].flatMap((tipo) => imagenes.filter((i) => i.tipo === tipo));
+  const frente = imagenes.filter((i) => i.tipo === 'frente');
+  const espalda = imagenes.filter((i) => i.tipo === 'espalda');
   const extra = Object.fromEntries(imagenes.map((img, k) => [`img${k}`, img.buffer]));
   const clave = (img) => `img${imagenes.indexOf(img)}`;
 
   const insumos = f.insumos.length ? f.insumos : [{ insumo: '', medida: '', cantidad: '', porTalla: f.tallas.map(() => ''), notaTallas: '' }];
-  const columnasInsumo = [
-    { titulo: 'Insumos', valor: (i) => [i.insumo, i.notaTallas].filter(Boolean).join('\n') },
-    { titulo: 'Medida', valor: (i) => i.medida },
-    { titulo: 'Cant./prenda', valor: (i) => i.cantidad, num: true },
-    ...f.tallas.map((t, j) => ({ titulo: t, valor: (i) => i.porTalla[j], num: true })),
-  ];
-  const filasTalla = [
-    { nombre: 'Proporción', valores: f.filaTallas.proporcion, total: '' },
-    { nombre: 'Real', valores: f.filaTallas.real, total: '' },
-    { nombre: 'Unidades cortadas', valores: f.filaTallas.unidades.map((v) => (v === null ? '' : v)), total: f.totalUnidades ?? '', corte: true },
-  ];
-  const columnasTalla = [
-    { titulo: 'Tallas', valor: (r) => r.nombre },
-    ...f.tallas.map((t, j) => ({ titulo: t, valor: (r) => r.valores[j], num: true })),
-    { titulo: 'Total', valor: (r) => r.total, num: true },
-  ];
   const telas = f.telas.length ? f.telas : [{}];
-  const deCorte = new Set([4, 5, 6, 8, 9]);
+  const precios = f.precios?.length ? f.precios : telas;
+  const anchoDibujo = ANCHO_UTIL / 2 - 12;
 
-  const anchoImagenes = ANCHO_UTIL - 8;
-  const pie = textoPie(f);
   // a: versión apretada (menos espacio en las celdas); altoDibujo: alto máximo de frente y espalda.
   const armar = ({ altoDibujo, a }) => {
+    const dibujo = (lista, titulo) => ({
+      stack: [
+        { text: titulo, bold: true, fontSize: 7 },
+        ...(lista.length
+          ? lista.map((d) => ({ image: clave(d), fit: [anchoDibujo, altoDibujo], alignment: 'center', margin: [0, 2, 0, 4] }))
+          : [{ text: ' ', margin: [0, 0, 0, Math.min(altoDibujo, 60)] }]),
+      ],
+    });
     const contenido = [
       {
-        table: {
-          widths: [125, '*', 70],
-          body: [
-            [
-              { image: 'logo', width: 115, margin: [0, 3, 0, 0] },
-              { text: 'FICHA TÉCNICA / ORDEN DE TRABAJO', bold: true, fontSize: 13, alignment: 'center', margin: [0, 9, 0, 0] },
-              { stack: [{ text: 'N°', fontSize: 7, bold: true }, { text: f.op, fontSize: 15, bold: true, color: color(ROSA) }], alignment: 'center' },
-            ],
-          ],
-        },
-        layout: { ...lineas(a), hLineWidth: () => 1.2, vLineWidth: () => 1.2, hLineColor: () => '#333333', vLineColor: () => '#333333' },
+        columns: [
+          { width: '18%', image: 'logo', fit: [95, 34] },
+          { width: '*', text: 'FICHA TECNICA / ORDEN DE TRABAJO', bold: true, fontSize: 11, alignment: 'center', margin: [0, 10, 0, 0] },
+          {
+            width: 120,
+            table: {
+              widths: [32, '*'],
+              body: [
+                [rotulo('N', { alignment: 'right' }), { text: f.op, bold: true, fontSize: 10, border: SIN_BORDE }],
+                [rotulo('FECHA', { alignment: 'right' }), { text: fechaCorta(f.fecha), fontSize: 8, border: SIN_BORDE }],
+                [rotulo('PLU', { alignment: 'right' }), valor(f.plu)],
+              ],
+            },
+            layout: lineas(true),
+          },
+        ],
+        margin: [0, 0, 0, 4],
       },
-      filaCasillas([casillaPdf('Referencia', f.referencia, 12), casillaPdf('Fecha', fechaCorta(f.fecha)), casillaPdf('PLU', f.plu)], ['40%', '30%', '30%'], a),
-      filaCasillas([casillaPdf('Molde', f.molde), casillaPdf('Estado', ESTADOS_TRABAJO[f.estado] ?? f.estado)], undefined, a),
-      filaCasillas([casillaPdf('Descripción de diseño', f.descripcion)], undefined, a),
-      filaCasillas([casillaPdf('Instrucción de lavado', f.lavado)], undefined, a),
-      filaCasillas([casillaPdf('Hilos', f.hilos)], undefined, a),
-      tablaPdfFicha(columnasInsumo, insumos, { widths: ['*', 60, 48, ...f.tallas.map(() => 34)], apretado: a }),
-      filaCasillas([casillaPdf('Procesos', f.procesos), casillaPdf('Marquilla', f.marquilla)], undefined, a),
-      filaCasillas([casillaPdf('Especificaciones', f.especificaciones)], undefined, a),
       {
         table: {
-          widths: ['38%', '62%'],
-          dontBreakRows: true,
-          body: [
-            [
-              {
-                stack: [
-                  { text: 'MUESTRAS TELAS', fontSize: 6.5, bold: true, color: '#444444', margin: [0, 0, 0, 3] },
-                  muestras.length
-                    ? { columns: muestras.slice(0, 6).map((m) => ({ image: clave(m), fit: [62, 62], width: 66 })), columnGap: 3 }
-                    : { text: 'Sin muestras', fontSize: 8, color: color(GRIS) },
-                ],
-              },
-              {
-                stack: [
-                  { text: 'FRENTE / ESPALDA', fontSize: 6.5, bold: true, color: '#444444', margin: [0, 0, 0, 3] },
-                  dibujos.length
-                    ? {
-                        columns: dibujos.map((d) => ({
-                          stack: [
-                            { image: clave(d), fit: [(anchoImagenes * 0.62) / dibujos.length - 10, altoDibujo], alignment: 'center' },
-                            { text: d.tipo === 'frente' ? 'FRENTE' : 'ESPALDA', fontSize: 6.5, bold: true, alignment: 'center' },
-                          ],
-                        })),
-                      }
-                    : { text: 'Sin dibujos', fontSize: 8, color: color(GRIS) },
-                ],
-              },
-            ],
-          ],
+          widths: ['18%', '22%', 40, '22%', '*'],
+          body: [[
+            rotulo('REFERENCIA', { margin: [0, 2, 0, 0] }),
+            valor(f.referencia, { bold: true, alignment: 'center' }),
+            rotulo('MOLDE', { alignment: 'right', margin: [0, 2, 0, 0] }),
+            valor(f.molde, { alignment: 'center' }),
+            { text: '', border: SIN_BORDE },
+          ]],
         },
         layout: lineas(a),
-        margin: [0, -0.7, 0, 0],
+        margin: [0, 0, 0, 1.5],
       },
-      tablaPdfFicha(columnasTalla, filasTalla, {
-        widths: [80, ...f.tallas.map(() => '*'), 45],
-        apretado: a,
-        fondo: (_c, k, r) => (r.corte && k > 0 ? FONDO_CORTE : k === 0 ? '#FAF5F8' : null),
-      }),
-      tablaPdfFicha(COLUMNAS_TELA, telas, {
-        widths: ['*', 38, 48, 46, 42, 34, 46, 34, 38, 52],
-        letra: 7.5,
-        apretado: a,
-        fondo: (_c, k) => (deCorte.has(k) ? FONDO_CORTE : null),
-      }),
+      filaRotulo('DESCRIPCIÓN DE DISEÑO', f.descripcion, a),
+      filaRotulo('INSTRUCCIÓN DE LAVADO', f.lavado, a),
+      filaRotulo('HILOS', f.hilos, a),
+      tablaFicha(
+        [
+          { titulo: 'INSUMOS', valor: (i) => [i.insumo, i.notaTallas].filter(Boolean).join('\n') },
+          { titulo: 'MEDIDA', valor: (i) => i.medida },
+          { titulo: 'CANT. / PRENDA', valor: (i) => i.cantidad },
+          ...f.tallas.map((t, j) => ({ titulo: t, valor: (i) => i.porTalla[j] })),
+        ],
+        insumos,
+        { widths: ['17%', 55, 50, ...f.tallas.map(() => '*')], a },
+      ),
+      {
+        table: { widths: ['50%', '50%'], body: [[recuadro('PROCESOS', f.procesos), recuadro('MARQUILLA', f.marquilla)]] },
+        layout: lineas(a),
+        margin: [0, 3, 0, 0],
+      },
+      { table: { widths: ['*'], body: [[recuadro('ESPECIFICACIONES', f.especificaciones)]] }, layout: lineas(a), margin: [0, 3, 0, 0] },
+      {
+        columns: [
+          { width: '18%', text: 'MUESTRAS\nTELAS', bold: true, fontSize: 7, alignment: 'center', margin: [0, 12, 0, 0] },
+          {
+            width: '*',
+            columns: muestras.slice(0, 6).map((m) => ({ image: clave(m), fit: [Math.min(80, altoDibujo * 0.45), 42], width: 'auto' })),
+            columnGap: 4,
+          },
+        ],
+        margin: [0, 4, 0, 0],
+      },
+      {
+        table: { widths: ['50%', '50%'], dontBreakRows: true, body: [[dibujo(frente, 'FRENTE'), dibujo(espalda, ' ')]] },
+        layout: lineas(a),
+        margin: [0, 4, 0, 0],
+      },
+      tablaFicha(
+        [
+          { titulo: 'TALLAS', izq: true, rotulo: true, valor: (r) => ({ text: r.nombre, bold: true, fontSize: 7 }) },
+          ...f.tallas.map((t, j) => ({ titulo: t, valor: (r) => r.valores[j] })),
+          { titulo: 'TOTAL', valor: (r) => (r.total === '' ? '' : { text: String(r.total), bold: true, fontSize: 8, alignment: 'center' }) },
+        ],
+        [
+          { nombre: 'PROPORCION', valores: f.filaTallas.proporcion, total: '' },
+          { nombre: 'REAL', valores: f.filaTallas.real, total: '' },
+          { nombre: 'UNIDADES CORTADAS', valores: f.filaTallas.unidades.map((v) => (v === null ? '' : v)), total: f.totalUnidades ?? '' },
+        ],
+        { widths: ['18%', ...f.tallas.map(() => '*'), 50], a },
+      ),
+      tablaFicha(
+        [
+          { valor: (t) => ({ stack: [{ text: t.tela || ' ', bold: true, fontSize: 7 }, ...(t.color ? [{ text: t.color, fontSize: 6.5 }] : [])] }) },
+          { valor: (t) => t.ancho },
+          { valor: (t) => t.largoTrazo },
+          { valor: (t) => t.promedioTeorico },
+          { valor: (t) => t.promedioReal },
+          { valor: (t) => numeroFicha(t.capas) },
+          { valor: (t) => numeroFicha(t.extendidos) },
+          { valor: (t) => numeroFicha(t.sesgos) },
+          { valor: (t) => numeroFicha(t.retazos) },
+          { valor: (t) => textoFaltante(t.faltante) },
+        ],
+        telas,
+        {
+          widths: ['18%', '*', '*', '*', '*', '*', '*', '*', '*', 52],
+          a,
+          encabezado: (() => {
+            const t = (texto, extra = {}) => ({ text: texto, bold: true, fontSize: 7, alignment: 'center', ...extra });
+            const dos = (texto) => t(texto, { rowSpan: 2, margin: [0, 3, 0, 0] });
+            return [
+              [dos('TELA'), dos('ANCHO\nTELA'), dos('LARGO\nTRAZO'), t('PROMEDIOS', { colSpan: 2 }), {}, dos('CAPAS'), dos('MTS\nEXTENDIDOS'), dos('SESGOS'), dos('RETAZOS'), dos('FALTANTE')],
+              [{}, {}, {}, t('TEORICO'), t('REAL'), {}, {}, {}, {}, {}],
+            ];
+          })(),
+        },
+      ),
     ];
-    if (conPrecios) contenido.push({ ...tablaPdfFicha(COLUMNAS_PRECIO, f.precios?.length ? f.precios : telas, { widths: ['*', 80, 80, 90], apretado: a }), margin: [0, a ? 3 : 6, 0, 0] });
-    if (pie) contenido.push({ text: pie, fontSize: 8, margin: [0, a ? 3 : 6, 0, 0] });
+    if (conPrecios) {
+      contenido.push({
+        columns: [
+          { width: '13%', text: '' },
+          {
+            width: '70%',
+            ...tablaFicha(
+              [
+                { titulo: 'TELA', izq: true, valor: (t) => ({ text: [t.tela, t.color].filter(Boolean).join(' · ') || ' ', bold: true, fontSize: 7 }) },
+                { titulo: 'PRECIO ($)', valor: (t) => t.precio },
+                { titulo: 'FECHA ENTRADA', valor: (t) => t.fechaEntrada },
+                { titulo: 'No. FACTURA', valor: (t) => t.factura },
+              ],
+              precios,
+              { widths: ['32%', '*', '*', '*'], a },
+            ),
+          },
+        ],
+        margin: [0, 4, 0, 0],
+      });
+    }
     return contenido;
   };
 
   // La ficha va en una sola hoja: si no cabe, se aprietan las celdas y se achican los dibujos poco a poco.
   // e: tamaño de la letra (1 = normal).
   const intentos = [
-    { altoDibujo: 175, a: false, e: 1 },
-    { altoDibujo: 175, a: true, e: 1 },
-    { altoDibujo: 145, a: true, e: 1 },
-    { altoDibujo: 145, a: true, e: 0.9 },
-    { altoDibujo: 115, a: true, e: 0.9 },
-    { altoDibujo: 115, a: true, e: 0.8 },
-    { altoDibujo: 90, a: true, e: 0.8 },
+    { altoDibujo: 240, a: false, e: 1 },
+    { altoDibujo: 240, a: true, e: 1 },
+    { altoDibujo: 200, a: true, e: 1 },
+    { altoDibujo: 170, a: true, e: 1 },
+    { altoDibujo: 170, a: true, e: 0.9 },
+    { altoDibujo: 140, a: true, e: 0.9 },
+    { altoDibujo: 140, a: true, e: 0.8 },
+    { altoDibujo: 110, a: true, e: 0.8 },
     { altoDibujo: 90, a: true, e: 0.7 },
     { altoDibujo: 70, a: true, e: 0.6 },
   ];

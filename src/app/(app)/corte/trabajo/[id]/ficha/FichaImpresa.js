@@ -1,207 +1,203 @@
-import { formatoDuracion } from '@/lib/corte';
-import { ESTADOS_TRABAJO } from '@/lib/trabajo';
 import { numeroFicha, textoFaltante } from '@/lib/ficha';
 
 const fechaCorta = (texto) => (texto ? texto.split('-').reverse().join('/') : '');
 
-/** Recuadro con título y su valor (como las casillas de la ficha de Diseño). */
-function Casilla({ titulo, children, className = '' }) {
+/** Fila de la parte de arriba: título a la izquierda y su casilla a la derecha (como en el Excel de Diseño). */
+function Fila({ titulo, children, className = '' }) {
   return (
-    <div className={`ficha-casilla ${className}`}>
-      <span className="ficha-titulo">{titulo}</span>
-      <div className="ficha-valor">{children || ' '}</div>
+    <div className={`ft-fila ${className}`}>
+      <span className="ft-rotulo">{titulo}</span>
+      <div className="ft-caja">{children || ' '}</div>
+    </div>
+  );
+}
+
+/** Casilla con su título adentro, arriba (Procesos, Marquilla, Especificaciones). */
+function Recuadro({ titulo, children, className = '' }) {
+  return (
+    <div className={`ft-recuadro ${className}`}>
+      <span className="ft-rotulo">{titulo}</span>
+      <div className="ft-texto">{children || ' '}</div>
     </div>
   );
 }
 
 /**
- * La ficha técnica / orden de trabajo igual a la de Diseño, con lo que llenó Corte en la hoja de corte
- * (unidades cortadas, capas, metros extendidos, retazos, faltante y promedio real). f: fichaParaImprimir.
- * Se usa en la ficha para imprimir y en el detalle de la orden de trabajo. Los precios, solo el administrador.
+ * La ficha técnica / orden de trabajo con el mismo formato del Excel de Diseño ("FICHA TECNICA /
+ * ORDEN DE TRABAJO"), con lo que llenó Corte en la hoja de corte (unidades cortadas, capas, metros
+ * extendidos, retazos, faltante y promedio real). f: fichaParaImprimir. Se usa en la ficha para
+ * imprimir y en el detalle de la orden de trabajo. Los precios, solo el administrador.
  */
 export default function FichaImpresa({ f, esAdmin }) {
   const muestras = f.imagenes.filter((i) => i.tipo === 'muestra');
-  const dibujos = ['frente', 'espalda'].flatMap((tipo) => f.imagenes.filter((i) => i.tipo === tipo));
-  const preciosLlenos = esAdmin && (f.precios ?? []).length > 0;
+  const frente = f.imagenes.filter((i) => i.tipo === 'frente');
+  const espalda = f.imagenes.filter((i) => i.tipo === 'espalda');
+  const precios = esAdmin ? ((f.precios ?? []).length ? f.precios : f.telas) : [];
+  const insumos = f.insumos.length ? f.insumos : [{ insumo: '', medida: '', cantidad: '', porTalla: f.tallas.map(() => ''), notaTallas: '' }];
+  const telas = f.telas.length ? f.telas : [{}];
   return (
     <div className="ficha-impresa">
-      <div className="ficha-cabeza">
+      <div className="ft-cabeza">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/marca/logo.png" alt="Nauty Blue" className="ficha-logo" />
-        <div className="ficha-nombre">FICHA TÉCNICA / ORDEN DE TRABAJO</div>
-        <div className="ficha-numero">
-          <span>N°</span>
-          <strong>{f.op}</strong>
-        </div>
+        <img src="/marca/logo.png" alt="Nauty Blue" className="ft-logo" />
+        <div className="ft-titulo">FICHA TECNICA / ORDEN DE TRABAJO</div>
+        <dl className="ft-numero">
+          <dt>N</dt>
+          <dd><strong>{f.op}</strong></dd>
+          <dt>FECHA</dt>
+          <dd>{fechaCorta(f.fecha)}</dd>
+          <dt>PLU</dt>
+          <dd className="ft-caja">{f.plu || ' '}</dd>
+        </dl>
       </div>
-      <div className="ficha-fila c3">
-        <Casilla titulo="Referencia"><strong className="ficha-grande">{f.referencia}</strong></Casilla>
-        <Casilla titulo="Fecha">{fechaCorta(f.fecha)}</Casilla>
-        <Casilla titulo="PLU">{f.plu}</Casilla>
-      </div>
-      <div className="ficha-fila c2">
-        <Casilla titulo="Molde">{f.molde}</Casilla>
-        <Casilla titulo="Estado">{ESTADOS_TRABAJO[f.estado] ?? f.estado}</Casilla>
-      </div>
-      <Casilla titulo="Descripción de diseño" className="texto-largo">{f.descripcion}</Casilla>
-      <Casilla titulo="Instrucción de lavado" className="texto-largo">{f.lavado}</Casilla>
-      <Casilla titulo="Hilos" className="texto-largo">{f.hilos}</Casilla>
 
-      <table className="ficha-tabla">
+      <div className="ft-fila ft-referencia">
+        <span className="ft-rotulo">REFERENCIA</span>
+        <div className="ft-caja ft-centro"><strong>{f.referencia}</strong></div>
+        <span className="ft-rotulo ft-molde">MOLDE</span>
+        <div className="ft-caja ft-centro">{f.molde || ' '}</div>
+      </div>
+      <Fila titulo="DESCRIPCIÓN DE DISEÑO">{f.descripcion}</Fila>
+      <Fila titulo="INSTRUCCIÓN DE LAVADO">{f.lavado}</Fila>
+      <Fila titulo="HILOS">{f.hilos}</Fila>
+
+      <table className="ft-tabla ft-insumos">
         <thead>
           <tr>
-            <th>Insumos</th>
-            <th>Medida</th>
-            <th>Cant./prenda</th>
+            <th>INSUMOS</th>
+            <th>MEDIDA</th>
+            <th>CANT. / PRENDA</th>
             {f.tallas.map((t) => <th key={t}>{t}</th>)}
           </tr>
         </thead>
         <tbody>
-          {(f.insumos.length ? f.insumos : [{ insumo: '', medida: '', cantidad: '', porTalla: f.tallas.map(() => ''), notaTallas: '' }]).map((i, k) => (
+          {insumos.map((i, k) => (
             <tr key={k}>
-              <td>
-                {i.insumo || ' '}
-                {i.notaTallas && <div className="nota">{i.notaTallas}</div>}
+              <td className="ft-centro">
+                {i.insumo || ' '}
+                {i.notaTallas && <div className="ft-nota">{i.notaTallas}</div>}
               </td>
               <td>{i.medida}</td>
-              <td className="num">{i.cantidad}</td>
-              {i.porTalla.map((m, j) => <td key={j} className="num">{m}</td>)}
+              <td>{i.cantidad}</td>
+              {i.porTalla.map((m, j) => <td key={j}>{m}</td>)}
             </tr>
           ))}
         </tbody>
       </table>
 
-      <div className="ficha-fila c2">
-        <Casilla titulo="Procesos" className="texto-largo">{f.procesos}</Casilla>
-        <Casilla titulo="Marquilla" className="texto-largo">{f.marquilla}</Casilla>
+      <div className="ft-dos">
+        <Recuadro titulo="PROCESOS">{f.procesos}</Recuadro>
+        <Recuadro titulo="MARQUILLA">{f.marquilla}</Recuadro>
       </div>
-      <Casilla titulo="Especificaciones" className="texto-largo">{f.especificaciones}</Casilla>
+      <Recuadro titulo="ESPECIFICACIONES" className="ft-especificaciones">{f.especificaciones}</Recuadro>
 
-      <div className="ficha-fila ficha-imagenes">
-        <Casilla titulo="Muestras telas">
-          {muestras.length ? (
-            <div className="ficha-muestras">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {muestras.map((m) => <img key={m.url} src={m.url} alt="Muestra de tela" />)}
-            </div>
-          ) : (
-            <span className="nota">Sin muestras</span>
-          )}
-        </Casilla>
-        <Casilla titulo="Frente / espalda">
-          {dibujos.length ? (
-            <div className="ficha-dibujos">
-              {dibujos.map((d) => (
-                <figure key={d.url}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={d.url} alt={d.tipo === 'frente' ? 'Frente' : 'Espalda'} />
-                  <figcaption>{d.tipo === 'frente' ? 'Frente' : 'Espalda'}</figcaption>
-                </figure>
-              ))}
-            </div>
-          ) : (
-            <span className="nota">Sin dibujos</span>
-          )}
-        </Casilla>
+      <div className="ft-muestras">
+        <span className="ft-rotulo">MUESTRAS<br />TELAS</span>
+        <div className="ft-muestras-fotos">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {muestras.map((m, k) => <img key={`${m.url}-${k}`} src={m.url} alt="Muestra de tela" />)}
+        </div>
       </div>
 
-      <table className="ficha-tabla ficha-tallas">
+      <div className="ft-dibujos">
+        <div>
+          <span className="ft-rotulo">FRENTE</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {frente.map((d, k) => <img key={`${d.url}-${k}`} src={d.url} alt="Frente" />)}
+        </div>
+        <div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {espalda.map((d, k) => <img key={`${d.url}-${k}`} src={d.url} alt="Espalda" />)}
+        </div>
+      </div>
+
+      <table className="ft-tabla ft-tallas">
         <thead>
           <tr>
-            <th>Tallas</th>
+            <th className="ft-izq">TALLAS</th>
             {f.tallas.map((t) => <th key={t}>{t}</th>)}
-            <th>Total</th>
+            <th>TOTAL</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <th>Proporción</th>
-            {f.filaTallas.proporcion.map((v, j) => <td key={j} className="num">{v}</td>)}
+            <th className="ft-izq">PROPORCION</th>
+            {f.filaTallas.proporcion.map((v, j) => <td key={j}>{v}</td>)}
             <td></td>
           </tr>
-          <tr className="llena-corte">
-            <th>Real</th>
-            {f.filaTallas.real.map((v, j) => <td key={j} className="num">{v}</td>)}
+          <tr>
+            <th className="ft-izq">REAL</th>
+            {f.filaTallas.real.map((v, j) => <td key={j}>{v}</td>)}
             <td></td>
           </tr>
-          <tr className="llena-corte">
-            <th>Unidades cortadas</th>
-            {f.filaTallas.unidades.map((v, j) => <td key={j} className="num">{v === null ? '' : v}</td>)}
-            <td className="num"><strong>{f.totalUnidades ?? ''}</strong></td>
+          <tr>
+            <th className="ft-izq">UNIDADES CORTADAS</th>
+            {f.filaTallas.unidades.map((v, j) => <td key={j}>{v === null ? '' : v}</td>)}
+            <td><strong>{f.totalUnidades ?? ''}</strong></td>
           </tr>
         </tbody>
       </table>
 
-      <table className="ficha-tabla ficha-telas">
+      <table className="ft-tabla ft-telas">
         <thead>
           <tr>
-            <th>Tela</th>
-            <th>Ancho tela</th>
-            <th>Largo trazo</th>
-            <th>Promedio teórico</th>
-            <th>Promedio real</th>
-            <th>Capas</th>
-            <th>Mts extendidos</th>
-            <th>Sesgos</th>
-            <th>Retazos</th>
-            <th>Faltante</th>
+            <th rowSpan={2}>TELA</th>
+            <th rowSpan={2}>ANCHO<br />TELA</th>
+            <th rowSpan={2}>LARGO<br />TRAZO</th>
+            <th colSpan={2}>PROMEDIOS</th>
+            <th rowSpan={2}>CAPAS</th>
+            <th rowSpan={2}>MTS<br />EXTENDIDOS</th>
+            <th rowSpan={2}>SESGOS</th>
+            <th rowSpan={2}>RETAZOS</th>
+            <th rowSpan={2}>FALTANTE</th>
+          </tr>
+          <tr>
+            <th>TEORICO</th>
+            <th>REAL</th>
           </tr>
         </thead>
         <tbody>
-          {(f.telas.length ? f.telas : [{}]).map((t, k) => (
+          {telas.map((t, k) => (
             <tr key={k}>
-              <td>
-                {t.tela || ' '}
-                {t.color && <div className="nota">{t.color}</div>}
-              </td>
-              <td className="num">{t.ancho}</td>
-              <td className="num">{t.largoTrazo}</td>
-              <td className="num">{t.promedioTeorico}</td>
-              <td className="num llena-corte">{t.promedioReal}</td>
-              <td className="num llena-corte">{numeroFicha(t.capas)}</td>
-              <td className="num llena-corte">{numeroFicha(t.extendidos)}</td>
-              <td className="num llena-corte">{numeroFicha(t.sesgos)}</td>
-              <td className="num llena-corte">{numeroFicha(t.retazos)}</td>
-              <td className="num llena-corte">{textoFaltante(t.faltante)}</td>
+              <th className="ft-izq">
+                {t.tela || ' '}
+                {t.color && <div className="ft-nota">{t.color}</div>}
+              </th>
+              <td>{t.ancho}</td>
+              <td>{t.largoTrazo}</td>
+              <td>{t.promedioTeorico}</td>
+              <td>{t.promedioReal}</td>
+              <td>{numeroFicha(t.capas)}</td>
+              <td>{numeroFicha(t.extendidos)}</td>
+              <td>{numeroFicha(t.sesgos)}</td>
+              <td>{numeroFicha(t.retazos)}</td>
+              <td>{textoFaltante(t.faltante)}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
       {esAdmin && (
-        <table className="ficha-tabla ficha-precios">
+        <table className="ft-tabla ft-precios">
           <thead>
             <tr>
-              <th>Tela</th>
-              <th>Precio ($)</th>
-              <th>Fecha entrada</th>
-              <th>No. factura</th>
+              <th className="ft-izq">TELA</th>
+              <th>PRECIO ($)</th>
+              <th>FECHA ENTRADA</th>
+              <th>No. FACTURA</th>
             </tr>
           </thead>
           <tbody>
-            {(preciosLlenos ? f.precios : f.telas.length ? f.telas : [{}]).map((t, k) => (
+            {(precios.length ? precios : [{}]).map((t, k) => (
               <tr key={k}>
-                <td>{t.tela || ' '}{t.color ? ` · ${t.color}` : ''}</td>
-                <td className="num">{t.precio}</td>
+                <th className="ft-izq">{t.tela || ' '}{t.color ? ` · ${t.color}` : ''}</th>
+                <td>{t.precio}</td>
                 <td>{t.fechaEntrada}</td>
                 <td>{t.factura}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      )}
-
-      {(f.hoja || f.tiempos?.suma > 0) && (
-        <p className="ficha-pie">
-          {f.hoja && <>Hoja de corte {f.hoja.codigo}. </>}
-          {f.tiempos?.suma > 0 && (
-            <>
-              Tiempo total de la orden: <strong>{formatoDuracion(f.tiempos.suma)}</strong> (
-              {f.tiempos.filas.filter((x) => x.segundos > 0).map((x) => `${x.nombre} ${formatoDuracion(x.segundos)}`).join(' · ')}).{' '}
-            </>
-          )}
-          {f.hoja?.personas.length > 0 && <>Personal: {f.hoja.personas.join(', ')}.</>}
-        </p>
       )}
     </div>
   );

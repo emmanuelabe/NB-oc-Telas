@@ -546,67 +546,60 @@
 .imagenes-ficha img { width: 150px; height: 150px; object-fit: contain; background: #fff; border: 1px solid var(--borde); border-radius: 8px; }
 .imagenes-ficha figcaption { display: flex; justify-content: space-between; align-items: center; gap: .3rem; font-size: .8rem; color: var(--gris); }
 
-/* Ficha técnica / orden de trabajo para imprimir: casillas con borde, como la hoja de Diseño. */
-.ficha-impresa { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 1rem; font-size: .9rem; color: #111; }
-.ficha-cabeza { display: grid; grid-template-columns: 150px 1fr auto; align-items: center; gap: .8rem; border: 1.5px solid #333;
-  padding: .45rem .6rem; }
-.ficha-logo { width: 140px; height: auto; }
-.ficha-nombre { font-weight: 700; font-size: 1.15rem; letter-spacing: .04em; text-align: center; }
-.ficha-numero { display: flex; flex-direction: column; align-items: center; border-left: 1.5px solid #333; padding-left: .8rem; }
-.ficha-numero span { font-size: .7rem; font-weight: 700; }
-.ficha-numero strong { font-size: 1.35rem; color: var(--primario); }
-.ficha-fila { display: grid; gap: 0; }
-.ficha-fila.c2 { grid-template-columns: 1fr 1fr; }
-.ficha-fila.c3 { grid-template-columns: 1.4fr 1fr 1fr; }
-.ficha-casilla { border: 1px solid #555; margin: -1px 0 0 -1px; padding: .25rem .45rem .35rem; min-height: 2.2rem; }
-.ficha-impresa > .ficha-casilla { margin-left: 0; }
-.ficha-fila > .ficha-casilla:first-child { margin-left: 0; }
-.ficha-titulo { display: block; font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #444; }
-.ficha-valor { white-space: pre-wrap; }
-.ficha-grande { font-size: 1.1rem; }
-.ficha-casilla.texto-largo .ficha-valor { min-height: 1.3rem; }
-.ficha-tabla { width: 100%; border-collapse: collapse; margin-top: -1px; font-size: .82rem; }
-.ficha-tabla th, .ficha-tabla td { border: 1px solid #555; padding: .2rem .35rem; text-align: left; vertical-align: top; }
-.ficha-tabla thead th { background: #f3e5ee; font-size: .68rem; text-transform: uppercase; letter-spacing: .03em; }
-.ficha-tabla tbody th { background: #faf5f8; font-size: .72rem; text-transform: uppercase; white-space: nowrap; }
-.ficha-tabla .num { text-align: right; }
-.ficha-tabla .nota { font-size: .72rem; margin: 0; }
-.ficha-tabla td.llena-corte, .ficha-tabla tr.llena-corte td { background: #fff8fc; }
-.ficha-imagenes { grid-template-columns: 1fr 1.6fr; }
-.ficha-muestras { display: flex; flex-wrap: wrap; gap: .4rem; }
-.ficha-muestras img { width: 70px; height: 70px; object-fit: cover; border: 1px solid #ccc; }
-.ficha-dibujos { display: flex; gap: .6rem; justify-content: space-around; }
-.ficha-dibujos figure { margin: 0; text-align: center; }
-.ficha-dibujos img { max-width: 100%; max-height: 220px; object-fit: contain; }
-.ficha-dibujos figcaption { font-size: .7rem; font-weight: 700; text-transform: uppercase; }
-.ficha-pie { margin: .5rem 0 0; font-size: .78rem; color: #333; }
-/* Versión compacta para imprimir en una sola hoja (UnaHoja la pone justo antes de imprimir). */
-.ficha-impresa.imprimiendo { border: 0; border-radius: 0; padding: 0; font-size: 8.5pt; line-height: 1.2; }
-.ficha-impresa.imprimiendo .ficha-cabeza { grid-template-columns: 120px 1fr auto; padding: .25rem .5rem; }
-.ficha-impresa.imprimiendo .ficha-logo { width: 110px; }
-.ficha-impresa.imprimiendo .ficha-nombre { font-size: 11pt; }
-.ficha-impresa.imprimiendo .ficha-numero strong { font-size: 14pt; }
-.ficha-impresa.imprimiendo .ficha-casilla { padding: .1rem .35rem .15rem; min-height: 0; }
-.ficha-impresa.imprimiendo .ficha-titulo { font-size: 6pt; }
-.ficha-impresa.imprimiendo .ficha-grande { font-size: 10.5pt; }
-.ficha-impresa.imprimiendo .ficha-casilla.texto-largo .ficha-valor { min-height: 0; }
-.ficha-impresa.imprimiendo .ficha-tabla { font-size: 7.5pt; }
-.ficha-impresa.imprimiendo .ficha-tabla th, .ficha-impresa.imprimiendo .ficha-tabla td { padding: .05rem .3rem; }
-.ficha-impresa.imprimiendo .ficha-tabla thead th { font-size: 6pt; }
-.ficha-impresa.imprimiendo .ficha-tabla tbody th { font-size: 6.5pt; }
-.ficha-impresa.imprimiendo .ficha-tabla .nota { font-size: 6.5pt; }
-.ficha-impresa.imprimiendo .ficha-muestras img { width: 50px; height: 50px; }
-.ficha-impresa.imprimiendo .ficha-dibujos img { max-height: 170px; }
-.ficha-impresa.imprimiendo .ficha-pie { margin-top: .25rem; font-size: 7pt; }
+/* Ficha técnica / orden de trabajo: el mismo formato del Excel de Diseño (blanco y negro, rótulos a la
+   izquierda y casillas con borde). */
+.ficha-impresa { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 1rem; color: #000;
+  font-family: Arial, Helvetica, sans-serif; font-size: 12px; line-height: 1.25; overflow-x: auto; }
+.ficha-impresa .ft-rotulo { font-weight: 700; font-size: .85em; text-transform: uppercase; }
+.ficha-impresa .ft-caja { border: 1px solid #000; padding: 1px 5px; white-space: pre-wrap; min-height: 1.3em; }
+.ficha-impresa .ft-centro { text-align: center; }
+.ficha-impresa .ft-nota { font-size: .85em; font-weight: 400; }
+.ft-cabeza { display: grid; grid-template-columns: 18% 1fr auto; align-items: center; gap: 1rem; margin: 0 0 .35rem; }
+.ft-logo { width: 100%; max-width: 130px; height: auto; }
+.ft-titulo { font-weight: 700; font-size: 1.15em; text-align: center; padding-top: .2rem; }
+.ft-numero { display: grid; grid-template-columns: auto 9em; gap: 0 .4rem; margin: 0; font-size: .85em; align-items: center; }
+.ft-numero dt { font-weight: 700; text-align: right; }
+.ft-numero dd { margin: 0; }
+.ft-numero strong { font-size: 1.2em; }
+.ft-fila { display: grid; grid-template-columns: 18% 1fr; align-items: center; gap: 0 .4rem; margin-bottom: 2px; }
+.ft-referencia { grid-template-columns: 18% 22% auto 22% 1fr; }
+.ft-molde { text-align: right; }
+.ft-tabla { width: 100%; border-collapse: collapse; margin-top: 3px; font-size: .9em; }
+.ficha-impresa .ft-tabla th, .ficha-impresa .ft-tabla td { border: 1px solid #000; padding: 1px 4px; text-align: center; vertical-align: middle;
+  font-weight: 400; background: none; color: #000; text-transform: none; letter-spacing: 0; white-space: normal; }
+.ficha-impresa .ft-tabla tr { background: none; }
+.ficha-impresa .ft-tabla thead th, .ficha-impresa .ft-tabla tbody th { font-weight: 700; font-size: .9em; }
+.ficha-impresa .ft-tabla th.ft-izq { text-align: left; }
+.ft-tabla .ft-izq { text-align: left; }
+.ft-insumos td:first-child { width: 17%; }
+.ft-dos { display: grid; grid-template-columns: 1fr 1fr; margin-top: 3px; }
+.ft-recuadro { border: 1px solid #000; padding: 1px 5px 3px; margin-top: -1px; }
+.ft-dos .ft-recuadro + .ft-recuadro { margin-left: -1px; }
+.ft-recuadro .ft-texto { white-space: pre-wrap; min-height: 1.3em; }
+.ft-especificaciones { margin-top: 3px; }
+.ft-muestras { display: grid; grid-template-columns: 18% 1fr; align-items: center; gap: .4rem; margin-top: 4px; }
+.ft-muestras .ft-rotulo { text-align: center; }
+.ft-muestras-fotos { display: flex; gap: 4px; min-height: 2.5em; }
+.ft-muestras-fotos img { height: 70px; width: auto; max-width: 150px; object-fit: cover; }
+.ft-dibujos { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #000; margin-top: 4px; }
+.ft-dibujos > div { display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative;
+  padding: 1.2em .5rem .5rem; min-height: 12em; }
+.ft-dibujos > div + div { border-left: 1px solid #000; }
+.ft-dibujos .ft-rotulo { position: absolute; top: 2px; left: 4px; }
+.ft-dibujos img { max-width: 100%; max-height: 320px; object-fit: contain; }
+.ft-tallas th.ft-izq { width: 18%; }
+.ft-telas tbody th { width: 18%; }
+.ft-precios { width: 70%; margin: 4px 0 0 13%; }
+.ft-precios th.ft-izq { width: 28%; }
+/* Versión para imprimir en una sola hoja carta (UnaHoja la pone justo antes de imprimir y, si no cabe,
+   la achica). */
+.ficha-impresa.imprimiendo { border: 0; border-radius: 0; padding: 0; font-size: 8.5pt; overflow: visible; }
+.ficha-impresa.imprimiendo .ft-dibujos img { max-height: 85mm; }
+.ficha-impresa.imprimiendo .ft-muestras-fotos img { height: 16mm; }
 @media print {
   @page ficha { size: letter portrait; margin: 8mm; }
-  .ficha-impresa { page: ficha; border: 0; padding: 0; font-size: 9pt; }
-  .ficha-tabla { font-size: 8pt; }
-  .ficha-tabla tr, .ficha-casilla, .ficha-imagenes { break-inside: avoid; }
-  .ficha-tabla thead th, .ficha-tabla tbody th, .ficha-tabla td.llena-corte, .ficha-tabla tr.llena-corte td {
-    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .ficha-dibujos img { max-height: 190px; }
-  .ficha-impresa.imprimiendo .ficha-dibujos img { max-height: 170px; }
+  .ficha-impresa { page: ficha; border: 0; padding: 0; font-size: 8.5pt; overflow: visible; }
+  .ft-tabla tr, .ft-recuadro, .ft-dibujos { break-inside: avoid; }
 }
 /* Persona ocupada en otra tarea: no se puede escoger hasta que termine o salga de ella. */
 .persona-check.ocupada { opacity: .6; background: #f6f3f5; cursor: not-allowed; }
