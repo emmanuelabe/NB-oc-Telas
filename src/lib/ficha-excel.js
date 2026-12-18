@@ -251,7 +251,10 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
         const v = txt(f, c);
         if (enCols.has(c) || !v || /^[\d.,\s]+$/.test(v)) continue;
         // "TODA LA TELA 781 MTS", "MITAD DE LA TELA": es una nota de cuánta tela va, no un color.
-        if (/\bTELA\b|\bMTS?\b|\bMETROS?\b/.test(normal(v)) || color) notasProporcion.push(v);
+        if (/\bTELA\b|\bMTS?\b|\bMETROS?\b/.test(normal(v))) notasProporcion.push(v);
+        else if (color) {
+          if (normal(v) !== color) notasProporcion.push(v); // el mismo color repetido a la derecha no se repite
+        }
         else color = normal(v);
       }
       // El TOTAL de la fila: se revisa contra la suma (el total se calcula, no se guarda aparte).
@@ -275,12 +278,16 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
     // El rótulo "PROPORCION BEIGE" se guarda tal cual en las notas de la proporción.
     notasProporcion.unshift(...proporciones.filter((p) => p.color).map((p) => (normal(p.etiqueta) !== 'PROPORCION' ? p.etiqueta : p.color)));
     if (proporciones.length > 1) {
-      advertencias.push(`La proporción viene por color (${proporciones.map((p) => p.color || 'sin color').join(', ')}): se guardó junta, separada por " / "`);
+      advertencias.push(`La proporción viene por color (${proporciones.map((p) => p.color || 'sin color').join(', ')}): cada talla dice el color de cada valor`);
     } else if (proporciones[0]?.color) {
       advertencias.push(`La proporción de tallas es del color ${proporciones[0].color}`);
     }
+    // Con varias filas de proporción (una por color), cada valor lleva su color: "BEIGE 40 / NEGRO 20".
+    const varias = proporciones.length > 1;
     for (const { c, talla } of cols) {
-      const valores = proporciones.map((p) => p.valores[c]).filter((v) => v !== '');
+      const valores = proporciones
+        .filter((p) => p.valores[c] !== '')
+        .map((p) => (varias && p.color ? `${p.color} ${p.valores[c]}` : p.valores[c]));
       tallas.push({ talla, proporcion: corta(valores.join(' / '), 60) });
     }
   }
@@ -412,8 +419,11 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
       const t = textoDe(v);
       const k = plano(t);
       if (!k) continue;
-      if (v instanceof Date || fechaDe(v)) {
-        if (guardado.includes(plano(fechaDe(v) ?? t))) continue;
+      const esFecha = v instanceof Date || (typeof v === 'string' && fechaDe(v));
+      if (esFecha) {
+        const iso = fechaDe(v) ?? '';
+        const dma = iso.split('-').reverse().join('/');
+        if (guardado.includes(plano(iso)) || guardado.includes(plano(dma)) || guardado.includes(k)) continue;
       } else if (typeof v === 'number') {
         if (valores.has(k)) continue;
         // El TOTAL que cuadra con la suma no se guarda aparte.
