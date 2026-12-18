@@ -93,25 +93,34 @@ function almacen(datosGrupo) {
   return imagenes;
 }
 
-/** Dibujos de una hoja: [{ pib, fila, col }] según sus anclas. */
+/** Dibujos de una hoja: [{ pib, fila, col, recorte, ancla }] según sus anclas. */
 function dibujosDeHoja(datosHoja) {
   const lista = [];
   let actual = null;
   recorrerArt(datosHoja, (rec) => {
     const b = rec.buf;
     if (rec.tipo === 0xf004) {
-      actual = { pib: null, fila: 0, col: 0 }; // SpContainer: una figura
+      actual = { pib: null, fila: 0, col: 0, recorte: null, ancla: null }; // SpContainer: una figura
       lista.push(actual);
     } else if (rec.tipo === 0xf00b && actual) {
       // OPT: propiedades; la 0x0104 (pib) dice qué imagen del almacén es.
       const n = rec.inst;
       for (let i = 0; i < n && rec.inicio + i * 6 + 6 <= rec.fin; i++) {
         const id = b.readUInt16LE(rec.inicio + i * 6) & 0x3fff;
-        if (id === 0x0104) actual.pib = b.readUInt32LE(rec.inicio + i * 6 + 2);
+        const v = b.readUInt32LE(rec.inicio + i * 6 + 2);
+        if (id === 0x0104) actual.pib = v;
+        // Recorte que se le hizo a la imagen en Excel (fracción 16.16 del alto/ancho): arriba, abajo, izq., der.
+        else if (id >= 0x0100 && id <= 0x0103) {
+          actual.recorte ??= { arriba: 0, abajo: 0, izquierda: 0, derecha: 0 };
+          actual.recorte[['arriba', 'abajo', 'izquierda', 'derecha'][id - 0x0100]] = (v | 0) / 65536;
+        }
       }
     } else if (rec.tipo === 0xf010 && actual && rec.fin - rec.inicio >= 18) {
       actual.col = b.readUInt16LE(rec.inicio + 2);
       actual.fila = b.readUInt16LE(rec.inicio + 6);
+      // Dónde va la figura: celda inicial y final, con su corrimiento (dx en 1/1024 de la columna, dy en 1/256 de la fila).
+      const u = (k) => b.readUInt16LE(rec.inicio + k);
+      actual.ancla = { col1: u(2), dx1: u(4), fila1: u(6), dy1: u(8), col2: u(10), dx2: u(12), fila2: u(14), dy2: u(16) };
     }
   });
   return lista.filter((d) => d.pib);
@@ -169,7 +178,7 @@ export function dibujosDeFicha(buffer, nombreHoja = null) {
   }
   const salida = ubicados.length
     ? ubicados
-        .map((d) => ({ ...imagenes[d.pib - 1], fila: d.fila, col: d.col }))
+        .map((d) => ({ ...imagenes[d.pib - 1], fila: d.fila, col: d.col, recorte: d.recorte, ancla: d.ancla }))
         .filter((d) => d.datos)
     : imagenes.filter(Boolean).map((d, i) => ({ ...d, fila: 0, col: i }));
   // Sin repetir la misma imagen y en orden de lectura (por filas de a 4, para que frente y espalda que van
@@ -177,10 +186,29 @@ export function dibujosDeFicha(buffer, nombreHoja = null) {
   const vistos = new Set();
   return salida
     .filter((d) => {
-      const k = d.datos.length + ':' + d.datos.subarray(0, 64).toString('hex');
+      const k = d.datos.length + ':' + d.datos.subarray(0, 64).toString('hex') + JSON.stringify(d.recorte);
       if (vistos.has(k)) return false;
       vistos.add(k);
       return true;
     })
     .sort((a, b) => Math.floor(a.fila / 4) - Math.floor(b.fila / 4) || a.col - b.col);
+}
+
+/**
+ * Ancho / alto con que se ve la figura en la hoja (para no deformarla), según su ancla y el ancho de
+ * columnas y alto de filas de la hoja de SheetJS (leída con cellStyles). null si no se puede saber.
+ */
+export function proporcionEnHoja(ancla, hoja) {
+  if (!ancla || !hoja) return null;
+  const cols = hoja['!cols'] ?? [];
+  const filas = hoja['!rows'] ?? [];
+  const anchoCol = (c) => cols[c]?.wpx ?? (cols[c]?.wch ? cols[c].wch * 7 + 5 : 64);
+  const altoFila = (f) => filas[f]?.hpx ?? (filas[f]?.hpt ? (filas[f].hpt * 4) / 3 : 17);
+  let w = 0;
+  for (let c = ancla.col1; c < ancla.col2; c++) w += anchoCol(c);
+  w += (anchoCol(ancla.col2) * Math.min(ancla.dx2, 1024)) / 1024 - (anchoCol(ancla.col1) * Math.min(ancla.dx1, 1024)) / 1024;
+  let h = 0;
+  for (let f = ancla.fila1; f < ancla.fila2; f++) h += altoFila(f);
+  h += (altoFila(ancla.fila2) * Math.min(ancla.dy2, 256)) / 256 - (altoFila(ancla.fila1) * Math.min(ancla.dy1, 256)) / 256;
+  return w > 4 && h > 4 ? w / h : null;
 }

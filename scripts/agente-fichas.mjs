@@ -58,7 +58,8 @@ modulo.registerHooks({
 
 if (fs.existsSync(path.join(RAIZ, '.env'))) process.loadEnvFile(path.join(RAIZ, '.env'));
 const { leerFichaExcel, opDelNombre } = await import('@/lib/ficha-excel');
-const { dibujosDeFicha } = await import('@/lib/ficha-dibujos');
+const { dibujosDeFicha, proporcionEnHoja } = await import('@/lib/ficha-dibujos');
+const { default: XLSX } = await import('xlsx');
 
 // ── Dibujos de la ficha (frente y espalda): se sacan del Excel y se pasan a PNG ──
 const ANCHO_DIBUJO = 1000; // px del lado más largo
@@ -101,7 +102,7 @@ function nuevoConvertidor() {
   return c;
 }
 const cerrarConvertidores = () => { for (const c of convertidores) c.ps.stdin.end(); };
-function convertir(entrada, salida) {
+function convertir(entrada, salida, extra = '') {
   if (process.platform !== 'win32') return Promise.resolve('error: los dibujos EMF solo se pueden convertir en Windows');
   // El menos ocupado; se abren hasta PARALELO.
   let c = convertidores.reduce((m, x) => (!m || x.pendientes.length < m.pendientes.length ? x : m), null);
@@ -112,7 +113,7 @@ function convertir(entrada, salida) {
       clearTimeout(timer);
       resolve(r);
     });
-    c.ps.stdin.write(`${entrada}|${salida}|${ANCHO_DIBUJO}\n`);
+    c.ps.stdin.write(`${entrada}|${salida}|${ANCHO_DIBUJO}${extra}\n`);
   });
 }
 
@@ -136,25 +137,40 @@ let numTemp = 0;
 async function dibujosListos(buf, hoja) {
   const lista = [];
   const avisos = [];
+  // Ancho de columnas y alto de filas, para dibujar cada figura con la forma con que se ve en el Excel.
+  let laHoja = null;
+  try {
+    laHoja = XLSX.read(buf, { type: 'buffer', cellStyles: true, sheets: [hoja] }).Sheets[hoja] ?? null;
+  } catch {
+    laHoja = null;
+  }
   for (const d of dibujosDeFicha(buf, hoja)) {
-    if (d.formato === 'png' || d.formato === 'jpeg') {
+    const r = d.recorte ?? { arriba: 0, abajo: 0, izquierda: 0, derecha: 0 };
+    const recortada = Object.values(r).some((v) => Math.abs(v) > 0.001);
+    const proporcion = proporcionEnHoja(d.ancla, laHoja);
+    // Recorte (izq., arriba, der., abajo) y proporción ancho/alto como se ve en la hoja.
+    const extra = `|${r.izquierda}|${r.arriba}|${r.derecha}|${r.abajo}|${proporcion ?? 0}`;
+    if ((d.formato === 'png' || d.formato === 'jpeg') && process.platform === 'win32' && (recortada || proporcion)) {
+      // También pasa por el dibujante para recortarla y darle la forma de la hoja.
+      d.formato = d.formato === 'png' ? 'png' : 'jpg';
+    } else if (d.formato === 'png' || d.formato === 'jpeg') {
       const ext = d.formato === 'png' ? 'png' : 'jpg';
       lista.push({ nombre: nombreDibujo(d.datos, ext), tipo: ext === 'png' ? 'image/png' : 'image/jpeg', datos: d.datos });
       continue;
     }
-    if (!['emf', 'wmf', 'dib'].includes(d.formato)) {
+    if (!['emf', 'wmf', 'dib', 'png', 'jpg'].includes(d.formato)) {
       avisos.push(`Un dibujo viene en formato ${d.formato.toUpperCase()} y no se pudo mostrar`);
       continue;
     }
     fs.mkdirSync(TEMP, { recursive: true });
     const base = path.join(TEMP, `${process.pid}-${++numTemp}-${sha1(d.datos).slice(0, 12)}`);
-    const entrada = `${base}.${d.formato === 'dib' ? 'bmp' : d.formato}`;
+    const entrada = `${base}-entrada.${d.formato === 'dib' ? 'bmp' : d.formato}`;
     const salida = `${base}.png`;
     try {
       fs.writeFileSync(entrada, d.formato === 'dib' ? bmpDeDib(d.datos) : d.datos);
-      const r = await convertir(entrada, salida);
-      if (r !== 'ok') {
-        avisos.push(`Un dibujo de la ficha no se pudo pasar a imagen (${r.replace(/^error:\s*/, '')})`);
+      const res = await convertir(entrada, salida, extra);
+      if (res !== 'ok') {
+        avisos.push(`Un dibujo de la ficha no se pudo pasar a imagen (${res.replace(/^error:\s*/, '')})`);
         continue;
       }
       const png = fs.readFileSync(salida);
