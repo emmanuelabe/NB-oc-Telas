@@ -208,6 +208,7 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
 
   // ── Tallas: la fila "TALLAS" da los nombres; las de "PROPORCION…" la proporción (puede haber una por color) ──
   const tallas = [];
+  const notasProporcion = []; // color y notas de la proporción, tal cual el Excel
   if (posTallas) {
     const cols = [];
     for (let c = posTallas.c + 1; c < ancho; c++) {
@@ -223,20 +224,33 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
       if (color === 'REAL') continue; // "PROPORCION REAL" la llena Corte, no es otro color
       const valores = {};
       for (const { c } of cols) valores[c] = txt(f, c);
-      // A veces el color va escrito en otra celda de la fila (fuera de las tallas).
-      if (!color) {
-        const enCols = new Set(cols.map((x) => x.c));
-        for (let c = posTallas.c + 1; c < ancho && !color; c++) {
-          const v = txt(f, c);
-          if (enCols.has(c) || !v || /^[\d.,\s]+$/.test(v)) continue;
-          // "TODA LA TELA 781 MTS", "MITAD DE LA TELA": es una nota de cuánta tela va, no un color.
-          if (/\bTELA\b|\bMTS?\b|\bMETROS?\b/.test(normal(v))) advertencias.push(`Nota de la proporción: ${corta(v, 120)}`);
-          else color = normal(v);
-        }
+      // En otras celdas de la fila (fuera de las tallas) puede ir el color o una nota.
+      const enCols = new Set(cols.map((x) => x.c));
+      for (let c = posTallas.c + 1; c < ancho; c++) {
+        const v = txt(f, c);
+        if (enCols.has(c) || !v || /^[\d.,\s]+$/.test(v)) continue;
+        // "TODA LA TELA 781 MTS", "MITAD DE LA TELA": es una nota de cuánta tela va, no un color.
+        if (/\bTELA\b|\bMTS?\b|\bMETROS?\b/.test(normal(v)) || color) notasProporcion.push(v);
+        else color = normal(v);
       }
-      if (!Object.values(valores).some(Boolean)) continue;
-      proporciones.push({ color, valores });
+      // El TOTAL de la fila: se revisa contra la suma (el total se calcula, no se guarda aparte).
+      const cTotal = (() => { for (let c = posTallas.c + 1; c < ancho; c++) if (['TOTAL', 'TOTALES'].includes(etiqueta(posTallas.f, c))) return c; return null; })();
+      if (cTotal !== null && typeof celda(f, cTotal) === 'number') {
+        const suma = Object.values(valores).reduce((a, v) => a + (Number(String(v).replace(',', '.')) || 0), 0);
+        if (Math.abs(suma - celda(f, cTotal)) > 0.001) advertencias.push(`El TOTAL de la proporción en el Excel (${txt(f, cTotal)}) no da igual a la suma de las tallas (${suma})`);
+      }
+      if (!Object.values(valores).some(Boolean)) {
+        if (color) notasProporcion.push(color);
+        continue;
+      }
+      proporciones.push({ color, valores, etiqueta: txt(f, posTallas.c) });
+      // Debajo de la proporción a veces va el color solo ("BEIGE"), en una fila sin etiqueta.
+      const sig = (filas[f + 1] ?? []).map(textoDe).filter(Boolean);
+      if (!etiqueta(f + 1, posTallas.c) && sig.length === 1 && !/^[\d.,\s]+$/.test(sig[0])) notasProporcion.push(sig[0]);
     }
+    // El rótulo "PROPORCION BEIGE" se guarda tal cual en las notas de la proporción.
+    for (const p of proporciones) if (p.color && normal(p.etiqueta) !== 'PROPORCION') notasProporcion.unshift(p.etiqueta);
+    for (const p of proporciones) if (p.color && normal(p.etiqueta) === 'PROPORCION') notasProporcion.unshift(p.color);
     if (proporciones.length > 1) {
       advertencias.push(`La proporción viene por color (${proporciones.map((p) => p.color || 'sin color').join(', ')}): se guardó junta, separada por " / "`);
     } else if (proporciones[0]?.color) {
@@ -323,9 +337,9 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
       precios.push({ tela: nombre, precio: corta(precio, 30), fechaEntrada: corta(fechaEntrada, 30), factura: corta(factura, 40), nota: '' });
     }
     const mismaCantidad = precios.length === telas.length;
+    const clave = (x) => normal(x).replace(/[^A-Z0-9]/g, '');
     precios.forEach((p, i) => {
       // Mismo nombre, o uno cortado del otro ("ALG CAIRO ESTAM" / "ALG CAIRO ESTAMP"), sin contar guiones ni espacios.
-      const clave = (x) => normal(x).replace(/[^A-Z0-9]/g, '');
       const k = clave(p.tela);
       let t = telas.find((x) => !x._precio && clave(x.tela) === k);
       if (!t && k.length >= 6) t = telas.find((x) => { const kx = clave(x.tela); return !x._precio && kx.length >= 6 && (kx.startsWith(k) || k.startsWith(kx)); });
@@ -336,11 +350,24 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
         if (p.tela) advertencias.push(`La tela "${corta(p.tela, 60)}" de la tabla de precios no está en la tabla de telas`);
       }
       t._precio = true;
+      // El nombre completo de la tabla de precios gana si el de la tabla de telas viene cortado.
+      if (p.tela && clave(p.tela).length > clave(t.tela).length && clave(p.tela).startsWith(clave(t.tela).slice(0, 6))) t.tela = corta(p.tela, 120);
       t.precio = p.precio;
       t.fechaEntrada = p.fechaEntrada;
       t.factura = p.factura;
       if (p.nota && !t.color) t.color = corta(p.nota, 60);
     });
+    // Filas de la tabla de telas sin precio justo debajo de una que sí tiene: son la continuación de esa
+    // tela ("MUSTARD" de "RIB 1 - 89 MUSTARD", "7000 - 5150" de "KAILA 1"), no otra tela.
+    if (precios.length) {
+      for (let i = 1; i < telas.length; i++) {
+        const t = telas[i];
+        const prev = telas[i - 1];
+        if (t._precio || !prev._precio || t.ancho || t.largoTrazo || t.promedioTeorico) continue;
+        if (!clave(prev.tela).includes(clave(t.tela))) prev.color = corta(prev.color ? `${prev.color} · ${t.tela}` : t.tela, 120);
+        telas.splice(i--, 1);
+      }
+    }
     for (const t of telas) delete t._precio;
   }
 
@@ -356,7 +383,7 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
     hilos: corta(derecha(posHilos) || debajo(posHilos, 1), 500) || null,
     procesos: corta(debajo(posProcesos, 3, (f) => posEspec && f >= posEspec.f), 500) || null,
     marquilla: corta(debajo(posMarquilla, 3, (f) => posEspec && f >= posEspec.f), 300) || null,
-    especificaciones: corta(debajo(posEspec, 30, finEspec), 5000) || null,
+    especificaciones: corta([debajo(posEspec, 30, finEspec), notasProporcion.length ? `Proporción: ${[...new Set(notasProporcion)].join(' · ')}` : ''].filter(Boolean).join('\n'), 5000) || null,
     insumos: insumos.slice(0, 40),
     tallas: tallas.slice(0, 20),
     telas: telas.slice(0, 20),
