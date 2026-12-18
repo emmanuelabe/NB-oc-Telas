@@ -30,7 +30,7 @@ function valor(celda) {
   }
   return v ?? null;
 }
-const texto = (v) => (v === null || v === undefined ? '' : v instanceof Date ? v.toISOString().slice(0, 10) : String(v)).replace(/\s+/g, ' ').trim();
+const texto = (v) => (v === null || v === undefined ? '' : v instanceof Date ? (isNaN(v) ? '' : v.toISOString().slice(0, 10)) : String(v)).replace(/\s+/g, ' ').trim();
 function numero(v) {
   if (v === null || v === undefined || v === '') return null;
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
