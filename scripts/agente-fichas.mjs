@@ -304,6 +304,7 @@ async function revisar() {
             continue;
           }
         }
+        const enCarpeta = new Set(archivos.map((a) => a.archivo));
         const cambiados = archivos.filter((a) => {
           const c = b.conocidos.get(a.archivo);
           return FORZAR || !c || c.modificado !== a.modificado.getTime();
@@ -314,7 +315,7 @@ async function revisar() {
           continue;
         }
         if (primeraVez || cambiados.length > 5) log(`${b.nombre}: ${cambiados.length} archivo(s) nuevos o cambiados…`);
-        const cuenta = { nueva: 0, actualizada: 0, igual: 0, avisada: 0, error: 0 };
+        const cuenta = { nueva: 0, actualizada: 0, igual: 0, avisada: 0, duplicada: 0, error: 0 };
         let sinLeer = 0;
         let fallosSeguidos = 0;
         let carpetaPerdida = false;
@@ -350,7 +351,7 @@ async function revisar() {
             if (dibujos.length) {
               await b.db.imagen.createMany({ data: dibujos.map((d) => ({ nombre: d.nombre, tipo: d.tipo, datos: d.datos })), skipDuplicates: true });
             }
-            r = await importarFicha(b.db, { archivo: a.archivo, modificado: a.modificado, hash, leido, historico: HISTORICO, forzar: FORZAR });
+            r = await importarFicha(b.db, { archivo: a.archivo, modificado: a.modificado, hash, leido, historico: HISTORICO, forzar: FORZAR, enCarpeta });
           } catch (e) {
             r = { accion: 'error', error: String(e?.message || e).split('\n').filter(Boolean).pop() };
           }
@@ -358,6 +359,7 @@ async function revisar() {
           // Los errores se recuerdan con su fecha para no repetirlos cada vuelta (se reintenta si el archivo cambia).
           b.conocidos.set(a.archivo, { modificado: a.modificado.getTime(), hash });
           if (r.accion === 'error') log(`${a.archivo}: ERROR · ${r.error}`);
+          else if (r.accion === 'duplicada') log(`${a.archivo}: misma OP y referencia que ${r.otro}; se deja la de ${r.otro} (no se carga dos veces).`);
           else if (!HISTORICO && r.accion !== 'igual') {
             const que = { nueva: 'nueva OP → pendiente para Cortes', actualizada: `actualizada (${r.estado.toLowerCase()})`, avisada: `Diseño la cambió pero ya está ${r.estado === 'EN_PROCESO' ? 'en proceso' : 'finalizada'}: solo se avisa` };
             log(`${a.archivo}: ${que[r.accion]}`);
@@ -369,7 +371,7 @@ async function revisar() {
           while (!carpetaPerdida && siguiente < cambiados.length) await procesar(cambiados[siguiente++]);
         }));
         if (HISTORICO || cambiados.length > 5) {
-          log(`${b.nombre}: listo en ${((Date.now() - inicio) / 1000).toFixed(0)} s · nuevas ${cuenta.nueva} · actualizadas ${cuenta.actualizada} · sin cambios ${cuenta.igual} · avisadas ${cuenta.avisada} · con error ${cuenta.error} · sin poder leer ${sinLeer}`);
+          log(`${b.nombre}: listo en ${((Date.now() - inicio) / 1000).toFixed(0)} s · nuevas ${cuenta.nueva} · actualizadas ${cuenta.actualizada} · sin cambios ${cuenta.igual} · avisadas ${cuenta.avisada} · repetidas ${cuenta.duplicada} · con error ${cuenta.error} · sin poder leer ${sinLeer}`);
         }
         if (carpetaPerdida) {
           if (HISTORICO) process.exitCode = 1;

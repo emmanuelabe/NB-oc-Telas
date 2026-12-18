@@ -66,9 +66,10 @@ function datosPara(d, anterior = null) {
  *   hash: huella del contenido (sha1 en hex)
  *   leido: resultado de leerFichaExcel
  *   historico: true en la carga inicial
- * → { accion: 'nueva' | 'actualizada' | 'igual' | 'avisada' | 'error', id?, estado?, error? }
+ *   enCarpeta: Set con los archivos que hay ahora en FICHAS (para reconocer copias de la misma OP)
+ * → { accion: 'nueva' | 'actualizada' | 'igual' | 'avisada' | 'duplicada' | 'error', id?, estado?, error? }
  */
-export async function importarFicha(db, { archivo, modificado, hash, leido, historico = false, forzar = false }) {
+export async function importarFicha(db, { archivo, modificado, hash, leido, historico = false, forzar = false, enCarpeta = null }) {
   if (!leido?.ok) return { accion: 'error', error: leido?.error || 'No se pudo leer' };
   const d = leido.datos;
   const advertencias = leido.advertencias ?? [];
@@ -97,6 +98,12 @@ export async function importarFicha(db, { archivo, modificado, hash, leido, hist
       if (e?.code === 'P2002') return { accion: 'error', error: `Ya hay otra orden con la OP ${d.op} y la referencia ${d.referencia}` };
       throw e;
     }
+  }
+
+  // Otro archivo de la carpeta ya es esta OP + referencia (Diseño dejó dos Excel con la misma OP): no se
+  // toca, para que las dos copias no se pisen una a otra en cada vuelta ni la vuelvan a pendientes.
+  if (existente.archivo && existente.archivo !== archivo && enCarpeta?.has(existente.archivo)) {
+    return { accion: 'duplicada', id: existente.id, estado: existente.estado, otro: existente.archivo };
   }
 
   if (existente.archivoHash === hash && !forzar) {
