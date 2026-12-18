@@ -7,6 +7,7 @@ import { obtenerOrdenTrabajo, tiemposDeOrdenTrabajo } from '@/modules/ordenes-tr
 import { obtenerOrdenCorte, entradasDeHoja } from '@/modules/ordenes-corte/service';
 import BotonImprimir from '@/components/BotonImprimir';
 import FichaImpresa from './FichaImpresa';
+import UnaHoja from './UnaHoja';
 
 export const metadata = { title: 'Ficha técnica · Nauty Blue' };
 
@@ -48,6 +49,7 @@ export default async function FichaTecnicaPage({ params }) {
       )}
 
       <FichaImpresa f={f} esAdmin={esAdmin} />
+      <UnaHoja />
     </>
   );
 }

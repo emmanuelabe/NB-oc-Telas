@@ -580,6 +580,24 @@
 .ficha-dibujos img { max-width: 100%; max-height: 220px; object-fit: contain; }
 .ficha-dibujos figcaption { font-size: .7rem; font-weight: 700; text-transform: uppercase; }
 .ficha-pie { margin: .5rem 0 0; font-size: .78rem; color: #333; }
+/* Versión compacta para imprimir en una sola hoja (UnaHoja la pone justo antes de imprimir). */
+.ficha-impresa.imprimiendo { border: 0; border-radius: 0; padding: 0; font-size: 8.5pt; line-height: 1.2; }
+.ficha-impresa.imprimiendo .ficha-cabeza { grid-template-columns: 120px 1fr auto; padding: .25rem .5rem; }
+.ficha-impresa.imprimiendo .ficha-logo { width: 110px; }
+.ficha-impresa.imprimiendo .ficha-nombre { font-size: 11pt; }
+.ficha-impresa.imprimiendo .ficha-numero strong { font-size: 14pt; }
+.ficha-impresa.imprimiendo .ficha-casilla { padding: .1rem .35rem .15rem; min-height: 0; }
+.ficha-impresa.imprimiendo .ficha-titulo { font-size: 6pt; }
+.ficha-impresa.imprimiendo .ficha-grande { font-size: 10.5pt; }
+.ficha-impresa.imprimiendo .ficha-casilla.texto-largo .ficha-valor { min-height: 0; }
+.ficha-impresa.imprimiendo .ficha-tabla { font-size: 7.5pt; }
+.ficha-impresa.imprimiendo .ficha-tabla th, .ficha-impresa.imprimiendo .ficha-tabla td { padding: .05rem .3rem; }
+.ficha-impresa.imprimiendo .ficha-tabla thead th { font-size: 6pt; }
+.ficha-impresa.imprimiendo .ficha-tabla tbody th { font-size: 6.5pt; }
+.ficha-impresa.imprimiendo .ficha-tabla .nota { font-size: 6.5pt; }
+.ficha-impresa.imprimiendo .ficha-muestras img { width: 50px; height: 50px; }
+.ficha-impresa.imprimiendo .ficha-dibujos img { max-height: 170px; }
+.ficha-impresa.imprimiendo .ficha-pie { margin-top: .25rem; font-size: 7pt; }
 @media print {
   @page ficha { size: letter portrait; margin: 8mm; }
   .ficha-impresa { page: ficha; border: 0; padding: 0; font-size: 9pt; }
@@ -588,6 +606,7 @@
   .ficha-tabla thead th, .ficha-tabla tbody th, .ficha-tabla td.llena-corte, .ficha-tabla tr.llena-corte td {
     -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .ficha-dibujos img { max-height: 190px; }
+  .ficha-impresa.imprimiendo .ficha-dibujos img { max-height: 170px; }
 }
 /* Persona ocupada en otra tarea: no se puede escoger hasta que termine o salga de ella. */
 .persona-check.ocupada { opacity: .6; background: #f6f3f5; cursor: not-allowed; }
