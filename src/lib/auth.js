@@ -1,19 +1,13 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { SESSION_COOKIE, SESSION_HORAS, firmarToken, verificarToken, inicioPara, RUTA_CAMBIAR_CONTRASENA } from './session-token';
+import { SESSION_COOKIE, opcionesCookie, firmarToken, verificarToken, inicioPara, RUTA_CAMBIAR_CONTRASENA } from './session-token';
 
 export { inicioPara };
 
 export async function crearSesion(usuario) {
   const token = await firmarToken(usuario);
   const almacen = await cookies();
-  almacen.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.COOKIE_SECURE === 'true',
-    path: '/',
-    maxAge: SESSION_HORAS * 60 * 60,
-  });
+  almacen.set(SESSION_COOKIE, token, opcionesCookie());
 }
 
 export async function cerrarSesion() {
