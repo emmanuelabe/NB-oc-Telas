@@ -19,12 +19,16 @@ while ($true) {
         $rIzq = & $num 3; $rArr = & $num 4; $rDer = & $num 5; $rAba = & $num 6; $prop = & $num 7
         $img = [System.Drawing.Image]::FromFile($entrada)
         try {
-            $ancho = [double]$img.Width; $alto = [double]$img.Height
+            # Marco del dibujo: en los EMF no siempre empieza en (0,0).
+            $unidad = [System.Drawing.GraphicsUnit]::Pixel
+            $marco = $img.GetBounds([ref]$unidad)
+            $ox = [double]$marco.X; $oy = [double]$marco.Y
+            $ancho = [double]$marco.Width; $alto = [double]$marco.Height
             if ($ancho -le 0 -or $alto -le 0) { throw 'dibujo sin tamaño' }
             # Parte visible: la imagen menos el recorte que se le hizo en Excel.
-            $sx = $ancho * $rIzq; $sy = $alto * $rArr
+            $sx = $ox + $ancho * $rIzq; $sy = $oy + $alto * $rArr
             $sw = $ancho * (1 - $rIzq - $rDer); $sh = $alto * (1 - $rArr - $rAba)
-            if ($sw -le 1 -or $sh -le 1) { $sx = 0; $sy = 0; $sw = $ancho; $sh = $alto }
+            if ($sw -le 1 -or $sh -le 1) { $sx = $ox; $sy = $oy; $sw = $ancho; $sh = $alto }
             # Forma: la que tiene la figura en la hoja (si se estiró en Excel, así se ve en la ficha).
             if ($prop -le 0.05 -or $prop -gt 20) { $prop = $sw / $sh }
             if ($prop -ge 1) { $w = $maximo; $h = [Math]::Round($maximo / $prop) } else { $h = $maximo; $w = [Math]::Round($maximo * $prop) }

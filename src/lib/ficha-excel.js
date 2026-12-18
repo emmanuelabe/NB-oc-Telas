@@ -29,6 +29,8 @@ const corta = (t, max) => {
   const s = String(t ?? '').replace(/\s+\n/g, '\n').trim();
   return s.length > max ? s.slice(0, max) : s;
 };
+// Nombres de talla que van de encabezado en las tablas (no son datos).
+const TALLAS_SUELTAS = /^(MINI|MIN|XXS|XS|S|M|L|XL|XXL|\d{1,2}|[A-Z]{1,3}\s*-\s*[A-Z]{1,3}|\d{1,2}\s*-\s*\d{1,2})$/;
 // Etiquetas fijas de la plantilla de la OP (no son datos).
 const ETIQUETAS = new Set(
   [
@@ -37,7 +39,9 @@ const ETIQUETAS = new Set(
     'ESPECIFICACIONES', 'MUESTRA TELAS', 'MUESTRA TELA', 'TALLAS', 'TALLA', 'PROPORCION', 'PROPORCION REAL', 'REAL',
     'UNIDADES CORTADAS', 'TOTAL UNIDADES CORTADAS', 'TOTAL', 'TOTALES', 'TELA', 'TELAS', 'ANCHO TELA', 'ANCHO', 'LARGO TRAZO', 'LARGO',
     'PROMEDIOS', 'PROMEDIO', 'TEORICO', 'CAPAS', 'MTS EXTENDIDO', 'MTS EXTENDIDOS', 'SESGOS', 'SESGO', 'RETAZOS', 'RETAZO', 'FALTANTE',
-    'PRECIO ($)', 'PRECIO', 'FECHA ENTRADA', 'FECHA DE ENTRADA', 'NO. FACTURA', 'N° FACTURA', 'FACTURA', 'FICHA TECNICA', 'ORDEN DE PRODUCCION',
+    'PRECIO ($)', 'PRECIO', 'FECHA ENTRADA', 'FECHA DE ENTRADA', 'NO. FACTURA', 'N° FACTURA', 'FACTURA', 'FICHA TECNICA', 'ORDEN DE PRODUCCION', 'FICHA TECNICA / ORDEN DE TRABAJO', 'FICHA TECNICA/ORDEN DE TRABAJO',
+    'ORDEN DE TRABAJO', 'INSTRUCCION DE LAVADO', 'FRENTE', 'ESPALDA', 'MUESTRA', 'MUESTRAS', 'MUESTRAS / TELAS / FRENTE', 'MUESTRAS TELAS',
+    'MUESTRA DE TELAS', 'MUESTRAS DE TELA', 'DIBUJO', 'DISENO',
   ].map((x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()),
 );
 const dosDig = (n) => String(n).padStart(2, '0');
@@ -129,7 +133,7 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
     for (let f = pos.f + 1; f < Math.min(filas.length, pos.f + 1 + alto); f++) {
       if (paraEn(f)) break;
       const t = txt(f, pos.c);
-      if (t) partes.push(t);
+      if (t && !ETIQUETAS.has(normal(t))) partes.push(t);
     }
     return partes.join('\n');
   };
@@ -254,7 +258,10 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
       const cTotal = (() => { for (let c = posTallas.c + 1; c < ancho; c++) if (['TOTAL', 'TOTALES'].includes(etiqueta(posTallas.f, c))) return c; return null; })();
       if (cTotal !== null && typeof celda(f, cTotal) === 'number') {
         const suma = Object.values(valores).reduce((a, v) => a + (Number(String(v).replace(',', '.')) || 0), 0);
-        if (Math.abs(suma - celda(f, cTotal)) > 0.001) advertencias.push(`El TOTAL de la proporción en el Excel (${txt(f, cTotal)}) no da igual a la suma de las tallas (${suma})`);
+        if (Math.abs(suma - celda(f, cTotal)) > 0.001) {
+          advertencias.push(`El TOTAL de la proporción en el Excel (${txt(f, cTotal)}) no da igual a la suma de las tallas (${suma})`);
+          notasProporcion.push(`${txt(f, posTallas.c) || 'PROPORCION'} TOTAL ${txt(f, cTotal)}`);
+        }
       }
       if (!Object.values(valores).some(Boolean)) {
         if (color) notasProporcion.push(color);
@@ -388,7 +395,14 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
   // (textos junto a un insumo, notas de la proporción real o de las unidades cortadas, notas sueltas…).
   const plano = (x) => normal(x).replace(/[^A-Z0-9]/g, '');
   const guardado = plano(JSON.stringify(datos));
-  const tallasNombres = new Set(tallas.map((t) => plano(t.talla)));
+  // Valores sueltos guardados (para los números: "9000" no cuenta solo por aparecer dentro de otro número).
+  const valores = new Set();
+  const juntar = (x) => {
+    if (x === null || x === undefined) return;
+    if (typeof x === 'object') Object.values(x).forEach(juntar);
+    else String(x).split(/[\s/·,;:()]+/).forEach((p) => p && valores.add(plano(p)));
+  };
+  juntar(datos);
   const otros = [];
   for (let f = 0; f < filas.length; f++) {
     for (let c = 0; c < (filas[f]?.length ?? 0); c++) {
@@ -397,15 +411,21 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
       if (f === 0 && c === 0 && typeof v === 'number') continue; // código fijo de la plantilla (2504)
       const t = textoDe(v);
       const k = plano(t);
-      if (!k || typeof v === 'number' || v instanceof Date) continue; // los números ya van en sus tablas
-      if (fechaDe(v) && guardado.includes(plano(fechaDe(v)))) continue;
-      if (ETIQUETAS.has(normal(t)) || tallasNombres.has(k) || guardado.includes(k)) continue;
-      // Rótulo de la fila (columna A) o etiqueta más cercana arriba, para saber de qué es.
-      let rotulo = c > 0 ? txt(f, 0) : '';
-      if (!rotulo || plano(rotulo) === k) {
-        for (let g = f - 1; g >= 0 && !rotulo; g--) if (ETIQUETAS.has(etiqueta(g, 0))) rotulo = txt(g, 0);
+      if (!k) continue;
+      if (v instanceof Date || fechaDe(v)) {
+        if (guardado.includes(plano(fechaDe(v) ?? t))) continue;
+      } else if (typeof v === 'number') {
+        if (valores.has(k)) continue;
+        // El TOTAL que cuadra con la suma no se guarda aparte.
+        if (['TOTAL', 'TOTALES'].includes(etiqueta(posTallas?.f ?? -1, c))) continue;
+      } else if (ETIQUETAS.has(normal(t)) || TALLAS_SUELTAS.test(normal(t)) || guardado.includes(k)) continue;
+      // Rótulo: lo que haya en la columna A de esa fila o, si no, de la fila de arriba más cercana.
+      let rotulo = '';
+      for (let g = f; g >= Math.max(0, f - 6) && !rotulo; g--) {
+        const r = c > 0 || g < f ? txt(g, 0) : '';
+        if (r && plano(r) !== k) rotulo = r;
       }
-      otros.push(rotulo && plano(rotulo) !== k ? `${rotulo}: ${t}` : t);
+      otros.push(rotulo ? `${rotulo}: ${t}` : t);
     }
   }
   if (otros.length) {
