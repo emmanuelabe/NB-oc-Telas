@@ -220,7 +220,7 @@ export async function pdfFichaTecnica(f, { conPrecios = false } = {}) {
       fondo: (_c, k) => (deCorte.has(k) ? FONDO_CORTE : null),
     }),
   ];
-  if (conPrecios) contenido.push({ ...tablaPdfFicha(COLUMNAS_PRECIO, telas, { widths: ['*', 80, 80, 90] }), margin: [0, 6, 0, 0] });
+  if (conPrecios) contenido.push({ ...tablaPdfFicha(COLUMNAS_PRECIO, f.precios?.length ? f.precios : telas, { widths: ['*', 80, 80, 90] }), margin: [0, 6, 0, 0] });
   const pie = textoPie(f);
   if (pie) contenido.push({ text: pie, fontSize: 8, margin: [0, 6, 0, 0] });
 
@@ -409,7 +409,7 @@ export async function excelFichaTecnica(f, { conPrecios = false } = {}) {
   );
   const deCorte = new Set([4, 5, 6, 8, 9]);
   tabla(COLUMNAS_TELA, f.telas.length ? f.telas : [{}], (_c, k) => (deCorte.has(k) ? 'FFFFF8FC' : null));
-  if (conPrecios) tabla(COLUMNAS_PRECIO, f.telas.length ? f.telas : [{}]);
+  if (conPrecios) tabla(COLUMNAS_PRECIO, f.precios?.length ? f.precios : f.telas.length ? f.telas : [{}]);
   const pie = textoPie(f);
   if (pie) {
     hoja.mergeCells(fila, 1, fila, C);

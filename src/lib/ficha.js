@@ -135,6 +135,7 @@ export function fichaParaImprimir(orden, hoja = null, tiempos = null, entradas =
     // Fichas viejas: las medidas por talla venían en un solo texto.
     notaTallas: i.porTalla ?? '',
   }));
+  const telas = filasTelas(orden, hoja, entradas);
   return {
     op: orden.op,
     referencia: orden.referencia,
@@ -152,7 +153,11 @@ export function fichaParaImprimir(orden, hoja = null, tiempos = null, entradas =
     filaTallas,
     totalUnidades: cortado ? cortado.total : null,
     insumos,
-    telas: filasTelas(orden, hoja, entradas),
+    telas,
+    // Tabla de precios: la del Excel de Diseño tal cual; si no hay, la de cada tela (escrita en la página o del pedido).
+    precios: Array.isArray(orden.precios) && orden.precios.length
+      ? orden.precios.map((p) => ({ tela: p.tela ?? '', color: p.nota ?? '', precio: p.precio ?? '', fechaEntrada: p.fechaEntrada ?? '', factura: p.factura ?? '' }))
+      : telas.some((t) => t.precio || t.fechaEntrada || t.factura) ? telas : [],
     imagenes: orden.imagenes ?? [],
     hoja: hoja ? { id: hoja.id, codigo: hoja.codigo, personas: hoja.cortadores.map((c) => c.nombre) } : null,
     tiempos,

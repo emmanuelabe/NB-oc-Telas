@@ -74,6 +74,7 @@ function aPlano(o) {
     insumos: Array.isArray(o.insumos) ? o.insumos : [],
     tallas: Array.isArray(o.tallas) ? o.tallas : [],
     telas: Array.isArray(o.telas) ? o.telas : [],
+    precios: Array.isArray(o.precios) ? o.precios : [],
     imagenes: Array.isArray(o.imagenes) ? o.imagenes : [],
     origen: o.origen,
     archivo: o.archivo ?? null,

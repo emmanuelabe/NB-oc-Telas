@@ -264,6 +264,7 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
 
   // ── Telas: filas debajo del encabezado "TELA" / "ANCHO TELA" hasta la tabla de precios o el final ──
   const telas = [];
+  const preciosExcel = []; // tabla de precios, tal cual
   const posTela = buscar((x) => x === 'TELA', posTallas ? posTallas.f : 0);
   if (posTela) {
     const fh = posTela.f;
@@ -336,39 +337,15 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
       }
       precios.push({ tela: nombre, precio: corta(precio, 30), fechaEntrada: corta(fechaEntrada, 30), factura: corta(factura, 40), nota: '' });
     }
-    const mismaCantidad = precios.length === telas.length;
+    // La tabla de precios se guarda aparte y tal cual (los nombres no siempre coinciden con los de la
+    // tabla de telas: "IND.AMERICAN" / "INDIGO AMERICAN", o Diseño cambió la tela). Solo se avisa.
     const clave = (x) => normal(x).replace(/[^A-Z0-9]/g, '');
-    precios.forEach((p, i) => {
-      // Mismo nombre, o uno cortado del otro ("ALG CAIRO ESTAM" / "ALG CAIRO ESTAMP"), sin contar guiones ni espacios.
+    for (const p of precios) {
       const k = clave(p.tela);
-      let t = telas.find((x) => !x._precio && clave(x.tela) === k);
-      if (!t && k.length >= 6) t = telas.find((x) => { const kx = clave(x.tela); return !x._precio && kx.length >= 6 && (kx.startsWith(k) || k.startsWith(kx)); });
-      if (!t && mismaCantidad && !telas[i]._precio) t = telas[i];
-      if (!t) {
-        t = { tela: corta(p.tela || 'Tela', 120), color: '', ancho: '', largoTrazo: '', promedioTeorico: '', promedioReal: '' };
-        telas.push(t);
-        if (p.tela) advertencias.push(`La tela "${corta(p.tela, 60)}" de la tabla de precios no está en la tabla de telas`);
-      }
-      t._precio = true;
-      // El nombre completo de la tabla de precios gana si el de la tabla de telas viene cortado.
-      if (p.tela && clave(p.tela).length > clave(t.tela).length && clave(p.tela).startsWith(clave(t.tela).slice(0, 6))) t.tela = corta(p.tela, 120);
-      t.precio = p.precio;
-      t.fechaEntrada = p.fechaEntrada;
-      t.factura = p.factura;
-      if (p.nota && !t.color) t.color = corta(p.nota, 60);
-    });
-    // Filas de la tabla de telas sin precio justo debajo de una que sí tiene: son la continuación de esa
-    // tela ("MUSTARD" de "RIB 1 - 89 MUSTARD", "7000 - 5150" de "KAILA 1"), no otra tela.
-    if (precios.length) {
-      for (let i = 1; i < telas.length; i++) {
-        const t = telas[i];
-        const prev = telas[i - 1];
-        if (t._precio || !prev._precio || t.ancho || t.largoTrazo || t.promedioTeorico) continue;
-        if (!clave(prev.tela).includes(clave(t.tela))) prev.color = corta(prev.color ? `${prev.color} · ${t.tela}` : t.tela, 120);
-        telas.splice(i--, 1);
-      }
+      const hay = telas.some((t) => { const kt = clave(t.tela); return kt && k && (kt === k || kt.startsWith(k) || k.startsWith(kt)); });
+      if (p.tela && !hay) advertencias.push(`La tela "${corta(p.tela, 60)}" de la tabla de precios no tiene el mismo nombre en la tabla de telas`);
     }
-    for (const t of telas) delete t._precio;
+    preciosExcel.push(...precios);
   }
 
   const finEspec = (f) => (posMuestra && f >= posMuestra.f) || (posTallas && f >= posTallas.f);
@@ -387,6 +364,7 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
     insumos: insumos.slice(0, 40),
     tallas: tallas.slice(0, 20),
     telas: telas.slice(0, 20),
+    precios: preciosExcel.slice(0, 20),
     imagenes: [],
   };
   return { ok: true, datos, advertencias, hoja: laHoja.nombre };

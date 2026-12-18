@@ -233,6 +233,7 @@ model OrdenTrabajo {
   insumos           Json               @default("[]")
   tallas            Json               @default("[]")
   telas             Json               @default("[]")
+  precios           Json               @default("[]") // tabla de precios del Excel de Diseño, tal cual: [{ tela, precio, fechaEntrada, factura, nota }]
   imagenes          Json               @default("[]")
   // De dónde salió: MANUAL (la escribió alguien en la página) o EXCEL (la leyó el importador).
   origen            String             @default("MANUAL") @db.VarChar(20)

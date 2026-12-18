@@ -190,6 +190,7 @@ export function sinPrecios(orden) {
   return {
     ...orden,
     telas: (orden.telas ?? []).map((t) => Object.fromEntries(Object.entries(t).filter(([k]) => !CAMPOS_PRECIO.includes(k)))),
+    precios: [],
   };
 }
 

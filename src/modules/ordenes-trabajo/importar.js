@@ -53,6 +53,7 @@ function datosPara(d, anterior = null) {
     insumos: d.insumos,
     tallas,
     telas,
+    precios: d.precios ?? [],
     // Dibujos del Excel (frente y espalda) + las fotos que se subieron en la página, que se conservan.
     imagenes: [...(d.imagenes ?? []), ...(Array.isArray(anterior?.imagenes) ? anterior.imagenes : []).filter((i) => !esDibujoDelExcel(i))].slice(0, 12),
   };

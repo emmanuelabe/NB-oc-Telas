@@ -22,7 +22,7 @@ function Casilla({ titulo, children, className = '' }) {
 export default function FichaImpresa({ f, esAdmin }) {
   const muestras = f.imagenes.filter((i) => i.tipo === 'muestra');
   const dibujos = ['frente', 'espalda'].flatMap((tipo) => f.imagenes.filter((i) => i.tipo === tipo));
-  const preciosLlenos = esAdmin && f.telas.some((t) => t.precio || t.fechaEntrada || t.factura);
+  const preciosLlenos = esAdmin && (f.precios ?? []).length > 0;
   return (
     <div className="ficha-impresa">
       <div className="ficha-cabeza">
@@ -179,7 +179,7 @@ export default function FichaImpresa({ f, esAdmin }) {
             </tr>
           </thead>
           <tbody>
-            {(preciosLlenos ? f.telas : f.telas.length ? f.telas : [{}]).map((t, k) => (
+            {(preciosLlenos ? f.precios : f.telas.length ? f.telas : [{}]).map((t, k) => (
               <tr key={k}>
                 <td>{t.tela || ' '}{t.color ? ` · ${t.color}` : ''}</td>
                 <td className="num">{t.precio}</td>
