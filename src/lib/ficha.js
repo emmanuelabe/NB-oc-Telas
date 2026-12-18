@@ -26,12 +26,23 @@ export function textoFaltante(dif) {
   return 'Exacto';
 }
 
-/** Tallas de la ficha: las que escribió Diseño (en su orden) y las que se cortaron sin estar en la ficha. */
+/** Tallas que siempre salen en la ficha impresa, como en el Excel de Diseño (de la MINI a la XL). */
+export const TALLAS_IMPRESION = ['MINI', 'XXS', 'XS', 'S', 'M', 'L', 'XL'];
+
+/**
+ * Tallas de la ficha impresa: siempre de la MINI a la XL, más las que escribió Diseño o se cortaron y
+ * no están en esa lista (ej. XXXS), en el orden de las tallas de corte.
+ */
 function tallasDe(orden, porTalla) {
   const deFicha = orden.tallas.map((t) => String(t.talla ?? '').trim().toUpperCase()).filter(Boolean);
-  const base = deFicha.length ? deFicha : TALLAS_FICHA;
-  const extra = TALLAS_CORTE.filter((t) => num(porTalla?.[t]) > 0 && !base.includes(t));
-  return [...new Set([...base, ...extra])];
+  const cortadas = TALLAS_CORTE.filter((t) => num(porTalla?.[t]) > 0);
+  const extra = [...deFicha, ...cortadas].filter((t) => !TALLAS_IMPRESION.includes(t));
+  if (!extra.length) return [...TALLAS_IMPRESION];
+  const orden_ = (t) => {
+    const i = TALLAS_CORTE.indexOf(t);
+    return i < 0 ? TALLAS_CORTE.length : i;
+  };
+  return [...new Set([...TALLAS_IMPRESION, ...extra])].sort((a, b) => orden_(a) - orden_(b));
 }
 
 /**

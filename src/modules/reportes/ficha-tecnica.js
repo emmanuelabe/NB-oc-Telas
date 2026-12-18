@@ -114,7 +114,7 @@ function tablaFicha(columnas, filas, { widths, a, encabezado } = {}) {
         ...filas.map((f) =>
           columnas.map((c) => {
             const v = c.valor(f);
-            return typeof v === 'object' && v ? v : { text: String(v ?? ''), fontSize: 8, bold: Boolean(c.rotulo), alignment: c.izq ? 'left' : 'center' };
+            return typeof v === 'object' && v ? v : { text: String(v ?? '') || ' ', fontSize: 8, bold: Boolean(c.rotulo), alignment: c.izq ? 'left' : 'center' };
           }),
         ),
       ],
@@ -133,8 +133,10 @@ export async function pdfFichaTecnica(f, { conPrecios = false } = {}) {
   const clave = (img) => `img${imagenes.indexOf(img)}`;
 
   const insumos = f.insumos.length ? f.insumos : [{ insumo: '', medida: '', cantidad: '', porTalla: f.tallas.map(() => ''), notaTallas: '' }];
-  const telas = f.telas.length ? f.telas : [{}];
-  const precios = f.precios?.length ? f.precios : telas;
+  // La tabla de telas (y la de precios) siempre tiene al menos 3 filas, para escribir a mano si hace falta.
+  const conFilas = (lista, n = 3) => [...lista, ...Array.from({ length: Math.max(0, n - lista.length) }, () => ({}))];
+  const telas = conFilas(f.telas);
+  const precios = conFilas(f.precios?.length ? f.precios : f.telas);
   const anchoDibujo = ANCHO_UTIL / 2 - 12;
 
   // a: versión apretada (menos espacio en las celdas); altoDibujo: alto máximo de frente y espalda.
@@ -144,7 +146,7 @@ export async function pdfFichaTecnica(f, { conPrecios = false } = {}) {
         { text: titulo, bold: true, fontSize: 7 },
         ...(lista.length
           ? lista.map((d) => ({ image: clave(d), fit: [anchoDibujo, altoDibujo], alignment: 'center', margin: [0, 2, 0, 4] }))
-          : [{ text: ' ', margin: [0, 0, 0, Math.min(altoDibujo, 60)] }]),
+          : []),
       ],
     });
     const contenido = [
@@ -212,7 +214,7 @@ export async function pdfFichaTecnica(f, { conPrecios = false } = {}) {
         margin: [0, 4, 0, 0],
       },
       {
-        table: { widths: ['50%', '50%'], dontBreakRows: true, body: [[dibujo(frente, 'FRENTE'), dibujo(espalda, ' ')]] },
+        table: { widths: ['50%', '50%'], heights: [altoDibujo + 16], dontBreakRows: true, body: [[dibujo(frente, 'FRENTE'), dibujo(espalda, ' ')]] },
         layout: lineas(a),
         margin: [0, 4, 0, 0],
       },
@@ -231,7 +233,7 @@ export async function pdfFichaTecnica(f, { conPrecios = false } = {}) {
       ),
       tablaFicha(
         [
-          { valor: (t) => ({ stack: [{ text: t.tela || ' ', bold: true, fontSize: 7 }, ...(t.color ? [{ text: t.color, fontSize: 6.5 }] : [])] }) },
+          { valor: (t) => ({ stack: [{ text: t.tela || ' ', bold: true, fontSize: 8 }, ...(t.color ? [{ text: t.color, fontSize: 6.5 }] : [])] }) },
           { valor: (t) => t.ancho },
           { valor: (t) => t.largoTrazo },
           { valor: (t) => t.promedioTeorico },
@@ -284,16 +286,16 @@ export async function pdfFichaTecnica(f, { conPrecios = false } = {}) {
   // La ficha va en una sola hoja: si no cabe, se aprietan las celdas y se achican los dibujos poco a poco.
   // e: tamaño de la letra (1 = normal).
   const intentos = [
-    { altoDibujo: 240, a: false, e: 1 },
-    { altoDibujo: 240, a: true, e: 1 },
-    { altoDibujo: 200, a: true, e: 1 },
-    { altoDibujo: 170, a: true, e: 1 },
-    { altoDibujo: 170, a: true, e: 0.9 },
-    { altoDibujo: 140, a: true, e: 0.9 },
-    { altoDibujo: 140, a: true, e: 0.8 },
-    { altoDibujo: 110, a: true, e: 0.8 },
-    { altoDibujo: 90, a: true, e: 0.7 },
-    { altoDibujo: 70, a: true, e: 0.6 },
+    { altoDibujo: 340, a: false, e: 1 },
+    { altoDibujo: 340, a: true, e: 1 },
+    { altoDibujo: 320, a: true, e: 0.95 },
+    { altoDibujo: 300, a: true, e: 0.9 },
+    { altoDibujo: 270, a: true, e: 0.85 },
+    { altoDibujo: 240, a: true, e: 0.8 },
+    { altoDibujo: 200, a: true, e: 0.75 },
+    { altoDibujo: 160, a: true, e: 0.7 },
+    { altoDibujo: 120, a: true, e: 0.65 },
+    { altoDibujo: 90, a: true, e: 0.6 },
   ];
   let pdf;
   for (const intento of intentos) {

@@ -1,5 +1,9 @@
 import { numeroFicha, textoFaltante } from '@/lib/ficha';
 
+// Filas que siempre tiene la tabla de telas (y la de precios), para escribir a mano si hace falta.
+const MIN_TELAS = 3;
+const conFilas = (lista, n = MIN_TELAS) => [...lista, ...Array.from({ length: Math.max(0, n - lista.length) }, () => ({}))];
+
 const fechaCorta = (texto) => (texto ? texto.split('-').reverse().join('/') : '');
 
 /** Fila de la parte de arriba: título a la izquierda y su casilla a la derecha (como en el Excel de Diseño). */
@@ -34,7 +38,7 @@ export default function FichaImpresa({ f, esAdmin }) {
   const espalda = f.imagenes.filter((i) => i.tipo === 'espalda');
   const precios = esAdmin ? ((f.precios ?? []).length ? f.precios : f.telas) : [];
   const insumos = f.insumos.length ? f.insumos : [{ insumo: '', medida: '', cantidad: '', porTalla: f.tallas.map(() => ''), notaTallas: '' }];
-  const telas = f.telas.length ? f.telas : [{}];
+  const telas = conFilas(f.telas);
   return (
     <div className="ficha-impresa">
       <div className="ft-cabeza">
@@ -188,7 +192,7 @@ export default function FichaImpresa({ f, esAdmin }) {
             </tr>
           </thead>
           <tbody>
-            {(precios.length ? precios : [{}]).map((t, k) => (
+            {conFilas(precios).map((t, k) => (
               <tr key={k}>
                 <th className="ft-izq">{t.tela || ' '}{t.color ? ` · ${t.color}` : ''}</th>
                 <td>{t.precio}</td>
