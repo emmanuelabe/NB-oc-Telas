@@ -15,6 +15,7 @@ import Subproceso from './Subproceso';
 import RollosExtendido from './RollosExtendido';
 import { BotonFinalizar, BotonAnular } from './Cierre';
 import FichaImpresa from './ficha/FichaImpresa';
+import { marcarFichasVistas } from '@/modules/fichas-nuevas/service';
 
 export const metadata = { title: 'Orden de trabajo · Nauty Blue' };
 
@@ -29,6 +30,8 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
   if (!Number.isInteger(id) || id <= 0) notFound();
   const [o, cortadores, ocupacion] = await Promise.all([obtenerOrdenTrabajo(id), listarCortadores({ soloActivos: true }), ocupacionPersonal()]);
   if (!o) notFound();
+  // Al abrir la ficha se quita del aviso de fichas nuevas de esta persona.
+  await marcarFichasVistas(sesion.id, [id]).catch(() => {});
   const aviso = AVISOS[(await searchParams)?.aviso];
   const ahora = Date.now();
   const enProceso = o.estado === 'EN_PROCESO';

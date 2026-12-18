@@ -526,6 +526,32 @@
 @media (prefers-reduced-motion: reduce) { .punto-vivo { animation: none; } }
 @media print { .aviso-contadores { display: none; } }
 
+/* Aviso de fichas técnicas nuevas (Administrador y Cortes) */
+.aviso-fichas {
+  margin: 0 0 1rem; padding: .6rem .8rem; border-radius: 10px;
+  background: #eef6ff; border: 2px solid #1e6fd9;
+}
+.aviso-fichas-titulo { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .4rem; color: #134f9c; }
+.aviso-fichas-titulo button { margin-left: auto; }
+.aviso-fichas-icono { font-size: 1.1rem; animation: campana 1.6s ease-in-out infinite; transform-origin: 50% 0; }
+@keyframes campana { 0%, 60%, 100% { transform: rotate(0); } 10% { transform: rotate(14deg); } 20% { transform: rotate(-12deg); } 30% { transform: rotate(8deg); } 40% { transform: rotate(-5deg); } }
+.aviso-fichas ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.aviso-fichas li a {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .6rem; padding: .35rem .65rem;
+  background: #fff; border: 1px solid #b9d4f5; border-radius: 8px; color: inherit; font-size: .9rem;
+}
+.aviso-fichas li a:hover { border-color: #1e6fd9; text-decoration: none; }
+.aviso-fichas li strong { color: #134f9c; }
+.aviso-fichas .nota { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .aviso-fichas-icono { animation: none; } }
+/* Invitación a activar las notificaciones en este equipo (una sola vez) */
+.aviso-fichas-permiso {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 1rem; padding: .5rem .8rem;
+  border-radius: 10px; background: #f4f8fd; border: 1px dashed #1e6fd9; color: #134f9c; font-size: .9rem;
+}
+.aviso-fichas-permiso span { flex: 1 1 16rem; }
+@media print { .aviso-fichas, .aviso-fichas-permiso { display: none; } }
+
 /* Rollos escaneados en Extendido */
 .rollos-extendido { margin-top: .9rem; padding-top: .8rem; border-top: 1px dashed var(--borde); }
 .escanear-extendido { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0; }
