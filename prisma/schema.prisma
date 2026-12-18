@@ -62,6 +62,7 @@ model Usuario {
   ordenesTrabajoFinalizadas OrdenTrabajo[]    @relation("OrdenTrabajoFinalizadaPor")
   correccionesTramo         CorreccionTramo[]
   movimientosTela           MovimientoTela[]
+  fichasVistas              FichaVista[]
 
   @@map("usuarios")
 }
@@ -259,12 +260,26 @@ model OrdenTrabajo {
   subprocesos       SubprocesoOrden[]
   ordenCorte        OrdenCorte?        // hoja de corte con que se cierra
   salidasRollo      SalidaRollo[]      // rollos escaneados en Extendido (quedan en corte hasta anotar lo usado)
+  vistas            FichaVista[]       // quién ya vio el aviso de ficha nueva
 
   @@unique([op, referencia])
   @@index([estado])
   @@index([referencia])
   @@index([archivo])
   @@map("ordenes_trabajo")
+}
+
+// Aviso de ficha técnica nueva (Administrador y Cortes): la persona ya la vio (la abrió o pulsó "Ya las vi").
+model FichaVista {
+  usuarioId      Int          @map("usuario_id")
+  usuario        Usuario      @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  ordenTrabajoId Int          @map("orden_trabajo_id")
+  ordenTrabajo   OrdenTrabajo @relation(fields: [ordenTrabajoId], references: [id], onDelete: Cascade)
+  vistaEn        DateTime     @default(now()) @map("vista_en")
+
+  @@id([usuarioId, ordenTrabajoId])
+  @@index([ordenTrabajoId])
+  @@map("fichas_vistas")
 }
 
 // Un subproceso de una orden de trabajo. Su tiempo sale de los tramos de las personas que lo hacen.

@@ -11,6 +11,8 @@ import { cookies } from 'next/headers';
 import { contarErroresRecientes, COOKIE_IMPRESIONES_VISTAS } from '@/modules/etiquetas/historial';
 import { textoSalida } from '@/lib/jornada';
 import AvisoContadores from '@/components/AvisoContadores';
+import AvisoFichasNuevas from '@/components/AvisoFichasNuevas';
+import { fichasNuevas } from '@/modules/fichas-nuevas/service';
 import './interior.css';
 
 // Los datos siempre se leen en vivo desde la base de datos.
@@ -65,6 +67,7 @@ export default async function AppLayout({ children }) {
   // La aplicación se divide en secciones. El administrador entra a todas; cada sección tiene su menú.
   const secciones = [];
   let contadores = [];
+  let nuevas = null; // fichas técnicas nuevas sin ver (solo Administrador y Cortes)
   if (grupos.length) secciones.push({ clave: 'entrada', titulo: 'Entrada de telas', inicio: grupos[0].enlaces[0].href, grupos });
   if (rol === 'ADMIN' || rol === 'CORTE') {
     // Órdenes de trabajo que Diseño montó y nadie ha iniciado: se avisan en el menú.
@@ -75,6 +78,7 @@ export default async function AppLayout({ children }) {
       ? await Promise.all([contarPendientesTrabajo().catch(() => 0), contadoresActivos().catch(() => [])])
       : [0, []];
     contadores = activos;
+    if (conMenu) nuevas = await fichasNuevas(sesion.id).catch(() => []);
     secciones.push({
       clave: 'corte',
       titulo: 'Corte',
@@ -113,6 +117,7 @@ export default async function AppLayout({ children }) {
       <main className="app-principal">
         <div className="app-pagina">
           {conMenu && <Migas secciones={secciones} />}
+          {nuevas && <AvisoFichasNuevas inicial={nuevas} />}
           {contadores.length > 0 && <AvisoContadores lista={contadores} ahoraServidor={Date.now()} salida={textoSalida()} />}
           <Suspense fallback={null}>
             <AvisoClaveCambiada />
