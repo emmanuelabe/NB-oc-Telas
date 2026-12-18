@@ -6,6 +6,7 @@
 // leerFichaExcel(buffer, nombreArchivo) → { ok: true, datos, advertencias } | { ok: false, error }
 // `datos` tiene la misma forma que guarda la página al escribir una orden de trabajo a mano.
 import XLSX from 'xlsx';
+import { formatoMoneda as formatoPeso } from '@/lib/formato';
 
 /** Nombre de archivo de una OP: "11978(60891).xls" → { op: '11978', referencia: '60891' }. */
 export function opDelNombre(nombre) {
@@ -285,6 +286,59 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
         promedioReal: cReal !== null ? corta(txt(f, cReal), 20) : '',
       });
     }
+  }
+
+  // ── Precios: tabla "TELA · PRECIO ($) · FECHA ENTRADA · No. FACTURA" al final (la llena Diseño) ──
+  const posPrecio = buscar((x) => x.startsWith('PRECIO'), posTela ? posTela.f : 0);
+  if (posPrecio) {
+    const fh = posPrecio.f;
+    const colDe = (prueba) => {
+      for (let c = 0; c < ancho; c++) if (prueba(etiqueta(fh, c))) return c;
+      return null;
+    };
+    const cNom = colDe((x) => x === 'TELA') ?? Math.max(0, posPrecio.c - 1);
+    const cPrecio = posPrecio.c;
+    const cFecha = colDe((x) => x.startsWith('FECHA'));
+    const cFactura = colDe((x) => x.includes('FACTURA'));
+    const precios = [];
+    let vacias = 0;
+    for (let f = fh + 1; f < Math.min(filas.length, fh + 25); f++) {
+      const nombre = txt(f, cNom);
+      const crudoPrecio = celda(f, cPrecio);
+      const precio = typeof crudoPrecio === 'number' ? formatoPeso(crudoPrecio) : txt(f, cPrecio);
+      const fechaCruda = cFecha !== null ? celda(f, cFecha) : null;
+      const iso = fechaCruda !== null ? fechaDe(fechaCruda) : null;
+      const fechaEntrada = iso ? iso.split('-').reverse().join('/') : cFecha !== null ? txt(f, cFecha) : '';
+      const factura = cFactura !== null ? txt(f, cFactura) : '';
+      if (!nombre && !precio && !fechaEntrada && !factura) {
+        if (++vacias >= 2) break;
+        continue;
+      }
+      vacias = 0;
+      // Una fila con solo el nombre debajo de una tela es su color o una nota ("10 LT GRAY", "LAVANDERIA").
+      if (nombre && !precio && !fechaEntrada && !factura && precios.length) {
+        const prev = precios[precios.length - 1];
+        prev.nota = prev.nota ? `${prev.nota} · ${nombre}` : nombre;
+        continue;
+      }
+      precios.push({ tela: nombre, precio: corta(precio, 30), fechaEntrada: corta(fechaEntrada, 30), factura: corta(factura, 40), nota: '' });
+    }
+    const mismaCantidad = precios.length === telas.length;
+    precios.forEach((p, i) => {
+      let t = telas.find((x) => !x._precio && normal(x.tela) === normal(p.tela));
+      if (!t && mismaCantidad && !telas[i]._precio) t = telas[i];
+      if (!t) {
+        t = { tela: corta(p.tela || 'Tela', 120), color: '', ancho: '', largoTrazo: '', promedioTeorico: '', promedioReal: '' };
+        telas.push(t);
+        if (p.tela) advertencias.push(`La tela "${corta(p.tela, 60)}" de la tabla de precios no está en la tabla de telas`);
+      }
+      t._precio = true;
+      t.precio = p.precio;
+      t.fechaEntrada = p.fechaEntrada;
+      t.factura = p.factura;
+      if (p.nota && !t.color) t.color = corta(p.nota, 60);
+    });
+    for (const t of telas) delete t._precio;
   }
 
   const finEspec = (f) => (posMuestra && f >= posMuestra.f) || (posTallas && f >= posTallas.f);

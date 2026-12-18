@@ -34,7 +34,8 @@ function datosPara(d, anterior = null) {
   });
   const telas = d.telas.map((t, i) => {
     const previa = telasAntes.find((x) => normal(x.tela) === normal(t.tela)) ?? null;
-    const guardar = [...CAMPOS_PRECIO, 'promedioReal'].filter((k) => previa?.[k]);
+    // Lo llenado en la página se conserva, salvo que el Excel ya traiga ese dato (p. ej. el precio).
+    const guardar = [...CAMPOS_PRECIO, 'promedioReal'].filter((k) => previa?.[k] && !t[k]);
     return { ...t, ...Object.fromEntries(guardar.map((k) => [k, previa[k]])) };
   });
   return {
