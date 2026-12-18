@@ -237,12 +237,17 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
       if (e && e !== 'TOTAL' && e !== 'TOTALES') cols.push({ c, talla: e.slice(0, 20) });
     }
     const proporciones = []; // [{ color, valores: { c: '40' } }]
+    const realPorCol = {};
     for (let f = posTallas.f + 1; f < Math.min(filas.length, posTallas.f + 12); f++) {
       const e = etiqueta(f, posTallas.c);
       if (e === 'TELA' || e.startsWith('UNIDADES')) break;
+      // "PROPORCION REAL" / "REAL": la suele llenar Corte, pero si el Excel ya la trae se guarda por talla.
+      if (e === 'REAL' || e === 'PROPORCION REAL') {
+        for (const { c } of cols) if (txt(f, c)) realPorCol[c] = corta(txt(f, c), 20);
+        continue;
+      }
       if (!e.startsWith('PROPORCION')) continue;
       let color = e.replace(/^PROPORCION(ES)?/, '').trim();
-      if (color === 'REAL') continue; // "PROPORCION REAL" la llena Corte, no es otro color
       const valores = {};
       for (const { c } of cols) valores[c] = txt(f, c);
       // En otras celdas de la fila (fuera de las tallas) puede ir el color o una nota.
@@ -253,7 +258,8 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
         // "TODA LA TELA 781 MTS", "MITAD DE LA TELA": es una nota de cuánta tela va, no un color.
         if (/\bTELA\b|\bMTS?\b|\bMETROS?\b/.test(normal(v))) notasProporcion.push(v);
         else if (color) {
-          if (normal(v) !== color) notasProporcion.push(v); // el mismo color repetido a la derecha no se repite
+          // El mismo color repetido a la derecha no se repite; otro texto lo distingue ("ROSADOS" + "CORTOS").
+          if (normal(v) !== color && !color.includes(normal(v))) color = `${color} ${normal(v)}`;
         }
         else color = normal(v);
       }
@@ -288,7 +294,7 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
       const valores = proporciones
         .filter((p) => p.valores[c] !== '')
         .map((p) => (varias && p.color ? `${p.color} ${p.valores[c]}` : p.valores[c]));
-      tallas.push({ talla, proporcion: corta(valores.join(' / '), 60) });
+      tallas.push(realPorCol[c] ? { talla, proporcion: corta(valores.join(' / '), 60), real: realPorCol[c] } : { talla, proporcion: corta(valores.join(' / '), 60) });
     }
   }
 
@@ -433,7 +439,7 @@ export function leerFichaExcel(buffer, nombreArchivo = '') {
       let rotulo = '';
       for (let g = f; g >= Math.max(0, f - 6) && !rotulo; g--) {
         const r = c > 0 || g < f ? txt(g, 0) : '';
-        if (r && plano(r) !== k) rotulo = r;
+        if (r && plano(r) !== k && !normal(r).startsWith('FICHA TECNICA')) rotulo = r;
       }
       otros.push(rotulo ? `${rotulo}: ${t}` : t);
     }

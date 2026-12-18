@@ -202,8 +202,12 @@ export function proporcionEnHoja(ancla, hoja) {
   if (!ancla || !hoja) return null;
   const cols = hoja['!cols'] ?? [];
   const filas = hoja['!rows'] ?? [];
-  const anchoCol = (c) => cols[c]?.wpx ?? (cols[c]?.wch ? cols[c].wch * 7 + 5 : 64);
-  const altoFila = (f) => filas[f]?.hpx ?? (filas[f]?.hpt ? (filas[f].hpt * 4) / 3 : 17);
+  // Como lo dibuja Excel en los PC de la oficina (pantalla al 125%, 120 ppp), con la letra de la plantilla de
+  // las OP: cada carácter de ancho de columna son 9 px, la fila sin alto propio 23 px y la que sí lo tiene, su
+  // alto en puntos llevado a píxeles enteros. (En .xls SheetJS pone hpx igual a hpt, en puntos.)
+  // Medido con Excel en 8 dibujos: la proporción da igual (±0,1%); con 7 px y 17 px salía 5-6% más ancha.
+  const anchoCol = (c) => Math.round((cols[c]?.width ?? 11.43) * 9);
+  const altoFila = (f) => (filas[f]?.hpt ? Math.floor((filas[f].hpt * 120) / 72) : 23);
   let w = 0;
   for (let c = ancla.col1; c < ancla.col2; c++) w += anchoCol(c);
   w += (anchoCol(ancla.col2) * Math.min(ancla.dx2, 1024)) / 1024 - (anchoCol(ancla.col1) * Math.min(ancla.dx1, 1024)) / 1024;
