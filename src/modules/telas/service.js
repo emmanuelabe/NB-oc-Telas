@@ -28,6 +28,11 @@ export function cambiarActivaTela(id, activa) {
   return prisma.tela.update({ where: { id }, data: { activa } });
 }
 
+/** Habilita o deshabilita todos los colores de una tela a la vez (no borra nada: solo la oculta). */
+export function cambiarActivaTelas(ids, activa) {
+  return prisma.tela.updateMany({ where: { id: { in: ids } }, data: { activa } });
+}
+
 /** Normaliza la referencia para evitar duplicados como "ab-10" y "AB-10". */
 export const normalizarReferencia = (ref) => String(ref).trim().toUpperCase();
 

@@ -18,7 +18,8 @@ const conSaldo = (c) => c.metros > 0.005;
 export default function ListaTelas({ categorias, elegida, proveedor = '', busquedaInicial = '' }) {
   const router = useRouter();
   const [busqueda, setBusqueda] = useState(busquedaInicial);
-  const [soloSaldo, setSoloSaldo] = useState(true);
+  const [soloSaldo, setSoloSaldo] = useState(false);
+  const [estado, setEstado] = useState('habilitadas'); // habilitadas | deshabilitadas | todas
   const [material, setMaterial] = useState('');
   const espera = useRef(null);
 
@@ -37,6 +38,8 @@ export default function ListaTelas({ categorias, elegida, proveedor = '', busque
   const coincide = (c, q, prov) => {
     if (prov && !(c.proveedores ?? []).includes(prov)) return false;
     if (soloSaldo && !conSaldo(c) && c.slug !== elegida) return false;
+    if (estado === 'habilitadas' && c.inactiva && c.slug !== elegida) return false;
+    if (estado === 'deshabilitadas' && !c.inactiva) return false;
     if (material && !c.materiales.includes(material)) return false;
     if (!q) return true;
     return (
@@ -48,8 +51,17 @@ export default function ListaTelas({ categorias, elegida, proveedor = '', busque
   const filtradas = useMemo(
     () => categorias.filter((c) => coincide(c, normalizar(busqueda.trim()), proveedor)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [busqueda, proveedor, categorias, soloSaldo, material, elegida],
+    [busqueda, proveedor, categorias, soloSaldo, material, estado, elegida],
   );
+
+  // Al escoger una tela, su detalle se ve de una: si quedó fuera de la pantalla, se baja/sube hasta él.
+  useEffect(() => {
+    if (!elegida) return;
+    const detalle = document.querySelector('.inventario-detalle');
+    if (!detalle) return;
+    const { top } = detalle.getBoundingClientRect();
+    if (top < 0 || top > window.innerHeight * 0.6) detalle.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [elegida]);
 
   // Si la dirección cambia por fuera (ej. "Ver todos"), el buscador se pone igual.
   useEffect(() => {
@@ -103,6 +115,21 @@ export default function ListaTelas({ categorias, elegida, proveedor = '', busque
           <option value="">Todos los tejidos</option>
           {Object.entries(MATERIALES).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
         </select>
+        <select
+          value={estado}
+          onChange={(e) => {
+            setEstado(e.target.value);
+            // Las deshabilitadas casi nunca tienen saldo: para verlas se muestran con o sin saldo.
+            if (e.target.value !== 'habilitadas') setSoloSaldo(false);
+          }}
+          aria-label="Habilitadas o deshabilitadas"
+        >
+          <option value="habilitadas">Habilitadas</option>
+          <option value="deshabilitadas">Deshabilitadas</option>
+          <option value="todas">Todas</option>
+        </select>
+      </div>
+      <div className="filtros-lista-telas">
         <label className="check-saldo">
           <input type="checkbox" checked={soloSaldo} onChange={(e) => setSoloSaldo(e.target.checked)} /> Solo con saldo
         </label>
@@ -121,7 +148,7 @@ export default function ListaTelas({ categorias, elegida, proveedor = '', busque
             scroll={false}
           >
             <span className="titulo">{c.nombre}</span>
-            <span className="metros-lista">{conSaldo(c) ? `${fmt.format(c.metros)} m` : <span className="nota">Liquidada</span>}</span>
+            <span className="metros-lista">{conSaldo(c) ? `${fmt.format(c.metros)} m` : <span className="nota">Agotada</span>}</span>
             <span className="nota">
               {c.colores} color{c.colores === 1 ? '' : 'es'}
               {c.materiales.length ? ` · ${c.materiales.map((m) => MATERIALES[m]).join(', ')}` : ''}
@@ -132,7 +159,7 @@ export default function ListaTelas({ categorias, elegida, proveedor = '', busque
         {filtradas.length === 0 && (
           <p className="nota">
             Ninguna tela coincide{busqueda ? <> con &quot;{busqueda}&quot;</> : ''}{proveedor ? ` del proveedor ${proveedor}` : ''}
-            {material ? ` de tejido ${MATERIALES[material].toLowerCase()}` : ''}{soloSaldo ? ' con saldo' : ''}.
+            {material ? ` de tejido ${MATERIALES[material].toLowerCase()}` : ''}{soloSaldo ? ' con saldo' : ''}{estado === 'deshabilitadas' ? ' deshabilitada' : ''}.
           </p>
         )}
       </nav>

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
 import { listarCategoriasTelas, pedidosDeTelas, proveedoresPorTela } from '@/modules/telas/service';
-import { cambiarFotoTelaAction, crearTelaAction, cambiarActivaTelaAction } from '@/modules/telas/actions';
+import { cambiarFotoTelaAction, crearTelaAction, cambiarActivaTelaAction, cambiarActivaTelasAction } from '@/modules/telas/actions';
 import { formatoNumero, formatoMoneda, formatoFechaHora, ESTADOS_ORDEN, RESULTADOS_RECEPCION, resultadoTela, normalizarBusqueda } from '@/lib/formato';
 import { redondear } from '@/lib/reglas';
 import NuevaTelaForm from './NuevaTelaForm';
@@ -74,7 +74,6 @@ export default async function TelasPage({ searchParams }) {
     : [[], [], {}, []];
   // Inventario sin QR (lo que venía del Drive y los movimientos hechos a mano).
   const saldoSinQr = idsFiltro.reduce((a, id) => a + (saldos[id]?.metros ?? 0), 0);
-  const valorSinQr = idsFiltro.reduce((a, id) => a + (saldos[id]?.valor ?? 0), 0);
   const tiposPermitidos = Object.entries(TIPOS_MOVIMIENTO)
     .filter(([, t]) => t.roles.includes(sesion.rol))
     .map(([valor, t]) => ({ valor, texto: t.texto, pideOp: t.pideOp, pideMotivo: Boolean(t.pideMotivo) }))
@@ -133,10 +132,24 @@ export default async function TelasPage({ searchParams }) {
               <>
                 <div className="tarjeta">
                   <div className="encabezado" style={{ marginBottom: '.25rem' }}>
-                    <h2 style={{ margin: 0 }}>Tela: {elegida.nombre}</h2>
-                    <strong className="total-tela">
-                      {formatoNumero(redondear(elegida.colores.reduce((t, x) => t + metrosDe(x.id), 0)))} m en bodega
-                    </strong>
+                    <h2 style={{ margin: 0 }}>
+                      Tela: {elegida.nombre}
+                      {elegida.colores.every((x) => !x.activa) && <span className="etiqueta inactivo" style={{ marginLeft: '.5rem' }}>Deshabilitada</span>}
+                    </h2>
+                    <span className="acciones-tela" style={{ marginTop: 0, alignItems: 'center' }}>
+                      <strong className="total-tela">
+                        {formatoNumero(redondear(elegida.colores.reduce((t, x) => t + metrosDe(x.id), 0)))} m en bodega
+                      </strong>
+                      {puedeEditar && (
+                        <BotonActivaTela
+                          id={elegida.colores.map((x) => x.id)}
+                          referencia={`la tela ${elegida.nombre} (${elegida.colores.length} color${elegida.colores.length === 1 ? '' : 'es'})`}
+                          activa={elegida.colores.some((x) => x.activa)}
+                          accion={cambiarActivaTelasAction}
+                          textos={['Deshabilitar tela', 'Habilitar tela']}
+                        />
+                      )}
+                    </span>
                   </div>
                   <div className="datos-tela" style={{ marginBottom: '.5rem' }}>
                     {[...new Set(elegida.colores.map((x) => x.material).filter(Boolean))].map((m) => (
@@ -191,7 +204,7 @@ export default async function TelasPage({ searchParams }) {
                               {saldos[c.id] ? (
                                 <>
                                   {formatoNumero(saldos[c.id].metros)} m
-                                  {saldos[c.id].metros <= 0.005 && <span className="nota" style={{ display: 'block' }}>Liquidado</span>}
+                                  {saldos[c.id].metros <= 0.005 && <span className="nota" style={{ display: 'block' }}>Agotado</span>}
                                 </>
                               ) : '—'}
                             </td>
@@ -352,7 +365,6 @@ export default async function TelasPage({ searchParams }) {
                   </p>
                   <div className="cifras-inventario">
                     <div className="cifra"><span className="nota">Saldo sin QR</span><strong className={saldoSinQr < -0.005 ? 'num-negativo' : ''}>{formatoNumero(redondear(saldoSinQr))} m</strong></div>
-                    {vePrecios && <div className="cifra"><span className="nota">Valor</span><strong>{formatoMoneda(valorSinQr)}</strong></div>}
                     {colorElegido && saldos[colorElegido.id]?.anioDesde && (
                       <div className="cifra">
                         <span className="nota">Lotes</span>
@@ -361,9 +373,6 @@ export default async function TelasPage({ searchParams }) {
                           {saldos[colorElegido.id].anioHasta !== saldos[colorElegido.id].anioDesde ? `–${saldos[colorElegido.id].anioHasta}` : ''}
                         </strong>
                       </div>
-                    )}
-                    {vePrecios && colorElegido && saldos[colorElegido.id]?.ultimoPrecio && (
-                      <div className="cifra"><span className="nota">Último precio</span><strong>{formatoMoneda(saldos[colorElegido.id].ultimoPrecio)}/m</strong></div>
                     )}
                   </div>
                   {colores.some((c) => c.activa) && (

@@ -652,3 +652,8 @@ button.enlace { background: none; border: 0; padding: 0; color: var(--primario);
 .check-saldo input { width: auto; margin: 0; }
 .categoria-inventario .metros-lista { grid-column: 2; grid-row: 1 / 3; align-self: center; font-weight: 800; color: var(--primario); white-space: nowrap; }
 .total-tela { font-size: 1.15rem; color: var(--primario); }
+/* Inventario Telas: en pantalla ancha la lista se queda fija y baja por dentro, así el detalle siempre se ve */
+@media (min-width: 901px) {
+  .inventario .inventario-lista { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); display: flex; flex-direction: column; }
+  .inventario .inventario-lista .categorias-inventario { overflow-y: auto; min-height: 0; flex: 1; padding-right: .25rem; }
+}
