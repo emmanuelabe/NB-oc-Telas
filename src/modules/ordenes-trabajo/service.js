@@ -120,7 +120,7 @@ function filtroBusqueda(q) {
 }
 
 /**
- * Tablero de la sala de corte: pendientes (las más recientes arriba), en proceso y las últimas
+ * Tablero de la sala de corte: pendientes (las que entraron de último, arriba), en proceso y las últimas
  * finalizadas. Con `busqueda` (OP o referencia) filtra las tres listas.
  */
 export async function tableroTrabajo({ busqueda = '' } = {}) {
@@ -128,7 +128,7 @@ export async function tableroTrabajo({ busqueda = '' } = {}) {
   const filtro = filtroBusqueda(busqueda);
   const donde = (estado) => (filtro ? { AND: [{ estado }, filtro] } : { estado });
   const [pendientes, enProceso, finalizadas, historicas] = await Promise.all([
-    prisma.ordenTrabajo.findMany({ where: donde('PENDIENTE'), orderBy: [{ fecha: 'desc' }, { creadoEn: 'desc' }], take: 200, include: INCLUIR }),
+    prisma.ordenTrabajo.findMany({ where: donde('PENDIENTE'), orderBy: [{ creadoEn: 'desc' }, { id: 'desc' }], take: 200, include: INCLUIR }),
     prisma.ordenTrabajo.findMany({ where: donde('EN_PROCESO'), orderBy: [{ iniciadaEn: 'asc' }], take: 200, include: INCLUIR }),
     prisma.ordenTrabajo.findMany({ where: donde('FINALIZADA'), orderBy: [{ finalizadaEn: 'desc' }], take: filtro ? 100 : 15, include: INCLUIR }),
     // Las OP viejas de la carpeta de Diseño solo salen al buscar.
