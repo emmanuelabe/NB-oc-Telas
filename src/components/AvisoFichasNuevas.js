@@ -117,7 +117,7 @@ async function suscribirPush() {
 }
 
 /**
- * Aviso arriba en todas las pantallas del Administrador y de Cortes: fichas técnicas que llegaron
+ * Aviso arriba en las pantallas del apartado Corte, solo para el rol Cortes: fichas técnicas que llegaron
  * (de la carpeta FICHAS o montadas en la página) y que la persona aún no ha abierto.
  * Cuando llega una, suena, vibra (celular) y sale la notificación del sistema.
  * Se quita al abrir la ficha o al pulsar "Ya las vi".
