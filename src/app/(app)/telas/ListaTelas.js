@@ -131,7 +131,7 @@ export default function ListaTelas({ categorias, elegida, proveedor = '', busque
       </div>
       <div className="filtros-lista-telas">
         <label className="check-saldo">
-          <input type="checkbox" checked={soloSaldo} onChange={(e) => setSoloSaldo(e.target.checked)} /> Solo con saldo
+          <input type="checkbox" checked={soloSaldo} onChange={(e) => setSoloSaldo(e.target.checked)} /> Solo con tela disponible
         </label>
       </div>
       <div className="nota" style={{ margin: '.4rem 0' }}>
@@ -159,7 +159,7 @@ export default function ListaTelas({ categorias, elegida, proveedor = '', busque
         {filtradas.length === 0 && (
           <p className="nota">
             Ninguna tela coincide{busqueda ? <> con &quot;{busqueda}&quot;</> : ''}{proveedor ? ` del proveedor ${proveedor}` : ''}
-            {material ? ` de tejido ${MATERIALES[material].toLowerCase()}` : ''}{soloSaldo ? ' con saldo' : ''}{estado === 'deshabilitadas' ? ' deshabilitada' : ''}.
+            {material ? ` de tejido ${MATERIALES[material].toLowerCase()}` : ''}{soloSaldo ? ' con tela disponible' : ''}{estado === 'deshabilitadas' ? ' deshabilitada' : ''}.
           </p>
         )}
       </nav>
