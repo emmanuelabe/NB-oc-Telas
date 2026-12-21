@@ -1,10 +1,14 @@
 import { formatoNumero } from '@/lib/formato';
 
-/** Líneas de la etiqueta de un rollo del inventario (de rollosRegistrados). */
-export const lineasEtiquetaRollo = (r) => [
+/**
+ * Líneas de la etiqueta de un rollo del inventario (de rollosRegistrados). Si el rollo o su tela
+ * tienen ubicación (ej. la del inventario del Drive), se muestra: es solo informativa.
+ */
+export const lineasEtiquetaRollo = (r, ubicacionTela = null) => [
   r.rollo ? `ID ${r.codigo} · rollo ${r.rollo} de ${r.totalRollos}` : `ID ${r.codigo}`,
   r.saldo !== null ? `${formatoNumero(r.saldo)} m` : 'Sin metros',
   r.numero ? `OC ${r.numero}` : 'Sin OC',
+  ...((r.ubicacion || ubicacionTela) ? [`Ubic. ${r.ubicacion || ubicacionTela}`] : []),
 ];
 
 /**

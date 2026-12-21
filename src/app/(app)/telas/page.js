@@ -279,7 +279,7 @@ export default async function TelasPage({ searchParams }) {
                                 <div className="barras barras-tabla" dangerouslySetInnerHTML={{ __html: barras[r.id] }} />
                                 {/* La etiqueta (sin los dibujos) para verla en grande en el visor. */}
                                 <div hidden className="etiqueta-para-visor">
-                                  <EtiquetaQR tipo={r.referencia} color={r.color} codigo={r.codigo} lineas={lineasEtiquetaRollo(r)} />
+                                  <EtiquetaQR tipo={r.referencia} color={r.color} codigo={r.codigo} lineas={lineasEtiquetaRollo(r, saldosTodos[r.telaId]?.ubicaciones?.[0])} />
                                 </div>
                               </div>
                             </td>

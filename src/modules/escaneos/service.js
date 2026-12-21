@@ -320,7 +320,7 @@ export async function rollosRegistrados(telaIds, limite = 300) {
       id: true,
       escaneadoEn: true,
       usuario: { select: { nombre: true } },
-      tela: { select: { referencia: true, color: true } },
+      tela: { select: { id: true, referencia: true, color: true } },
       ordenDetalle: { select: { orden: { select: { id: true, numero: true } } } },
       rollo: {
         select: {
@@ -343,6 +343,7 @@ export async function rollosRegistrados(telaIds, limite = 300) {
     rolloId: e.rollo?.id ?? null, // para su QR (NB-ROLLO:<id>)
     rolloSinOcId: e.rolloSinOc?.id ?? null, // para su QR (NB-SOC:<id>)
     sinOc: !e.rollo,
+    telaId: e.tela.id,
     referencia: e.tela.referencia,
     color: e.tela.color,
     rollo: e.rollo?.numero ?? null,
@@ -410,6 +411,7 @@ export async function listarRollosSinOc(telaId) {
     select: {
       id: true,
       metraje: true,
+      ubicacion: true,
       observacion: true,
       solicitadoEn: true,
       solicitadoPor: { select: { nombre: true } },
@@ -420,6 +422,7 @@ export async function listarRollosSinOc(telaId) {
     id: r.id,
     codigo: idRolloSinOc(r.id),
     metraje: r.metraje === null ? null : Number(r.metraje),
+    ubicacion: r.ubicacion,
     observacion: r.observacion,
     solicitadoEn: r.solicitadoEn.toISOString(),
     solicitadoPor: r.solicitadoPor.nombre,

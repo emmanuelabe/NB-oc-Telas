@@ -11,7 +11,8 @@ import EtiquetaQR from '@/components/EtiquetaQR';
 import BotonImprimir from '@/components/BotonImprimir';
 import SolicitarSinOcForm from './SolicitarSinOcForm';
 import ImprimirAlEntrar from './ImprimirAlEntrar';
-import { etiquetaSinOc } from '@/modules/escaneos/etiquetas-sin-oc';
+import { etiquetaSinOc, ubicacionDeTela } from '@/modules/escaneos/etiquetas-sin-oc';
+import { saldosPorTela } from '@/modules/movimientos-tela/service';
 
 export const metadata = { title: 'QR sin OC · Nauty Blue' };
 
@@ -28,7 +29,8 @@ export default async function RollosSinOcPage({ params, searchParams }) {
   const tela = await obtenerTela(idNumero);
   if (!tela) notFound();
 
-  const rollos = await listarRollosSinOc(tela.id);
+  const [rollos, saldos] = await Promise.all([listarRollosSinOc(tela.id), saldosPorTela([tela.id])]);
+  const ubicacionTela = ubicacionDeTela(saldos, tela.id);
   const nuevos = new Set(
     (typeof sp.nuevos === 'string' ? sp.nuevos : '')
       .split(',')
@@ -73,7 +75,7 @@ export default async function RollosSinOcPage({ params, searchParams }) {
           {nuevos.size > 0 && sp.hoja === '1' && <ImprimirAlEntrar />}
           <div className="hoja-etiquetas">
             {etiquetas.map((r) => {
-              const e = etiquetaSinOc(tela, r);
+              const e = etiquetaSinOc(tela, r, ubicacionTela);
               return <EtiquetaQR key={r.id} svg={r.svg} barras={r.barras} codigo={e.codigo} tipo={e.tipo} color={tela.color} lineas={e.lineas} />;
             })}
           </div>

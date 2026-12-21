@@ -4,6 +4,7 @@ import { rollosRegistrados } from '@/modules/escaneos/service';
 import { qrRolloSvg, qrSinOcSvg, barrasRolloSvg, barrasSinOcSvg } from '@/lib/qr';
 import EtiquetaQR, { lineasEtiquetaRollo } from '@/components/EtiquetaQR';
 import BotonImprimir from '@/components/BotonImprimir';
+import { saldosPorTela } from '@/modules/movimientos-tela/service';
 
 export const metadata = { title: 'QR de los rollos · Nauty Blue' };
 
@@ -18,7 +19,8 @@ export default async function QrRollosInventarioPage({ searchParams }) {
     .split(',')
     .map(Number)
     .filter((n) => Number.isInteger(n) && n > 0);
-  const rollos = (await rollosRegistrados(ids)).filter((r) => r.estado !== 'agotado');
+  const [todos, saldos] = await Promise.all([rollosRegistrados(ids), saldosPorTela(ids)]);
+  const rollos = todos.filter((r) => r.estado !== 'agotado');
   const etiquetas = await Promise.all(
     rollos.map(async (r) => ({
       ...r,
@@ -53,7 +55,7 @@ export default async function QrRollosInventarioPage({ searchParams }) {
                 codigo={r.codigo}
                 tipo={r.referencia}
                 color={r.color}
-                lineas={lineasEtiquetaRollo(r)}
+                lineas={lineasEtiquetaRollo(r, saldos[r.telaId]?.ubicaciones?.[0])}
               />
             ))}
           </div>

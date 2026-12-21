@@ -9,7 +9,8 @@ import { registrarEscaneo, quitarEscaneo, ultimosEscaneos, solicitarRollosSinOc,
 import { qrSinOcSvg, barrasSinOcSvg } from '@/lib/qr';
 import { idRolloSinOc } from '@/lib/formato';
 import { obtenerTela } from '@/modules/telas/service';
-import { etiquetaSinOc } from './etiquetas-sin-oc';
+import { etiquetaSinOc, ubicacionDeTela } from './etiquetas-sin-oc';
+import { saldosPorTela } from '@/modules/movimientos-tela/service';
 import { validarEtiquetas, IMPRESORA_ETIQUETAS } from '@/modules/etiquetas/brother';
 import { crearSolicitud } from '@/modules/etiquetas/historial';
 import { despertarColaImpresion } from '@/modules/etiquetas/cola';
@@ -89,12 +90,12 @@ export async function vistaPreviaSinOcAction(telaId, cantidad, metrajes = []) {
   if (!id || !n) return [];
   const tela = await obtenerTela(id);
   if (!tela) return [];
-  const primero = await siguienteIdRolloSinOc();
+  const [primero, saldos] = await Promise.all([siguienteIdRolloSinOc(), saldosPorTela([id])]);
   return Promise.all(
     Array.from({ length: n }, async (_, i) => {
       const rolloId = primero + i;
       const m = Number(String(metrajes[i] ?? '').trim().replace(',', '.'));
-      const e = etiquetaSinOc(tela, { codigo: idRolloSinOc(rolloId), metraje: m > 0 ? m : null });
+      const e = etiquetaSinOc(tela, { codigo: idRolloSinOc(rolloId), metraje: m > 0 ? m : null }, ubicacionDeTela(saldos, id));
       return { ...e, svg: await qrSinOcSvg(rolloId), barras: barrasSinOcSvg(rolloId) };
     }),
   );
@@ -131,7 +132,8 @@ export async function solicitarRollosSinOcAction(telaId, _estadoAnterior, formDa
     const tela = await obtenerTela(id);
     const nuevos = new Set(respuesta.ids);
     const rollos = (await listarRollosSinOc(id)).filter((r) => nuevos.has(r.id)).sort((a, b) => a.id - b.id);
-    const etiquetas = validarEtiquetas(rollos.map((r) => etiquetaSinOc(tela, r)));
+    const ubicacion = ubicacionDeTela(await saldosPorTela([id]), id);
+    const etiquetas = validarEtiquetas(rollos.map((r) => etiquetaSinOc(tela, r, ubicacion)));
     const agente = (await headers()).get('user-agent') || '';
     const solicitud = await crearSolicitud({ usuarioId: sesion.id, agente, impresora: IMPRESORA_ETIQUETAS, etiquetas });
     despertarColaImpresion();
