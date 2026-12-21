@@ -269,9 +269,24 @@ function unaSolaVez() {
 }
 
 if (!(await unaSolaVez())) {
-  log('Ya hay un agente de fichas corriendo en este PC: este se cierra.');
+  // El vigilante de Windows (npm run fichas:instalar) lo intenta arrancar cada 5 minutos: si ya está
+  // corriendo, se cierra callado para no llenar el registro. En una ventana sí se avisa.
+  if (process.stdout.isTTY) log('Ya hay un agente de fichas corriendo en este PC: este se cierra.');
   process.exit(0);
 }
+
+// Si algo inesperado lo tumba, que quede escrito por qué; el vigilante lo vuelve a prender en 5 minutos.
+process.on('uncaughtException', (e) => {
+  log(`Agente de fichas se cayó por un error inesperado: ${e?.stack || e}`);
+  process.exit(1);
+});
+process.on('unhandledRejection', (e) => {
+  log(`Agente de fichas se cayó por un error inesperado: ${e?.stack || e}`);
+  process.exit(1);
+});
+process.on('exit', (codigo) => {
+  if (codigo) log(`Agente de fichas cerrado (código ${codigo}). El vigilante lo vuelve a prender en unos minutos.`);
+});
 
 const bases = leerBases();
 if (!bases.length) {
