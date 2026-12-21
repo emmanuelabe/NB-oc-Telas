@@ -6,13 +6,13 @@ export const DIAS_AVISO_FICHA = 7;
 /**
  * Fichas técnicas (órdenes de trabajo) que llegaron hace poco y esta persona aún no ha visto:
  * las que leyó el agente de la carpeta FICHAS o montó alguien más en la página.
- * No cuenta las históricas ni las anuladas.
+ * Solo las pendientes (nadie la ha iniciado), igual que el número del menú.
  */
 export async function fichasNuevas(usuarioId) {
   const desde = new Date(Date.now() - DIAS_AVISO_FICHA * 24 * 60 * 60 * 1000);
   const filas = await prisma.ordenTrabajo.findMany({
     where: {
-      estado: { notIn: ['HISTORICA', 'ANULADA'] },
+      estado: 'PENDIENTE', // en cuanto alguien la inicia deja de ser nueva
       creadoEn: { gte: desde },
       OR: [{ creadoPorId: null }, { creadoPorId: { not: usuarioId } }],
       vistas: { none: { usuarioId } },
