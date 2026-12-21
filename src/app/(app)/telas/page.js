@@ -142,10 +142,6 @@ export default async function TelasPage({ searchParams }) {
                     {[...new Set(elegida.colores.map((x) => x.material).filter(Boolean))].map((m) => (
                       <span key={m} className="etiqueta">{MATERIALES[m]}</span>
                     ))}
-                    {(() => {
-                      const ub = [...new Set(elegida.colores.flatMap((x) => saldosTodos[x.id]?.ubicaciones ?? []))];
-                      return ub.length ? <span className="nota">Ubicación: {ub.slice(0, 4).join(' · ')}</span> : null;
-                    })()}
                   </div>
 
                   <h3>Colores</h3>
@@ -283,7 +279,7 @@ export default async function TelasPage({ searchParams }) {
                                 <div className="barras barras-tabla" dangerouslySetInnerHTML={{ __html: barras[r.id] }} />
                                 {/* La etiqueta (sin los dibujos) para verla en grande en el visor. */}
                                 <div hidden className="etiqueta-para-visor">
-                                  <EtiquetaQR tipo={r.referencia} color={r.color} codigo={r.codigo} lineas={lineasEtiquetaRollo(r)} />
+                                  <EtiquetaQR tipo={r.referencia} color={r.color} codigo={r.codigo} lineas={lineasEtiquetaRollo(r, saldosTodos[r.telaId]?.ubicaciones?.[0])} />
                                 </div>
                               </div>
                             </td>
@@ -357,9 +353,6 @@ export default async function TelasPage({ searchParams }) {
                   <div className="cifras-inventario">
                     <div className="cifra"><span className="nota">Saldo sin QR</span><strong className={saldoSinQr < -0.005 ? 'num-negativo' : ''}>{formatoNumero(redondear(saldoSinQr))} m</strong></div>
                     {vePrecios && <div className="cifra"><span className="nota">Valor</span><strong>{formatoMoneda(valorSinQr)}</strong></div>}
-                    {colorElegido && saldos[colorElegido.id]?.ubicaciones.length > 0 && (
-                      <div className="cifra"><span className="nota">Ubicación</span><strong>{saldos[colorElegido.id].ubicaciones.join(' · ')}</strong></div>
-                    )}
                     {colorElegido && saldos[colorElegido.id]?.anioDesde && (
                       <div className="cifra">
                         <span className="nota">Lotes</span>

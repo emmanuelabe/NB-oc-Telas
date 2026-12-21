@@ -1,21 +1,26 @@
 'use client';
 
 import { useActionState, useRef, useState } from 'react';
+import EtiquetaQR from '@/components/EtiquetaQR';
 
 const MAXIMO = 50;
 
 /**
  * Formulario para solicitar QR de rollos sin orden de compra: cada rollo con su propio metraje
  * (opcional). En un solo paso crea los rollos y manda sus stickers a la Brother; antes muestra una
- * advertencia con lo que se va a imprimir para que el operador lo revise.
+ * advertencia con la vista previa de los stickers que se van a imprimir para que el operador los revise.
  */
-export default function SolicitarSinOcForm({ accion, tela }) {
+export default function SolicitarSinOcForm({ accion, vistaPrevia, tela }) {
   const [estado, enviar, enviando] = useActionState(accion, null);
   const [confirmando, setConfirmando] = useState(false);
   const confirmado = useRef(false);
   const formulario = useRef(null);
   const [cantidad, setCantidad] = useState('1');
   const [metrajes, setMetrajes] = useState(['']);
+  const [previa, setPrevia] = useState(null); // stickers de la vista previa (null = cargando)
+  // Dónde se imprimen: en la Brother (cola de impresión) o en hoja carta / PDF (otra impresora).
+  const [destino, setDestino] = useState('brother');
+  const enHoja = destino === 'hoja';
 
   const n = Math.min(Math.max(parseInt(cantidad, 10) || 0, 0), MAXIMO);
   const cambiarMetraje = (i, valor) =>
@@ -37,9 +42,14 @@ export default function SolicitarSinOcForm({ accion, tela }) {
         }
         e.preventDefault();
         setConfirmando(true);
+        setPrevia(null);
+        vistaPrevia(n, metrajes.slice(0, n))
+          .then(setPrevia)
+          .catch(() => setPrevia([]));
       }}
     >
       {estado?.error && <div className="alerta error">{estado.error}</div>}
+      <input type="hidden" name="destino" value={destino} />
       <div className="rejilla">
         <div className="campo">
           <label htmlFor="cantidad">¿Cuántos rollos? *</label>
@@ -86,19 +96,22 @@ export default function SolicitarSinOcForm({ accion, tela }) {
       </div>
       {confirmando ? (
         <div className="confirmar-brother" role="alertdialog" aria-label="Confirmar impresión">
-          <strong>⚠ Revisa bien antes de imprimir: {n} sticker{n === 1 ? '' : 's'} en la Brother</strong>
-          <span className="resumen-impresion">
-            <span className="resumen-impresion-tela">
-              <strong>{tela}</strong>: {n} rollo{n === 1 ? '' : 's'} nuevo{n === 1 ? '' : 's'} con QR sin OC
-            </span>
-            <span className="resumen-impresion-lista">
-              {Array.from({ length: n }, (_, i) => (
-                <span key={i}>
-                  <strong>Rollo {i + 1}</strong> · {metrajes[i] ? `${String(metrajes[i]).replace('.', ',')} m` : 'sin metraje'}
-                </span>
+          <strong>⚠ Revisa bien antes de imprimir: {n} sticker{n === 1 ? '' : 's'} {enHoja ? 'en hoja carta / PDF' : 'en la Brother'}</strong>
+          {previa === null ? (
+            <span className="nota">Cargando vista previa de los stickers…</span>
+          ) : previa.length > 0 ? (
+            <span className="vista-previa-stickers">
+              {previa.map((e) => (
+                <EtiquetaQR key={e.codigo} svg={e.svg} barras={e.barras} codigo={e.codigo} tipo={e.tipo} color={e.color} lineas={e.lineas} />
               ))}
             </span>
-          </span>
+          ) : (
+            <span className="resumen-impresion">
+              <span className="resumen-impresion-tela">
+                <strong>{tela}</strong>: {n} rollo{n === 1 ? '' : 's'} nuevo{n === 1 ? '' : 's'} con QR sin OC
+              </span>
+            </span>
+          )}
           <span className="acciones-confirmar">
             <button
               type="button"
@@ -109,13 +122,20 @@ export default function SolicitarSinOcForm({ accion, tela }) {
                 formulario.current?.requestSubmit();
               }}
             >
-              Sí, solicitar e imprimir
+              {enHoja ? 'Sí, solicitar e imprimir en hoja carta / PDF' : 'Sí, solicitar e imprimir'}
             </button>
             <button type="button" className="secundario" onClick={() => setConfirmando(false)}>Cancelar</button>
           </span>
         </div>
       ) : (
-        <button type="submit" disabled={enviando || n === 0}>{enviando ? 'Solicitando e imprimiendo…' : 'Solicitar e imprimir en la Brother'}</button>
+        <div className="acciones-sin-oc">
+          <button type="submit" disabled={enviando || n === 0} onClick={() => setDestino('brother')}>
+            {enviando ? 'Solicitando e imprimiendo…' : 'Solicitar e imprimir en la Brother'}
+          </button>
+          <button type="submit" className="secundario pequeno" disabled={enviando || n === 0} onClick={() => setDestino('hoja')}>
+            📄 o solicitar e imprimir en hoja carta / PDF
+          </button>
+        </div>
       )}
     </form>
   );

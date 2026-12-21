@@ -320,7 +320,7 @@ export async function rollosRegistrados(telaIds, limite = 300) {
       id: true,
       escaneadoEn: true,
       usuario: { select: { nombre: true } },
-      tela: { select: { referencia: true, color: true } },
+      tela: { select: { id: true, referencia: true, color: true } },
       ordenDetalle: { select: { orden: { select: { id: true, numero: true } } } },
       rollo: {
         select: {
@@ -343,6 +343,7 @@ export async function rollosRegistrados(telaIds, limite = 300) {
     rolloId: e.rollo?.id ?? null, // para su QR (NB-ROLLO:<id>)
     rolloSinOcId: e.rolloSinOc?.id ?? null, // para su QR (NB-SOC:<id>)
     sinOc: !e.rollo,
+    telaId: e.tela.id,
     referencia: e.tela.referencia,
     color: e.tela.color,
     rollo: e.rollo?.numero ?? null,
@@ -392,6 +393,15 @@ export async function solicitarRollosSinOc(telaId, usuarioId, { cantidad, metraj
   return { ok: true, ids: creados.map((c) => c.id) };
 }
 
+/**
+ * ID que recibirá el próximo rollo sin OC (para la vista previa de los stickers antes de solicitar).
+ * Se lee de la secuencia de la tabla; si alguien solicita al mismo tiempo, el ID final puede cambiar.
+ */
+export async function siguienteIdRolloSinOc() {
+  const [fila] = await prisma.$queryRaw`SELECT last_value, is_called FROM rollos_sin_oc_id_seq`;
+  return Number(fila.last_value) + (fila.is_called ? 1 : 0);
+}
+
 /** Rollos solicitados sin orden de compra de una tela (los más recientes primero). */
 export async function listarRollosSinOc(telaId) {
   const rollos = await prisma.rolloSinOc.findMany({
@@ -401,6 +411,7 @@ export async function listarRollosSinOc(telaId) {
     select: {
       id: true,
       metraje: true,
+      ubicacion: true,
       observacion: true,
       solicitadoEn: true,
       solicitadoPor: { select: { nombre: true } },
@@ -411,6 +422,7 @@ export async function listarRollosSinOc(telaId) {
     id: r.id,
     codigo: idRolloSinOc(r.id),
     metraje: r.metraje === null ? null : Number(r.metraje),
+    ubicacion: r.ubicacion,
     observacion: r.observacion,
     solicitadoEn: r.solicitadoEn.toISOString(),
     solicitadoPor: r.solicitadoPor.nombre,

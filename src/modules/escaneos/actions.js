@@ -5,9 +5,12 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { requerirRol } from '@/lib/auth';
 import { headers } from 'next/headers';
-import { registrarEscaneo, quitarEscaneo, ultimosEscaneos, solicitarRollosSinOc, listarRollosSinOc } from './service';
+import { registrarEscaneo, quitarEscaneo, ultimosEscaneos, solicitarRollosSinOc, listarRollosSinOc, siguienteIdRolloSinOc } from './service';
+import { qrSinOcSvg, barrasSinOcSvg } from '@/lib/qr';
+import { idRolloSinOc } from '@/lib/formato';
 import { obtenerTela } from '@/modules/telas/service';
-import { etiquetaSinOc } from './etiquetas-sin-oc';
+import { etiquetaSinOc, ubicacionDeTela } from './etiquetas-sin-oc';
+import { saldosPorTela } from '@/modules/movimientos-tela/service';
 import { validarEtiquetas, IMPRESORA_ETIQUETAS } from '@/modules/etiquetas/brother';
 import { crearSolicitud } from '@/modules/etiquetas/historial';
 import { despertarColaImpresion } from '@/modules/etiquetas/cola';
@@ -76,6 +79,28 @@ const esquemaSinOc = z.object({
 });
 
 /** Solicita QR de rollos sin orden de compra para una tela y lleva a imprimirlos. */
+/**
+ * Vista previa de los stickers que se van a solicitar e imprimir (antes de confirmar): QR, código de
+ * barras y datos de cada rollo, con el ID que van a recibir.
+ */
+export async function vistaPreviaSinOcAction(telaId, cantidad, metrajes = []) {
+  await requerirRol('ADMIN', 'USUARIO', 'VERIFICADOR');
+  const id = aId(telaId);
+  const n = Math.min(Math.max(parseInt(cantidad, 10) || 0, 0), 50);
+  if (!id || !n) return [];
+  const tela = await obtenerTela(id);
+  if (!tela) return [];
+  const [primero, saldos] = await Promise.all([siguienteIdRolloSinOc(), saldosPorTela([id])]);
+  return Promise.all(
+    Array.from({ length: n }, async (_, i) => {
+      const rolloId = primero + i;
+      const m = Number(String(metrajes[i] ?? '').trim().replace(',', '.'));
+      const e = etiquetaSinOc(tela, { codigo: idRolloSinOc(rolloId), metraje: m > 0 ? m : null }, ubicacionDeTela(saldos, id));
+      return { ...e, svg: await qrSinOcSvg(rolloId), barras: barrasSinOcSvg(rolloId) };
+    }),
+  );
+}
+
 export async function solicitarRollosSinOcAction(telaId, _estadoAnterior, formData) {
   const sesion = await requerirRol('ADMIN', 'USUARIO', 'VERIFICADOR');
   const id = aId(telaId);
@@ -93,6 +118,13 @@ export async function solicitarRollosSinOcAction(telaId, _estadoAnterior, formDa
   const respuesta = await solicitarRollosSinOc(id, sesion.id, datos.data);
   if (!respuesta.ok) return { error: respuesta.error };
 
+  // En hoja carta / PDF (otra impresora): no se manda a la Brother; la página abre la ventana de
+  // impresión del navegador con los stickers nuevos.
+  if (formData.get('destino') === 'hoja') {
+    revalidatePath(`/telas/${id}/sin-oc`);
+    redirect(`/telas/${id}/sin-oc?nuevos=${respuesta.ids.join(',')}&hoja=1`);
+  }
+
   // Un solo paso: los stickers de los rollos nuevos se mandan de una vez a la Brother (cola de
   // impresión). Si eso falla, los rollos ya quedaron creados y se pueden imprimir con el botón.
   let impresion = '';
@@ -100,7 +132,8 @@ export async function solicitarRollosSinOcAction(telaId, _estadoAnterior, formDa
     const tela = await obtenerTela(id);
     const nuevos = new Set(respuesta.ids);
     const rollos = (await listarRollosSinOc(id)).filter((r) => nuevos.has(r.id)).sort((a, b) => a.id - b.id);
-    const etiquetas = validarEtiquetas(rollos.map((r) => etiquetaSinOc(tela, r)));
+    const ubicacion = ubicacionDeTela(await saldosPorTela([id]), id);
+    const etiquetas = validarEtiquetas(rollos.map((r) => etiquetaSinOc(tela, r, ubicacion)));
     const agente = (await headers()).get('user-agent') || '';
     const solicitud = await crearSolicitud({ usuarioId: sesion.id, agente, impresora: IMPRESORA_ETIQUETAS, etiquetas });
     despertarColaImpresion();

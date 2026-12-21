@@ -3,14 +3,16 @@ import { notFound } from 'next/navigation';
 import { requerirRol } from '@/lib/auth';
 import { obtenerTela } from '@/modules/telas/service';
 import { listarRollosSinOc } from '@/modules/escaneos/service';
-import { solicitarRollosSinOcAction } from '@/modules/escaneos/actions';
+import { solicitarRollosSinOcAction, vistaPreviaSinOcAction } from '@/modules/escaneos/actions';
 import { qrSinOcSvg, barrasSinOcSvg } from '@/lib/qr';
 import { slugTipo } from '@/lib/reglas';
 import { formatoNumero, formatoFechaHora } from '@/lib/formato';
 import EtiquetaQR from '@/components/EtiquetaQR';
 import BotonImprimir from '@/components/BotonImprimir';
 import SolicitarSinOcForm from './SolicitarSinOcForm';
-import { etiquetaSinOc } from '@/modules/escaneos/etiquetas-sin-oc';
+import ImprimirAlEntrar from './ImprimirAlEntrar';
+import { etiquetaSinOc, ubicacionDeTela } from '@/modules/escaneos/etiquetas-sin-oc';
+import { saldosPorTela } from '@/modules/movimientos-tela/service';
 
 export const metadata = { title: 'QR sin OC · Nauty Blue' };
 
@@ -27,7 +29,8 @@ export default async function RollosSinOcPage({ params, searchParams }) {
   const tela = await obtenerTela(idNumero);
   if (!tela) notFound();
 
-  const rollos = await listarRollosSinOc(tela.id);
+  const [rollos, saldos] = await Promise.all([listarRollosSinOc(tela.id), saldosPorTela([tela.id])]);
+  const ubicacionTela = ubicacionDeTela(saldos, tela.id);
   const nuevos = new Set(
     (typeof sp.nuevos === 'string' ? sp.nuevos : '')
       .split(',')
@@ -54,7 +57,11 @@ export default async function RollosSinOcPage({ params, searchParams }) {
       </p>
 
       <div className="no-imprimir">
-        <SolicitarSinOcForm accion={solicitarRollosSinOcAction.bind(null, tela.id)} tela={titulo} />
+        <SolicitarSinOcForm
+          accion={solicitarRollosSinOcAction.bind(null, tela.id)}
+          vistaPrevia={vistaPreviaSinOcAction.bind(null, tela.id)}
+          tela={titulo}
+        />
       </div>
 
       {etiquetas.length > 0 && (
@@ -65,9 +72,10 @@ export default async function RollosSinOcPage({ params, searchParams }) {
             </h2>
             <BotonImprimir solicitudInicial={solicitudInicial} sinBotonBrother />
           </div>
+          {nuevos.size > 0 && sp.hoja === '1' && <ImprimirAlEntrar />}
           <div className="hoja-etiquetas">
             {etiquetas.map((r) => {
-              const e = etiquetaSinOc(tela, r);
+              const e = etiquetaSinOc(tela, r, ubicacionTela);
               return <EtiquetaQR key={r.id} svg={r.svg} barras={r.barras} codigo={e.codigo} tipo={e.tipo} color={tela.color} lineas={e.lineas} />;
             })}
           </div>
