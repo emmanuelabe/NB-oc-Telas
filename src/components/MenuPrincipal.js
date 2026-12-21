@@ -18,13 +18,35 @@ import LogoAnimado from './LogoAnimado';
 export default function MenuPrincipal({ secciones, conMenu, usuario, accionSalir }) {
   const ruta = usePathname();
   const [abierto, setAbierto] = useState(false);
+  // En el celular la franja de arriba se esconde al bajar por la página y vuelve al subir.
+  const [oculta, setOculta] = useState(false);
   const botonAbrir = useRef(null);
   const botonCerrar = useRef(null);
   const yaAbrio = useRef(false);
   const { seccion, activo } = ubicar(secciones, ruta);
 
   // Al cambiar de página se cierra el menú del celular; con Escape también.
-  useEffect(() => setAbierto(false), [ruta]);
+  useEffect(() => {
+    setAbierto(false);
+    setOculta(false);
+  }, [ruta]);
+  useEffect(() => {
+    let ultimo = window.scrollY;
+    let esperando = false;
+    const alMover = () => {
+      if (esperando) return;
+      esperando = true;
+      requestAnimationFrame(() => {
+        esperando = false;
+        const y = window.scrollY;
+        if (Math.abs(y - ultimo) < 8) return; // los movimientos pequeños no cuentan
+        setOculta(y > ultimo && y > 120);
+        ultimo = y;
+      });
+    };
+    window.addEventListener('scroll', alMover, { passive: true });
+    return () => window.removeEventListener('scroll', alMover);
+  }, []);
   useEffect(() => {
     if (!abierto) return undefined;
     const alTeclear = (e) => e.key === 'Escape' && setAbierto(false);
@@ -64,7 +86,7 @@ export default function MenuPrincipal({ secciones, conMenu, usuario, accionSalir
   return (
     <>
       {/* Solo en el celular y la tableta */}
-      <header className="barra-celular">
+      <header className={`barra-celular${oculta && !abierto ? ' oculta' : ''}`}>
         <div className="barra-celular-fila">
           <button
             type="button"

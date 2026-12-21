@@ -657,3 +657,93 @@ button.enlace { background: none; border: 0; padding: 0; color: var(--primario);
   .inventario .inventario-lista { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); display: flex; flex-direction: column; }
   .inventario .inventario-lista .categorias-inventario { overflow-y: auto; min-height: 0; flex: 1; padding-right: .25rem; }
 }
+
+/* =========================================================
+   Celular y tableta (iPad): todo se acomoda solo al ancho del equipo.
+   En el computador (más de 1280 px) no cambia nada.
+   ========================================================= */
+
+/* Márgenes que crecen con la pantalla y respetan el notch del iPhone (app instalada). */
+@media (max-width: 1280px) {
+  .app-principal {
+    padding: clamp(1rem, 3vw, 2.25rem) max(clamp(1rem, 3vw, 2.25rem), env(safe-area-inset-right))
+      calc(clamp(2rem, 4vw, 3rem) + env(safe-area-inset-bottom)) max(clamp(1rem, 3vw, 2.25rem), env(safe-area-inset-left));
+  }
+}
+
+/* Tablas en tableta y computador: las fechas, códigos y botones no se parten en renglones,
+   y si la tabla no cabe se desliza de lado en vez de aplastarse. */
+@media (min-width: 641px) {
+  .app .tarjeta:has(> .tabla-apilable) { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .app .tabla-apilable td[data-label*='Fecha'], .app .tabla-apilable td[data-label='OP'],
+  .app .tabla-apilable td[data-label='Referencia'] { white-space: nowrap; }
+  .app .tabla-apilable td[data-label='Descripción'] { min-width: 11rem; }
+  .app .tabla-apilable .celda-accion :is(.boton, button) { white-space: nowrap; }
+}
+/* Tableta: celdas más juntas y los botones de cada fila uno encima del otro, del mismo ancho. */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .app .tabla-apilable :is(td, th) { padding: .65rem .6rem; }
+  .app .tabla-apilable .etiqueta { white-space: normal; display: inline-block; line-height: 1.3; }
+  .app .tabla-apilable .celda-accion .acciones-fila { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+  .app .tabla-apilable .celda-accion .acciones-fila :is(.boton, button) { width: 100%; text-align: center; }
+}
+
+@media (max-width: 900px) {
+  /* A. Franja rosada de arriba más delgada; se esconde al bajar y vuelve al subir. */
+  .barra-celular {
+    padding: calc(.3rem + env(safe-area-inset-top)) max(.6rem, env(safe-area-inset-right)) .5rem max(.6rem, env(safe-area-inset-left));
+    box-shadow: 0 2px 14px rgba(43, 16, 32, .14);
+    transition: transform .25s ease;
+  }
+  .barra-celular.oculta { transform: translateY(calc(-100% - 16px)); }
+  .barra-celular:focus-within { transform: none; }
+  .barra-celular .boton-icono { width: 40px; height: 40px; }
+  .barra-celular .logo-animado { height: 26px; }
+  .barra-celular .avatar { width: 34px; height: 34px; font-size: .8rem; }
+  .barra-celular .secciones { margin-top: .3rem; padding: 3px; border-radius: 11px; }
+  .barra-celular .secciones a { min-height: 34px; border-radius: 8px; font-size: .875rem; }
+  .lateral { padding-top: calc(1.25rem + env(safe-area-inset-top)); padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 640px) {
+  /* B. Encabezado de cada página: título a la izquierda, "← Volver" arriba y botones a todo el ancho. */
+  :where(.app) h1 { font-size: 2rem; }
+  .app .encabezado { flex-direction: column; align-items: stretch; gap: .75rem; margin-bottom: 1.25rem; }
+  .app .encabezado h1 { text-align: left; }
+  .app .encabezado > a:not(.boton) { order: -1; align-self: flex-start; font-size: .9375rem; }
+  .app .encabezado > :is(.boton, button) { width: 100%; justify-content: center; text-align: center; }
+  .app .encabezado > div:not(:first-child), .app .encabezado > .acciones-fila { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .app .encabezado > div:not(:first-child) > :is(.boton, button, form),
+  .app .encabezado > .acciones-fila > :is(.boton, button, form) { flex: 1 1 9rem; justify-content: center; text-align: center; }
+  .app .encabezado > div:not(:first-child) > a:not(.boton), .app .encabezado > .acciones-fila > a:not(.boton) { flex-basis: 100%; }
+  .app .encabezado form button { width: 100%; }
+
+  /* E. Cajas con menos relleno a los lados: más espacio para el contenido. */
+  :where(.app) .tarjeta { padding: 1rem; border-radius: 14px; }
+  .panel-cabeza { padding: 1rem 1rem .75rem; }
+
+  /* C. Tablas que se ven como tarjetas: la etiqueta a la izquierda y el dato a la derecha
+        sin partirse en pedazos; textos largos debajo de su etiqueta; botones del mismo tamaño. */
+  .app .tabla-apilable td, .app .panel .tabla-apilable td {
+    display: flow-root; padding: .4rem 0; text-align: right; overflow-wrap: anywhere;
+  }
+  .app .tabla-apilable td::before { float: left; max-width: 48%; margin-right: 1rem; padding-top: .2rem; line-height: 1.3; }
+  .app .tabla-apilable td .nota { display: block; margin-top: .1rem; }
+  .app .tabla-apilable td:is([data-label='Descripción'], [data-label='Telas pedidas'], [data-label='Observación'], [data-label='Observaciones']) { text-align: left; }
+  .app .tabla-apilable td:is([data-label='Descripción'], [data-label='Telas pedidas'], [data-label='Observación'], [data-label='Observaciones'])::before {
+    float: none; display: block; max-width: none; margin: 0 0 .15rem;
+  }
+  .app .tabla-apilable tr { padding: .9rem 1rem; }
+  .app .tabla-apilable td.celda-accion { padding-top: .75rem; }
+  .app .tabla-apilable .celda-accion .acciones-fila { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .app .tabla-apilable .celda-accion .acciones-fila > * { flex: 1 1 8rem; }
+  .app .tabla-apilable .celda-accion :is(.boton, button) {
+    width: 100%; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+    padding: .6rem .9rem; font-size: 1rem;
+  }
+  /* Tabla dentro de una caja que ya tiene relleno (ej. Tela en bodega): sin doble margen. */
+  .app .tarjeta:not([style*='padding:0']):not([style*='padding: 0']) > .tabla-apilable tr {
+    padding-left: 0; padding-right: 0; border-bottom: 1px solid var(--borde-suave);
+  }
+  .app .tarjeta:not([style*='padding:0']):not([style*='padding: 0']) > .tabla-apilable tbody tr:last-child { border-bottom: 0; }
+}
