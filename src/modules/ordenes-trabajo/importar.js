@@ -14,7 +14,8 @@
 //   · una ANULADA se deja anulada (solo se actualiza la huella del archivo).
 // - Todo archivo nuevo entra. Si Diseño copió otra ficha y aún no le cambió los datos (el Excel dice la
 //   OP y la referencia de otra orden que ya es de otro archivo), entra con la OP y la referencia del
-//   nombre del archivo, tal cual con lo que traiga, y con un aviso para que Diseño la corrija.
+//   nombre del archivo, tal cual con lo que traiga, y con un aviso para que Diseño la corrija. Las copias
+//   viejas que ya estaban en la carpeta se siguen dejando por fuera (ver esFichaNueva).
 // - Lo que llena Corte en la página (proporción real de cada talla, precios de las telas, promedio real)
 //   se conserva al actualizar.
 import { aFechaDB } from '@/lib/formato';
@@ -23,6 +24,12 @@ import { opDelNombre } from '@/lib/ficha-excel';
 
 // Los dibujos que salen del Excel se llaman "/api/uploads/0ecce100-…" (los subidos en la página no).
 const esDibujoDelExcel = (img) => String(img?.url ?? '').includes('/0ecce100-');
+
+// Al hacer este cambio había en FICHAS unas 26 copias viejas con datos de otra OP: no son órdenes nuevas y
+// no deben caerle a Cortes como pendientes. Nueva = OP posterior a la última de ese día, o guardada desde entonces.
+const ULTIMA_OP_ANTES = 11980;
+const DESDE = new Date('2026-12-21T00:00:00-05:00');
+const esFichaNueva = (op, modificado) => Number(op) > ULTIMA_OP_ANTES || modificado >= DESDE;
 
 const normal = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
 
@@ -81,7 +88,7 @@ export async function importarFicha(db, { archivo, modificado, hash, leido, hist
   // Ficha copiada de otra sin corregir: el Excel trae la OP y la referencia de otra orden que ya es de
   // otro archivo. Se carga con las del nombre del archivo para que no se quede por fuera.
   const delNombre = opDelNombre(archivo);
-  if (delNombre && (normal(delNombre.op) !== normal(d.op) || normal(delNombre.referencia) !== normal(d.referencia))) {
+  if (delNombre && esFichaNueva(delNombre.op, modificado) && (normal(delNombre.op) !== normal(d.op) || normal(delNombre.referencia) !== normal(d.referencia))) {
     const otra = await db.ordenTrabajo.findUnique({ where: { op_referencia: { op: d.op, referencia: d.referencia } }, select: { archivo: true } });
     if (otra && otra.archivo && otra.archivo !== archivo) {
       advertencias.push(
