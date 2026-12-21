@@ -12,10 +12,14 @@
 //   · si ya está EN_PROCESO o FINALIZADA no se pisa nada: se marca "Diseño cambió la ficha" para que el
 //     admin de cortes lo vea;
 //   · una ANULADA se deja anulada (solo se actualiza la huella del archivo).
+// - Todo archivo nuevo entra. Si Diseño copió otra ficha y aún no le cambió los datos (el Excel dice la
+//   OP y la referencia de otra orden que ya es de otro archivo), entra con la OP y la referencia del
+//   nombre del archivo, tal cual con lo que traiga, y con un aviso para que Diseño la corrija.
 // - Lo que llena Corte en la página (proporción real de cada talla, precios de las telas, promedio real)
 //   se conserva al actualizar.
 import { aFechaDB } from '@/lib/formato';
 import { SUBPROCESOS, CAMPOS_PRECIO } from '@/lib/trabajo';
+import { opDelNombre } from '@/lib/ficha-excel';
 
 // Los dibujos que salen del Excel se llaman "/api/uploads/0ecce100-…" (los subidos en la página no).
 const esDibujoDelExcel = (img) => String(img?.url ?? '').includes('/0ecce100-');
@@ -71,8 +75,21 @@ function datosPara(d, anterior = null) {
  */
 export async function importarFicha(db, { archivo, modificado, hash, leido, historico = false, forzar = false, enCarpeta = null }) {
   if (!leido?.ok) return { accion: 'error', error: leido?.error || 'No se pudo leer' };
-  const d = leido.datos;
-  const advertencias = leido.advertencias ?? [];
+  let d = leido.datos;
+  const advertencias = [...(leido.advertencias ?? [])];
+
+  // Ficha copiada de otra sin corregir: el Excel trae la OP y la referencia de otra orden que ya es de
+  // otro archivo. Se carga con las del nombre del archivo para que no se quede por fuera.
+  const delNombre = opDelNombre(archivo);
+  if (delNombre && (normal(delNombre.op) !== normal(d.op) || normal(delNombre.referencia) !== normal(d.referencia))) {
+    const otra = await db.ordenTrabajo.findUnique({ where: { op_referencia: { op: d.op, referencia: d.referencia } }, select: { archivo: true } });
+    if (otra && otra.archivo && otra.archivo !== archivo) {
+      advertencias.push(
+        `El Excel trae los datos de la OP ${d.op} · Ref. ${d.referencia} (${otra.archivo}); se cargó como OP ${delNombre.op} · Ref. ${delNombre.referencia}, como dice el nombre del archivo. Diseño debe corregir la ficha.`,
+      );
+      d = { ...d, op: delNombre.op, referencia: delNombre.referencia };
+    }
+  }
   const huella = { archivo, archivoModificado: modificado, archivoHash: hash };
 
   // Primero por el archivo (así sigue siendo la misma aunque Diseño corrija la referencia), luego por OP + referencia.
