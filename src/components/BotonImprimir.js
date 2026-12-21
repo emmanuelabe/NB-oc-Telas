@@ -29,8 +29,10 @@ const plural = (n, palabra) => `${n} ${palabra}${n === 1 ? '' : 's'}`;
  * Con `preguntarAlEntrar` la pregunta de la Brother sale apenas se abre la página (después de verificar).
  * Con `solicitudInicial` (id de una solicitud ya creada en el servidor, o 'error') muestra en vivo en qué
  * va, sin volver a preguntar: así QR sin OC solicita e imprime en un solo paso.
+ * Con `sinBotonBrother` no se muestra el botón de la Brother (solo el estado), salvo para reintentar
+ * si no se pudo mandar: en QR sin OC el único botón es "Solicitar e imprimir en la Brother".
  */
-export default function BotonImprimir({ texto = 'Imprimir', simple = false, preguntarAlEntrar = false, solicitudInicial = null }) {
+export default function BotonImprimir({ texto = 'Imprimir', simple = false, preguntarAlEntrar = false, solicitudInicial = null, sinBotonBrother = false }) {
   if (simple) {
     return (
       <button type="button" onClick={() => window.print()}>
@@ -40,7 +42,12 @@ export default function BotonImprimir({ texto = 'Imprimir', simple = false, preg
   }
   return (
     <span className="boton-imprimir">
-      <ImprimirEnBrother obtenerEtiquetas={etiquetasEnPantalla} preguntarAlEntrar={preguntarAlEntrar} solicitudInicial={solicitudInicial} />
+      <ImprimirEnBrother
+        obtenerEtiquetas={etiquetasEnPantalla}
+        preguntarAlEntrar={preguntarAlEntrar}
+        solicitudInicial={solicitudInicial}
+        sinBoton={sinBotonBrother}
+      />
       <button type="button" className="secundario pequeno" onClick={() => window.print()}>
         📄 o imprimir en hoja carta / PDF
       </button>
@@ -52,7 +59,7 @@ export default function BotonImprimir({ texto = 'Imprimir', simple = false, preg
  * Botón "Imprimir en la Brother" con su pregunta de confirmación y el estado en vivo de la solicitud.
  * @param obtenerEtiquetas () => [{ codigo, tipo, color, lineas }]
  */
-export function ImprimirEnBrother({ obtenerEtiquetas, preguntarAlEntrar = false, textoBoton = 'Imprimir en la Brother', solicitudInicial = null }) {
+export function ImprimirEnBrother({ obtenerEtiquetas, preguntarAlEntrar = false, textoBoton = 'Imprimir en la Brother', solicitudInicial = null, sinBoton = false }) {
   const [confirmando, setConfirmando] = useState(null); // etiquetas a imprimir mientras se pregunta
   // { enviando } | { id, estado, antes, cantidad, motivo } | { error }
   const [solicitud, setSolicitud] = useState(() =>
@@ -128,9 +135,11 @@ export function ImprimirEnBrother({ obtenerEtiquetas, preguntarAlEntrar = false,
 
   return (
     <span className="imprimir-brother">
-      <button type="button" onClick={preguntar} disabled={solicitud?.enviando || Boolean(confirmando)}>
-        🏷 {solicitud?.enviando ? 'Enviando…' : textoBoton}
-      </button>
+      {(!sinBoton || solicitud?.error || solicitud?.enviando || confirmando) && (
+        <button type="button" onClick={preguntar} disabled={solicitud?.enviando || Boolean(confirmando)}>
+          🏷 {solicitud?.enviando ? 'Enviando…' : sinBoton ? 'Intentar otra vez en la Brother' : textoBoton}
+        </button>
+      )}
       {confirmando && (
         <span className="confirmar-brother" role="alertdialog" aria-label="Confirmar impresión">
           <strong>⚠ Revisa bien antes de imprimir: {plural(confirmando.length, 'sticker')} en la Brother</strong>
