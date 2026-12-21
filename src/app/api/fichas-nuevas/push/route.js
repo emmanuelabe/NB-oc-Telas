@@ -3,10 +3,10 @@ import { clavesPush, guardarSuscripcion, borrarSuscripcion } from '@/modules/fic
 
 export const dynamic = 'force-dynamic';
 
-// Notificaciones push de fichas nuevas: solo Administrador y Cortes.
+// Notificaciones push de fichas nuevas: solo el rol Cortes.
 async function sesionConAviso() {
   const sesion = await obtenerSesion();
-  return sesion && !sesion.cambiar && (sesion.rol === 'ADMIN' || sesion.rol === 'CORTE') ? sesion : null;
+  return sesion && !sesion.cambiar && sesion.rol === 'CORTE' ? sesion : null;
 }
 
 // Llave pública con que el equipo se suscribe.

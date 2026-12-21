@@ -67,7 +67,7 @@ export default async function AppLayout({ children }) {
   // La aplicación se divide en secciones. El administrador entra a todas; cada sección tiene su menú.
   const secciones = [];
   let contadores = [];
-  let nuevas = null; // fichas técnicas nuevas sin ver (solo Administrador y Cortes)
+  let nuevas = null; // fichas técnicas nuevas sin ver (solo el rol Cortes)
   if (grupos.length) secciones.push({ clave: 'entrada', titulo: 'Entrada de telas', inicio: grupos[0].enlaces[0].href, grupos });
   if (rol === 'ADMIN' || rol === 'CORTE') {
     // Órdenes de trabajo que Diseño montó y nadie ha iniciado: se avisan en el menú.
@@ -78,7 +78,7 @@ export default async function AppLayout({ children }) {
       ? await Promise.all([contarPendientesTrabajo().catch(() => 0), contadoresActivos().catch(() => [])])
       : [0, []];
     contadores = activos;
-    if (conMenu) nuevas = await fichasNuevas(sesion.id).catch(() => []);
+    if (conMenu && rol === 'CORTE') nuevas = await fichasNuevas(sesion.id).catch(() => []);
     secciones.push({
       clave: 'corte',
       titulo: 'Corte',
@@ -117,7 +117,7 @@ export default async function AppLayout({ children }) {
       <main className="app-principal">
         <div className="app-pagina">
           {conMenu && <Migas secciones={secciones} />}
-          {nuevas && <AvisoFichasNuevas inicial={nuevas} />}
+          {nuevas && <AvisoFichasNuevas inicial={nuevas} prefijos={secciones.find((x) => x.clave === 'corte')?.prefijos} />}
           {contadores.length > 0 && <AvisoContadores lista={contadores} ahoraServidor={Date.now()} salida={textoSalida()} />}
           <Suspense fallback={null}>
             <AvisoClaveCambiada />

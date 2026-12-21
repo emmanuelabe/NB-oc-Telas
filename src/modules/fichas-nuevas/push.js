@@ -2,13 +2,13 @@ import webpush from 'web-push';
 import { prisma } from '@/lib/prisma';
 
 // Notificaciones push de fichas técnicas nuevas: suenan en el celular, la tablet o el PC aunque la
-// app esté cerrada. El servidor revisa cada poco si entró una ficha y la manda a los equipos del
-// Administrador y de Cortes que aceptaron las notificaciones.
+// app esté cerrada. El servidor revisa cada poco si entró una ficha y la manda a los equipos de
+// los usuarios con rol Cortes que aceptaron las notificaciones.
 
 const REVISAR_CADA_MS = 20 * 1000;
 // Solo se mandan las fichas que entraron hace poco (al prender el servidor no se avisan las viejas).
 const VENTANA_MS = 15 * 60 * 1000;
-const ROLES_AVISO = ['ADMIN', 'CORTE'];
+const ROLES_AVISO = ['CORTE'];
 
 const estado = globalThis.__avisosPush ?? (globalThis.__avisosPush = { iniciado: false, trabajando: false, claves: null });
 

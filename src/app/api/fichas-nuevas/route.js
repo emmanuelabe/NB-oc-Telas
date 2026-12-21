@@ -3,10 +3,10 @@ import { fichasNuevas, marcarFichasVistas } from '@/modules/fichas-nuevas/servic
 
 export const dynamic = 'force-dynamic';
 
-// Aviso de fichas técnicas nuevas: solo para Administrador y Cortes.
+// Aviso de fichas técnicas nuevas: solo para el rol Cortes.
 async function sesionConAviso() {
   const sesion = await obtenerSesion();
-  return sesion && !sesion.cambiar && (sesion.rol === 'ADMIN' || sesion.rol === 'CORTE') ? sesion : null;
+  return sesion && !sesion.cambiar && sesion.rol === 'CORTE' ? sesion : null;
 }
 
 export async function GET() {
