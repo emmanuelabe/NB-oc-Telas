@@ -117,7 +117,7 @@ export default async function AppLayout({ children }) {
       <main className="app-principal">
         <div className="app-pagina">
           {conMenu && <Migas secciones={secciones} />}
-          {nuevas && <AvisoFichasNuevas inicial={nuevas} />}
+          {nuevas && <AvisoFichasNuevas inicial={nuevas} prefijos={secciones.find((x) => x.clave === 'corte')?.prefijos} />}
           {contadores.length > 0 && <AvisoContadores lista={contadores} ahoraServidor={Date.now()} salida={textoSalida()} />}
           <Suspense fallback={null}>
             <AvisoClaveCambiada />

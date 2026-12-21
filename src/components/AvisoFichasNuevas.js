@@ -121,11 +121,15 @@ async function suscribirPush() {
  * (de la carpeta FICHAS o montadas en la página) y que la persona aún no ha abierto.
  * Cuando llega una, suena, vibra (celular) y sale la notificación del sistema.
  * Se quita al abrir la ficha o al pulsar "Ya las vi".
+ * Solo sale (y suena) dentro del apartado Corte: las rutas de `prefijos`.
  */
-export default function AvisoFichasNuevas({ inicial = [] }) {
+export default function AvisoFichasNuevas({ inicial = [], prefijos = ['/corte'] }) {
   const [fichas, setFichas] = useState(inicial);
   const [pedirPermiso, setPedirPermiso] = useState(false);
   const ruta = usePathname();
+  const enCorte = prefijos.some((p) => ruta?.startsWith(p));
+  const enCorteRef = useRef(enCorte);
+  enCorteRef.current = enCorte;
   const ocupado = useRef(false);
   const audio = useRef(null);
 
@@ -147,7 +151,8 @@ export default function AvisoFichasNuevas({ inicial = [] }) {
 
   const revisar = useCallback(
     async (opciones) => {
-      if (ocupado.current) return;
+      // Fuera del apartado Corte no se revisa ni suena (lo que llegue se avisa al volver a Corte).
+      if (ocupado.current || !enCorteRef.current) return;
       ocupado.current = true;
       try {
         const r = await fetch('/api/fichas-nuevas', { cache: 'no-store', ...opciones });
@@ -233,6 +238,7 @@ export default function AvisoFichasNuevas({ inicial = [] }) {
     </div>
   );
 
+  if (!enCorte) return null;
   if (!fichas.length) return invitacion || null;
   return (
     <>
