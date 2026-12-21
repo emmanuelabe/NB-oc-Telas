@@ -128,14 +128,14 @@ export default function SolicitarSinOcForm({ accion, vistaPrevia, tela }) {
           </span>
         </div>
       ) : (
-        <span className="boton-imprimir">
+        <div className="acciones-sin-oc">
           <button type="submit" disabled={enviando || n === 0} onClick={() => setDestino('brother')}>
             {enviando ? 'Solicitando e imprimiendo…' : 'Solicitar e imprimir en la Brother'}
           </button>
           <button type="submit" className="secundario pequeno" disabled={enviando || n === 0} onClick={() => setDestino('hoja')}>
             📄 o solicitar e imprimir en hoja carta / PDF
           </button>
-        </span>
+        </div>
       )}
     </form>
   );
