@@ -10,6 +10,7 @@ import { formatoNumero, formatoFechaHora } from '@/lib/formato';
 import EtiquetaQR from '@/components/EtiquetaQR';
 import BotonImprimir from '@/components/BotonImprimir';
 import SolicitarSinOcForm from './SolicitarSinOcForm';
+import ImprimirAlEntrar from './ImprimirAlEntrar';
 import { etiquetaSinOc } from '@/modules/escaneos/etiquetas-sin-oc';
 
 export const metadata = { title: 'QR sin OC · Nauty Blue' };
@@ -69,6 +70,7 @@ export default async function RollosSinOcPage({ params, searchParams }) {
             </h2>
             <BotonImprimir solicitudInicial={solicitudInicial} sinBotonBrother />
           </div>
+          {nuevos.size > 0 && sp.hoja === '1' && <ImprimirAlEntrar />}
           <div className="hoja-etiquetas">
             {etiquetas.map((r) => {
               const e = etiquetaSinOc(tela, r);

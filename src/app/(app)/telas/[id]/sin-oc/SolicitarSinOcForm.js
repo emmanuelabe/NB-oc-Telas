@@ -18,6 +18,9 @@ export default function SolicitarSinOcForm({ accion, vistaPrevia, tela }) {
   const [cantidad, setCantidad] = useState('1');
   const [metrajes, setMetrajes] = useState(['']);
   const [previa, setPrevia] = useState(null); // stickers de la vista previa (null = cargando)
+  // Dónde se imprimen: en la Brother (cola de impresión) o en hoja carta / PDF (otra impresora).
+  const [destino, setDestino] = useState('brother');
+  const enHoja = destino === 'hoja';
 
   const n = Math.min(Math.max(parseInt(cantidad, 10) || 0, 0), MAXIMO);
   const cambiarMetraje = (i, valor) =>
@@ -46,6 +49,7 @@ export default function SolicitarSinOcForm({ accion, vistaPrevia, tela }) {
       }}
     >
       {estado?.error && <div className="alerta error">{estado.error}</div>}
+      <input type="hidden" name="destino" value={destino} />
       <div className="rejilla">
         <div className="campo">
           <label htmlFor="cantidad">¿Cuántos rollos? *</label>
@@ -92,7 +96,7 @@ export default function SolicitarSinOcForm({ accion, vistaPrevia, tela }) {
       </div>
       {confirmando ? (
         <div className="confirmar-brother" role="alertdialog" aria-label="Confirmar impresión">
-          <strong>⚠ Revisa bien antes de imprimir: {n} sticker{n === 1 ? '' : 's'} en la Brother</strong>
+          <strong>⚠ Revisa bien antes de imprimir: {n} sticker{n === 1 ? '' : 's'} {enHoja ? 'en hoja carta / PDF' : 'en la Brother'}</strong>
           {previa === null ? (
             <span className="nota">Cargando vista previa de los stickers…</span>
           ) : previa.length > 0 ? (
@@ -118,13 +122,20 @@ export default function SolicitarSinOcForm({ accion, vistaPrevia, tela }) {
                 formulario.current?.requestSubmit();
               }}
             >
-              Sí, solicitar e imprimir
+              {enHoja ? 'Sí, solicitar e imprimir en hoja carta / PDF' : 'Sí, solicitar e imprimir'}
             </button>
             <button type="button" className="secundario" onClick={() => setConfirmando(false)}>Cancelar</button>
           </span>
         </div>
       ) : (
-        <button type="submit" disabled={enviando || n === 0}>{enviando ? 'Solicitando e imprimiendo…' : 'Solicitar e imprimir en la Brother'}</button>
+        <span className="boton-imprimir">
+          <button type="submit" disabled={enviando || n === 0} onClick={() => setDestino('brother')}>
+            {enviando ? 'Solicitando e imprimiendo…' : 'Solicitar e imprimir en la Brother'}
+          </button>
+          <button type="submit" className="secundario pequeno" disabled={enviando || n === 0} onClick={() => setDestino('hoja')}>
+            📄 o solicitar e imprimir en hoja carta / PDF
+          </button>
+        </span>
       )}
     </form>
   );

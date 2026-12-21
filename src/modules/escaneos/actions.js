@@ -117,6 +117,13 @@ export async function solicitarRollosSinOcAction(telaId, _estadoAnterior, formDa
   const respuesta = await solicitarRollosSinOc(id, sesion.id, datos.data);
   if (!respuesta.ok) return { error: respuesta.error };
 
+  // En hoja carta / PDF (otra impresora): no se manda a la Brother; la página abre la ventana de
+  // impresión del navegador con los stickers nuevos.
+  if (formData.get('destino') === 'hoja') {
+    revalidatePath(`/telas/${id}/sin-oc`);
+    redirect(`/telas/${id}/sin-oc?nuevos=${respuesta.ids.join(',')}&hoja=1`);
+  }
+
   // Un solo paso: los stickers de los rollos nuevos se mandan de una vez a la Brother (cola de
   // impresión). Si eso falla, los rollos ya quedaron creados y se pueden imprimir con el botón.
   let impresion = '';
