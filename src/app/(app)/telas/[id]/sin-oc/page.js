@@ -63,7 +63,7 @@ export default async function RollosSinOcPage({ params, searchParams }) {
             <h2 style={{ margin: 0 }}>
               {nuevos.size ? 'QR recién solicitados' : 'QR sin registrar'} ({etiquetas.length})
             </h2>
-            <BotonImprimir solicitudInicial={solicitudInicial} />
+            <BotonImprimir solicitudInicial={solicitudInicial} sinBotonBrother />
           </div>
           <div className="hoja-etiquetas">
             {etiquetas.map((r) => {
