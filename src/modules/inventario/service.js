@@ -2,30 +2,24 @@
 // sus colores (referencias) y los rollos que hay en inventario.
 // Un rollo entra al inventario cuando se escanea (Telas e inventario → Escanear rollos).
 // Los escaneos unidos a un pedido solo cuentan si esa tela se quedó (misma regla que
-// entraAInventario en reglas.js) y de ahí salen sus metros: el escaneo N de una tela del
-// pedido corresponde al rollo N digitado. Las salidas a corte se descuentan: un rollo que está en
-// corte (salida sin cerrar) o que se agotó no cuenta, y los metros son su saldo (salidas_rollo).
+// entraAInventario en reglas.js). Los metros son los del rollo que se escaneó (el del pedido o el
+// solicitado sin OC); un rollo devuelto nunca cuenta. Las salidas a corte se descuentan: un rollo que
+// está en corte (salida sin cerrar) o que se agotó no cuenta, y los metros son su saldo (salidas_rollo).
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { slugTipo, redondear } from '@/lib/reglas';
 import { refConColor } from '@/lib/formato';
 import { SE_QUEDA } from './sql';
 
-/** Escaneos numerados por línea de pedido (1, 2, 3…) de las telas indicadas (o de todas). */
-const escaneosNumerados = (telaIds) => Prisma.sql`
-  SELECT e.id, e.tela_id, e.orden_detalle_id, e.rollo_sin_oc_id, e.usuario_id, e.escaneado_en,
-         ROW_NUMBER() OVER (PARTITION BY e.orden_detalle_id ORDER BY e.id)::int AS n
-  FROM escaneos_rollo e
-  ${telaIds ? Prisma.sql`WHERE e.tela_id = ANY(${telaIds}::int[])` : Prisma.empty}`;
-
-/** Escaneos que están en inventario: los sueltos, y los de pedidos cuya tela se quedó. */
+/** Rollos registrados que están en inventario: los sin OC, y los de pedidos cuya tela se quedó. */
 const desdeInventario = (telaIds) => Prisma.sql`
-  FROM (${escaneosNumerados(telaIds)}) esc
+  FROM escaneos_rollo esc
   JOIN telas t                    ON t.id = esc.tela_id
   LEFT JOIN ordenes_compra_detalle d ON d.id = esc.orden_detalle_id
   LEFT JOIN ordenes_compra oc     ON oc.id = d.orden_compra_id
   LEFT JOIN recepciones_detalle rd ON rd.orden_detalle_id = d.id
-  LEFT JOIN recepciones_rollos rr ON rr.recepcion_detalle_id = rd.id AND rr.numero = esc.n
+  LEFT JOIN recepciones_rollos rr ON rr.id = esc.recepcion_rollo_id
+  LEFT JOIN rollos_sin_oc rso     ON rso.id = esc.rollo_sin_oc_id
   -- Última salida a corte del rollo (si tiene): da su saldo y si está fuera de bodega.
   LEFT JOIN LATERAL (
     SELECT s.id, s.cerrado_en, s.metros_quedan
@@ -35,11 +29,12 @@ const desdeInventario = (telaIds) => Prisma.sql`
     ORDER BY s.id DESC
     LIMIT 1
   ) sal ON TRUE
-  WHERE (esc.orden_detalle_id IS NULL OR ${SE_QUEDA})
+  WHERE (rso.id IS NOT NULL OR (rr.id IS NOT NULL AND NOT rr.devuelto AND ${SE_QUEDA}))
+    ${telaIds ? Prisma.sql`AND esc.tela_id = ANY(${telaIds}::int[])` : Prisma.empty}
     AND (sal.id IS NULL OR (sal.cerrado_en IS NOT NULL AND sal.metros_quedan > 0))`;
 
 /** Metros de un rollo en inventario: su saldo si ya salió a corte, si no su metraje. */
-const METROS_ROLLO = Prisma.sql`COALESCE(sal.metros_quedan, rr.metraje)`;
+const METROS_ROLLO = Prisma.sql`COALESCE(sal.metros_quedan, rr.metraje, rso.metraje)`;
 
 /**
  * Todas las telas agrupadas por categoría, con los rollos y metros en inventario.
@@ -88,7 +83,7 @@ export async function rollosEnInventario(telaIds, limite = 200) {
   if (!telaIds.length) return [];
   const filas = await prisma.$queryRaw`
     SELECT esc.id, esc.escaneado_en AS fecha,
-           CASE WHEN rd.id IS NULL THEN NULL ELSE esc.n END AS rollo, (${METROS_ROLLO})::float AS metros,
+           rr.numero AS rollo, (${METROS_ROLLO})::float AS metros,
            CASE WHEN rd.id IS NULL THEN NULL
                 ELSE (SELECT COUNT(*)::int FROM recepciones_rollos x WHERE x.recepcion_detalle_id = rd.id) END AS "totalRollos",
            t.referencia, t.color, oc.id AS "ordenId", oc.numero,

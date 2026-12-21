@@ -1,7 +1,7 @@
 // Recepción de pedidos: lo que el verificador ve y registra.
 // Nota: el verificador no ve precios ni valores; por eso aquí no se consultan.
 import { prisma } from '@/lib/prisma';
-import { aFechaDB, deFechaDB, fechaHoy, refConColor } from '@/lib/formato';
+import { aFechaDB, deFechaDB, fechaHoy, formatoNumero, refConColor } from '@/lib/formato';
 import { evaluarTolerancia, redondear, armarJustificacionDevolucion, calcularPago, metrosRollos } from '@/lib/reglas';
 
 const incluirPedido = {
@@ -184,13 +184,13 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
       const { recibidos } = metrosRollos(linea.rollos);
       const { minimo, maximo } = evaluarTolerancia(Number(detalle.metraje), recibidos);
       if (recibidos > maximo) {
-        errores.push(`Tela ${i + 1} (${nombre}): quedan ${recibidos} m y lo máximo aceptable es ${maximo} m. Devuelve rollos o la tela.`);
+        errores.push(`Tela ${i + 1} (${nombre}): quedan ${formatoNumero(recibidos)} m y lo máximo aceptable es ${formatoNumero(maximo)} m. Devuelve rollos o la tela.`);
         return;
       }
       const esParcial = linea.parcial || recibidos < minimo || linea.rollos.some((r) => r.devuelto);
       if (!esParcial) return;
       if (!linea.parcial) {
-        errores.push(`Tela ${i + 1} (${nombre}): quedan ${recibidos} m de ${Number(detalle.metraje)} m pedidos. Escoge "Se recibe parcialmente".`);
+        errores.push(`Tela ${i + 1} (${nombre}): quedan ${formatoNumero(recibidos)} m de ${formatoNumero(detalle.metraje)} m pedidos. Escoge "Se recibe parcialmente".`);
       } else if (!linea.rollos.some((r) => r.devuelto) && (linea.justificacionParcial ?? '').length < minimoJustificacion) {
         // Con rollos devueltos el motivo de cada rollo ya explica la parcialidad (el comentario es opcional).
         errores.push(`Tela ${i + 1} (${nombre}): escribe por qué se recibe parcialmente (mínimo ${minimoJustificacion} caracteres).`);
@@ -210,9 +210,9 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
           const d = detallesPorId.get(l.ordenDetalleId);
           const { recibidos } = metrosRollos(l.rollos);
           const rollos = l.rollos
-            .map((r, k) => (r.devuelto ? `${k + 1} (${r.metraje} m, ${r.motivo.toLowerCase()})` : null))
+            .map((r, k) => (r.devuelto ? `${k + 1} (${formatoNumero(r.metraje)} m, ${r.motivo.toLowerCase()})` : null))
             .filter(Boolean);
-          return `${refConColor(d.tela.referencia, d.tela.color)}: se quedan ${recibidos} m${
+          return `${refConColor(d.tela.referencia, d.tela.color)}: se quedan ${formatoNumero(recibidos)} m${
             rollos.length ? `, se devuelven los rollos ${rollos.join(', ')}` : ''
           }${l.justificacionParcial ? `: ${l.justificacionParcial}` : ''}`;
         })

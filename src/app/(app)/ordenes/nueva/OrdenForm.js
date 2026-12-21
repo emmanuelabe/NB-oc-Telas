@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatoMoneda } from '@/lib/formato';
 import { calcularSubtotal, redondear, normalizarColor } from '@/lib/reglas';
+import CampoNumero from '@/components/CampoNumero';
 
 let siguienteClave = 0;
 const nuevaLinea = () => ({
@@ -241,13 +242,13 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
                   </div>
                   <div className="campo">
                     <label>Metraje (m) *</label>
-                    <input type="number" min="0.01" step="0.01" inputMode="decimal" value={linea.metraje}
-                      onChange={(e) => actualizar(linea.clave, 'metraje', e.target.value)} required />
+                    <CampoNumero min="0.01" value={linea.metraje}
+                      alCambiar={(v) => actualizar(linea.clave, 'metraje', v)} required />
                   </div>
                   <div className="campo">
                     <label>Precio por metro *</label>
-                    <input type="number" min="0" step="0.01" inputMode="decimal" value={linea.precioUnitario}
-                      onChange={(e) => actualizar(linea.clave, 'precioUnitario', e.target.value)} required />
+                    <CampoNumero min="0" value={linea.precioUnitario}
+                      alCambiar={(v) => actualizar(linea.clave, 'precioUnitario', v)} required />
                   </div>
                   <div className="campo">
                     <label>Composición <span className="opcional">(opcional)</span></label>
@@ -260,8 +261,8 @@ export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
                   </div>
                   <div className="campo">
                     <label>Ancho (m) <span className="opcional">(opcional)</span></label>
-                    <input type="number" min="0.01" max="10" step="0.01" inputMode="decimal" placeholder="Ej.: 1.50"
-                      value={linea.ancho} onChange={(e) => actualizar(linea.clave, 'ancho', e.target.value)} />
+                    <CampoNumero min="0.01" max="10" placeholder="Ej.: 1,50"
+                      value={linea.ancho} alCambiar={(v) => actualizar(linea.clave, 'ancho', v)} />
                   </div>
                   <div className="campo">
                     <label>Subtotal (metraje × precio)</label>

@@ -25,6 +25,7 @@ import { leerCodigoQr, slugTipo } from '@/lib/reglas';
 // La misma cámara del escáner de Telas (lee el QR con la cámara del celular o del computador).
 import { Camara, avisar } from '@/app/(app)/telas/escanear/EscanerInventario';
 import { sinStock } from '@/lib/stock-tela';
+import CampoNumero from '@/components/CampoNumero';
 
 const aTexto = (v) => (v === null || v === undefined ? '' : String(v));
 const colorVacio = (tela = '') => ({ tela, color: '', rollo: '', tallas: {}, observacion: '' });
@@ -905,9 +906,9 @@ export default function OrdenCorteForm({
                   </td>
                   {TALLAS_CORTE.map((t) => (
                     <td key={t}>
-                      <input className="celda-num" type="number" min="0" step="1" inputMode="numeric" value={c.tallas[t] ?? ''}
+                      <CampoNumero entero className="celda-num" min="0" value={c.tallas[t] ?? ''}
                         aria-label={`Talla ${t} del color ${i + 1}`}
-                        onChange={(e) => cambiarFila('colores', i, { tallas: { ...c.tallas, [t]: e.target.value } })} />
+                        alCambiar={(v) => cambiarFila('colores', i, { tallas: { ...c.tallas, [t]: v } })} />
                     </td>
                   ))}
                   <td className="num"><strong>{formatoNumero(totalColor(c.tallas))}</strong></td>
@@ -997,9 +998,9 @@ export default function OrdenCorteForm({
                 <th>Trazo (m)</th>
                 {Array.from({ length: columnas }, (_, k) => (
                   <td key={k}>
-                    <input className="celda-num" type="number" min="0.01" step="0.01" inputMode="decimal" value={d.trazos[k].largo}
+                    <CampoNumero className="celda-num" min="0.01" value={d.trazos[k].largo}
                       aria-label={`Largo del trazo ${k + 1} en metros`} placeholder="m"
-                      onChange={(e) => cambiarFila('trazos', k, { largo: e.target.value })} />
+                      alCambiar={(v) => cambiarFila('trazos', k, { largo: v })} />
                   </td>
                 ))}
               </tr>
@@ -1149,28 +1150,28 @@ export default function OrdenCorteForm({
                         title="Sale de la tela escogida" />
                     </td>
                     <td>
-                      <input className="celda-num ancha" type="number" min="0" step="0.01" inputMode="decimal" value={t.metros}
+                      <CampoNumero className="celda-num ancha" min="0" value={t.metros}
                         readOnly={conRollos && metrosDeRollos(t.rollos, null) !== null}
                         title={conRollos ? 'Suma de los metros de sus rollos' : ''}
-                        aria-label={`Metros de la tela ${i + 1}`} onChange={(e) => cambiarFila('tendidos', i, { metros: e.target.value })} />
+                        aria-label={`Metros de la tela ${i + 1}`} alCambiar={(v) => cambiarFila('tendidos', i, { metros: v })} />
                       {conRollos && (
                         <div className="nota">suma de {t.rollos.length} rollo{t.rollos.length === 1 ? '' : 's'}</div>
                       )}
                     </td>
                     {Array.from({ length: columnas }, (_, k) => (
                       <td key={k}>
-                        <input className="celda-num" type="number" min="0" step="1" inputMode="numeric" value={t.capas[k]}
+                        <CampoNumero entero className="celda-num" min="0" value={t.capas[k]}
                           aria-label={`Capas en el trazo ${k + 1} de la tela ${i + 1}`}
-                          onChange={(e) => cambiarFila('tendidos', i, { capas: t.capas.map((c, j) => (j === k ? e.target.value : c)) })} />
+                          alCambiar={(v) => cambiarFila('tendidos', i, { capas: t.capas.map((c, j) => (j === k ? v : c)) })} />
                       </td>
                     ))}
                     <td>
-                      <input className="celda-num" type="number" min="0" step="0.01" inputMode="decimal" value={t.retazo}
-                        aria-label={`Retazo de la tela ${i + 1}`} onChange={(e) => cambiarFila('tendidos', i, { retazo: e.target.value })} />
+                      <CampoNumero className="celda-num" min="0" value={t.retazo}
+                        aria-label={`Retazo de la tela ${i + 1}`} alCambiar={(v) => cambiarFila('tendidos', i, { retazo: v })} />
                     </td>
                     <td>
-                      <input className="celda-num" type="number" min="0" step="0.01" inputMode="decimal" value={t.sesgo ?? ''}
-                        aria-label={`Sesgos de la tela ${i + 1} (opcional)`} onChange={(e) => cambiarFila('tendidos', i, { sesgo: e.target.value })} />
+                      <CampoNumero className="celda-num" min="0" value={t.sesgo ?? ''}
+                        aria-label={`Sesgos de la tela ${i + 1} (opcional)`} alCambiar={(v) => cambiarFila('tendidos', i, { sesgo: v })} />
                     </td>
                     <td className="num"><strong>{formatoNumero(metrosExtendidos(t.capas, d.trazos))}</strong></td>
                     <td className={`num ${dif > 0 ? 'texto-error' : ''}`}>
@@ -1250,17 +1251,14 @@ export default function OrdenCorteForm({
                             <span className="nota">Ya se usó después en la orden {info.bloqueado}; no se puede cambiar.</span>
                           ) : (
                             <label className="uso-metros">
-                              <input
+                              <CampoNumero
                                 className="celda-num ancha"
-                                type="number"
                                 min="0"
-                                step="0.01"
-                                inputMode="decimal"
                                 disabled={r.gastoTodo}
                                 value={r.gastoTodo ? '' : sinMetros ? r.quedan : r.usados}
                                 placeholder={sinMetros ? 'quedaron' : 'm'}
                                 aria-label={sinMetros ? `Metros que quedaron del rollo ${codigo}` : `Metros que se usaron del rollo ${codigo}`}
-                                onChange={(e) => cambiarRollo(i, k, sinMetros ? { quedan: e.target.value } : { usados: e.target.value })}
+                                alCambiar={(v) => cambiarRollo(i, k, sinMetros ? { quedan: v } : { usados: v })}
                               />
                               {sinMetros && <span className="nota">quedaron</span>}
                             </label>

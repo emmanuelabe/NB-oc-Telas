@@ -12,6 +12,7 @@ import {
   textoMotivoRollo,
 } from '@/lib/formato';
 import { TOLERANCIA, evaluarTolerancia, redondear, armarJustificacionDevolucion } from '@/lib/reglas';
+import CampoNumero from '@/components/CampoNumero';
 
 let siguienteClave = 0;
 const nuevoRollo = (enfocar = false) => ({ clave: ++siguienteClave, metros: '', devuelto: false, motivo: '', motivoOtro: '', enfocar });
@@ -332,16 +333,13 @@ export default function RecepcionForm({ pedido, hoy, guardar, qrs = {} }) {
                     Rollo {k + 1}{rollo.devuelto && estado.marcarRollos ? ' · se devuelve' : ''}
                   </label>
                   <div style={{ display: 'flex', gap: '.35rem' }}>
-                    <input
+                    <CampoNumero
                       id={`rollo-${tela.id}-${rollo.clave}`}
-                      type="number"
                       min="0.01"
-                      step="0.01"
-                      inputMode="decimal"
                       placeholder="metros"
                       value={rollo.metros}
                       autoFocus={rollo.enfocar}
-                      onChange={(e) => actualizarRollo(i, rollo.clave, { metros: e.target.value })}
+                      alCambiar={(v) => actualizarRollo(i, rollo.clave, { metros: v })}
                       onKeyDown={(e) => {
                         // Enter en el último rollo agrega uno nuevo (agiliza la digitación).
                         if (e.key === 'Enter') {
