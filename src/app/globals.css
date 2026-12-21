@@ -282,7 +282,7 @@ tfoot td { font-weight: bold; }
 .rollo label.rollo-devolver input { width: auto; margin: 0; }
 .rollo-devuelto { background: #fdecea; border: 1px solid #f5c2c0; border-radius: 8px; padding: .4rem; }
 .rollo-devuelto > label:first-child { color: var(--error); font-weight: 600; }
-.rollo-devuelto input[type='number'] { text-decoration: line-through; }
+.rollo-devuelto input[type='text'] { text-decoration: line-through; }
 .rollo-motivo { margin-top: .3rem; font-size: .85rem; }
 /* "Otro": el texto se ve completo (crece con lo que se escribe). */
 .rollo-motivo-otro { width: 100%; min-height: 4.2em; resize: vertical; field-sizing: content; white-space: pre-wrap; overflow-wrap: anywhere; }

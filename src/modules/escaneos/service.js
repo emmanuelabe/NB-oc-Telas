@@ -7,6 +7,7 @@
 //   antiguos: solo muestran información, no guardan nada.
 import { prisma } from '@/lib/prisma';
 import { leerCodigoQr, slugTipo, calcularPago, redondear } from '@/lib/reglas';
+import { registrarMovimiento, descontarRolloDelSaldo, devolverRolloAlSaldo } from '@/modules/movimientos-tela/service';
 import { refConColor, deFechaDB, idRollo, idRolloSinOc } from '@/lib/formato';
 
 /** Últimos rollos registrados, para revisar y quitar errores. */
@@ -264,8 +265,11 @@ export async function registrarEscaneo(usuarioId, codigo, { soloConsulta = false
     if (info.rollo.registradoEn) return { ok: true, registrado: false, info };
     if (soloConsulta) return { ok: true, registrado: null, info };
     try {
-      await prisma.escaneoRollo.create({
-        data: { telaId: info.telaId, rolloSinOcId: info.rollo.id, usuarioId, codigo: texto },
+      await prisma.$transaction(async (tx) => {
+        await tx.escaneoRollo.create({
+          data: { telaId: info.telaId, rolloSinOcId: info.rollo.id, usuarioId, codigo: texto },
+        });
+        await descontarRolloDelSaldo({ telaId: info.telaId, rolloSinOcId: info.rollo.id, metraje: info.rollo.metraje }, usuarioId, tx);
       });
     } catch (error) {
       if (error?.code === 'P2002') return { ok: true, registrado: false, info: await infoSinOc(leido.rolloSinOcId) };
@@ -302,8 +306,17 @@ export async function registrarEscaneo(usuarioId, codigo, { soloConsulta = false
 
 /** Quita el registro de un rollo hecho por error (el rollo vuelve a quedar sin registrar). */
 export async function quitarEscaneo(escaneoId) {
-  const { count } = await prisma.escaneoRollo.deleteMany({ where: { id: escaneoId } });
-  return count ? { ok: true } : { ok: false, error: 'No se pudo quitar ese registro' };
+  return prisma.$transaction(async (tx) => {
+    const escaneo = await tx.escaneoRollo.findUnique({
+      where: { id: escaneoId },
+      select: { rolloSinOc: { select: { id: true, _count: { select: { salidas: true } } } } },
+    });
+    if (!escaneo) return { ok: false, error: 'No se pudo quitar ese registro' };
+    await tx.escaneoRollo.deleteMany({ where: { id: escaneoId } });
+    // Si ya se usó en corte no se devuelve: esos metros ya no están completos.
+    if (escaneo.rolloSinOc && !escaneo.rolloSinOc._count.salidas) await devolverRolloAlSaldo(escaneo.rolloSinOc.id, tx);
+    return { ok: true };
+  });
 }
 
 /**
@@ -378,18 +391,29 @@ function estadoEnBodega(r) {
   return { estado: saldo > 0 ? 'bodega' : 'agotado', saldo };
 }
 
-/** Crea rollos con QR solicitado sin orden de compra, cada uno con su metraje (opcional). Devuelve sus ids. */
-export async function solicitarRollosSinOc(telaId, usuarioId, { cantidad, metrajes = [], observacion }) {
+/**
+ * Crea rollos con QR solicitado sin orden de compra, cada uno con su metraje (opcional). Devuelve sus ids.
+ * esNueva: la tela no estaba en el saldo sin QR; entra ahí y, al escanear cada rollo, sale de ahí.
+ */
+export async function solicitarRollosSinOc(telaId, usuarioId, { cantidad, metrajes = [], observacion, esNueva = false }) {
   const tela = await prisma.tela.findUnique({ where: { id: telaId }, select: { id: true } });
   if (!tela) return { ok: false, error: 'La tela no existe' };
-  const creados = await prisma.$transaction(
-    Array.from({ length: cantidad }, (_, i) =>
-      prisma.rolloSinOc.create({
-        data: { telaId, metraje: metrajes[i] ?? null, observacion: observacion || null, solicitadoPorId: usuarioId },
-        select: { id: true },
-      }),
-    ),
-  );
+  const creados = await prisma.$transaction(async (tx) => {
+    const lista = [];
+    for (let i = 0; i < cantidad; i++) {
+      lista.push(
+        await tx.rolloSinOc.create({
+          data: { telaId, metraje: metrajes[i] ?? null, observacion: observacion || null, solicitadoPorId: usuarioId },
+          select: { id: true },
+        }),
+      );
+    }
+    const metros = redondear(metrajes.slice(0, cantidad).reduce((s, m) => s + (m ?? 0), 0));
+    if (esNueva && metros > 0) {
+      await registrarMovimiento({ telaId, tipo: 'ENTRADA', metros, rollos: cantidad, motivo: 'Tela nueva con QR sin OC' }, usuarioId, tx);
+    }
+    return lista;
+  });
   return { ok: true, ids: creados.map((c) => c.id) };
 }
 

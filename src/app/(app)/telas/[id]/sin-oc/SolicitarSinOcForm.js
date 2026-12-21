@@ -2,6 +2,8 @@
 
 import { useActionState, useRef, useState } from 'react';
 import EtiquetaQR from '@/components/EtiquetaQR';
+import { escribirNumero } from '@/lib/numeros';
+import CampoNumero from '@/components/CampoNumero';
 
 const MAXIMO = 50;
 
@@ -10,7 +12,7 @@ const MAXIMO = 50;
  * (opcional). En un solo paso crea los rollos y manda sus stickers a la Brother; antes muestra una
  * advertencia con la vista previa de los stickers que se van a imprimir para que el operador los revise.
  */
-export default function SolicitarSinOcForm({ accion, vistaPrevia, tela }) {
+export default function SolicitarSinOcForm({ accion, vistaPrevia, tela, saldoSinQr = 0 }) {
   const [estado, enviar, enviando] = useActionState(accion, null);
   const [confirmando, setConfirmando] = useState(false);
   const confirmado = useRef(false);
@@ -74,21 +76,28 @@ export default function SolicitarSinOcForm({ accion, vistaPrevia, tela }) {
             {Array.from({ length: n }, (_, i) => (
               <div className="campo" key={i}>
                 <label htmlFor={`metraje-${i}`}>Rollo {i + 1}</label>
-                <input
+                <CampoNumero
                   id={`metraje-${i}`}
                   name="metraje"
-                  type="number"
                   min="0.01"
-                  step="0.01"
-                  inputMode="decimal"
                   placeholder="Ej.: 50"
                   value={metrajes[i] ?? ''}
-                  onChange={(e) => cambiarMetraje(i, e.target.value)}
+                  alCambiar={(v) => cambiarMetraje(i, v)}
                 />
               </div>
             ))}
           </div>
         </>
+      )}
+      {saldoSinQr > 0 && (
+        <div className="campo">
+          <label htmlFor="origen">¿De dónde salen estos rollos? *</label>
+          <select id="origen" name="origen" defaultValue="saldo">
+            <option value="saldo">Ya estaban en bodega: son parte de los {escribirNumero(saldoSinQr)} m sin QR</option>
+            <option value="nueva">Es tela nueva: no está en esos {escribirNumero(saldoSinQr)} m</option>
+          </select>
+          <div className="nota">Al escanear cada rollo, sus metros pasan de &quot;sin QR&quot; a &quot;con QR&quot;. Escribe el metraje: sin él no se pueden pasar.</div>
+        </div>
       )}
       <div className="campo">
         <label htmlFor="observacion">Motivo <span className="opcional">(opcional)</span></label>

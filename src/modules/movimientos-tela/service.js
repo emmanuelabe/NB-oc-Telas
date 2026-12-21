@@ -5,7 +5,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { redondear } from '@/lib/reglas';
-import { fechaHoy } from '@/lib/formato';
+import { fechaHoy, formatoNumero, idRolloSinOc } from '@/lib/formato';
 
 /** Tipos que se registran a mano y quién puede registrar cada uno. */
 export const TIPOS_MOVIMIENTO = {
@@ -28,10 +28,10 @@ const num = (v) => (v === null || v === undefined ? null : Number(v));
  * Saldo sin QR de cada tela: { [telaId]: { metros, valor, movimientos, ubicaciones, anioDesde, anioHasta, ultimoPrecio } }.
  * Las ubicaciones son las de sus entradas (las más recientes primero).
  */
-export async function saldosPorTela(telaIds = null) {
+export async function saldosPorTela(telaIds = null, db = prisma) {
   if (telaIds && !telaIds.length) return {};
   const filtro = telaIds ? Prisma.sql`WHERE m.tela_id = ANY(${telaIds}::int[])` : Prisma.empty;
-  const filas = await prisma.$queryRaw`
+  const filas = await db.$queryRaw`
     SELECT m.tela_id AS id,
            COALESCE(SUM(m.metros), 0)::float AS metros,
            COALESCE(SUM(m.metros * COALESCE(m.precio_metro, 0)), 0)::float AS valor,
@@ -88,37 +88,40 @@ export async function movimientosDeTelas(telaIds, limite = 60) {
   }));
 }
 
-/** Registra un movimiento hecho en el aplicativo. metros viene positivo (en el ajuste, con su signo). */
-export async function registrarMovimiento(datos, usuarioId) {
+/**
+ * Registra un movimiento hecho en el aplicativo. metros viene positivo (en el ajuste, con su signo).
+ * db: la transacción, si el movimiento va junto con otro cambio.
+ */
+export async function registrarMovimiento(datos, usuarioId, db = prisma) {
   const tipo = TIPOS_MOVIMIENTO[datos.tipo];
-  const tela = await prisma.tela.findUnique({ where: { id: datos.telaId }, select: { id: true } });
+  const tela = await db.tela.findUnique({ where: { id: datos.telaId }, select: { id: true } });
   if (!tela) return { ok: false, error: 'La tela no existe' };
 
   const metros = tipo.signo === 0 ? datos.metros : tipo.signo * Math.abs(datos.metros);
   if (metros < 0) {
     // No se puede sacar más de lo que hay (en el ajuste sí, porque es para cuadrar con el conteo).
-    const saldo = (await saldosPorTela([datos.telaId]))[datos.telaId]?.metros ?? 0;
+    const saldo = (await saldosPorTela([datos.telaId], db))[datos.telaId]?.metros ?? 0;
     if (datos.tipo !== 'AJUSTE' && Math.abs(metros) > saldo + 0.001) {
-      return { ok: false, error: `Esta tela solo tiene ${saldo} m sin QR. Revisa los metros o haz primero un ajuste.` };
+      return { ok: false, error: `Esta tela solo tiene ${formatoNumero(saldo)} m sin QR. Revisa los metros o haz primero un ajuste.` };
     }
   }
   // Hoy en Colombia (el servidor de Railway está en UTC: después de las 7 p. m. ya sería "mañana").
   const fecha = datos.fecha ?? new Date(`${fechaHoy()}T00:00:00Z`);
   // El precio de una salida es el último de la tela (para que el valor del inventario baje igual).
   let precioMetro = datos.precioMetro ?? null;
-  if (precioMetro === null) precioMetro = (await saldosPorTela([datos.telaId]))[datos.telaId]?.ultimoPrecio ?? null;
+  if (precioMetro === null) precioMetro = (await saldosPorTela([datos.telaId], db))[datos.telaId]?.ultimoPrecio ?? null;
 
   // Año del lote: el de la entrada; en una salida o ajuste, el lote más viejo que aún tiene tela
   // (para que el reporte de antigüedad descuente de ahí, como en el Drive).
   let anioLote = datos.tipo === 'ENTRADA' ? fecha.getUTCFullYear() : null;
   if (anioLote === null) {
-    const lotes = await prisma.$queryRaw`
+    const lotes = await db.$queryRaw`
       SELECT anio_lote AS anio, SUM(metros)::float AS metros FROM movimientos_tela
       WHERE tela_id = ${datos.telaId} AND anio_lote IS NOT NULL GROUP BY anio_lote ORDER BY anio_lote`;
     anioLote = (lotes.find((l) => l.metros > 0.005) ?? lotes[lotes.length - 1])?.anio ?? null;
   }
 
-  const mov = await prisma.movimientoTela.create({
+  const mov = await db.movimientoTela.create({
     data: {
       telaId: datos.telaId,
       tipo: datos.tipo,
@@ -138,6 +141,28 @@ export async function registrarMovimiento(datos, usuarioId) {
     },
   });
   return { ok: true, movimiento: mov };
+}
+
+/** Motivo del movimiento que saca un rollo del saldo sin QR cuando se le pone QR (así se reconoce). */
+const motivoPasoAQr = (rolloSinOcId) => `Se le puso QR al rollo ${idRolloSinOc(rolloSinOcId)}`;
+
+/**
+ * Al registrar un rollo sin OC, sus metros salen del saldo sin QR de la tela: ya se cuentan con el rollo.
+ * Si el saldo es menor que el rollo, sale solo lo que hay.
+ */
+export async function descontarRolloDelSaldo({ telaId, rolloSinOcId, metraje }, usuarioId, tx) {
+  if (!(metraje > 0)) return;
+  // Se bloquea la tela para que dos escaneos a la vez no descuenten el mismo saldo.
+  await tx.$queryRaw`SELECT id FROM telas WHERE id = ${telaId} FOR UPDATE`;
+  const saldo = (await saldosPorTela([telaId], tx))[telaId]?.metros ?? 0;
+  const metros = Math.min(saldo, metraje);
+  if (metros <= 0) return;
+  await registrarMovimiento({ telaId, tipo: 'AJUSTE', metros: -metros, motivo: motivoPasoAQr(rolloSinOcId) }, usuarioId, tx);
+}
+
+/** Si se quita el registro de un rollo sin OC, sus metros vuelven al saldo sin QR. */
+export function devolverRolloAlSaldo(rolloSinOcId, tx) {
+  return tx.movimientoTela.deleteMany({ where: { tipo: 'AJUSTE', origen: 'APP', motivo: motivoPasoAQr(rolloSinOcId) } });
 }
 
 /** Cambia los datos de inventario de una tela (material, subtipo y uso). */

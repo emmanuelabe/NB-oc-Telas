@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { leerNumero } from './numeros';
 
 /** Convierte "" o espacios en null. */
 export const textoOpcional = (schema) =>
@@ -11,7 +12,7 @@ export const textoOpcional = (schema) =>
 /** Número obligatorio desde un input de texto. */
 export const numeroRequerido = (mensaje) =>
   z.preprocess(
-    (v) => (v === '' || v === null || v === undefined ? undefined : Number(v)),
+    (v) => (v === '' || v === null || v === undefined ? undefined : leerNumero(v)),
     z.number({ required_error: mensaje, invalid_type_error: mensaje }),
   );
 

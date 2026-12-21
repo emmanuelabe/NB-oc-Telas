@@ -61,6 +61,7 @@ export default async function RollosSinOcPage({ params, searchParams }) {
           accion={solicitarRollosSinOcAction.bind(null, tela.id)}
           vistaPrevia={vistaPreviaSinOcAction.bind(null, tela.id)}
           tela={titulo}
+          saldoSinQr={saldos[tela.id]?.metros ?? 0}
         />
       </div>
 

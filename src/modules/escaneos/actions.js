@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { requerirRol } from '@/lib/auth';
+import { leerNumero } from '@/lib/numeros';
 import { headers } from 'next/headers';
 import { registrarEscaneo, quitarEscaneo, ultimosEscaneos, solicitarRollosSinOc, listarRollosSinOc, siguienteIdRolloSinOc } from './service';
 import { qrSinOcSvg, barrasSinOcSvg } from '@/lib/qr';
@@ -64,10 +65,7 @@ const esquemaSinOc = z.object({
   // Un metraje por rollo (cada uno opcional), en el mismo orden de los rollos.
   metrajes: z.array(
     z.preprocess(
-      (v) => {
-        const t = String(v ?? '').trim().replace(',', '.');
-        return t === '' ? null : Number(t);
-      },
+      leerNumero,
       z
         .number({ invalid_type_error: 'El metraje debe ser un número' })
         .positive('El metraje debe ser mayor que 0')
@@ -76,6 +74,8 @@ const esquemaSinOc = z.object({
     ),
   ),
   observacion: z.string().trim().max(300, 'El motivo es muy largo').optional().default(''),
+  // Tela que no estaba en el saldo sin QR (llegó ahora): primero entra a ese saldo.
+  esNueva: z.boolean(),
 });
 
 /** Solicita QR de rollos sin orden de compra para una tela y lleva a imprimirlos. */
@@ -94,7 +94,7 @@ export async function vistaPreviaSinOcAction(telaId, cantidad, metrajes = []) {
   return Promise.all(
     Array.from({ length: n }, async (_, i) => {
       const rolloId = primero + i;
-      const m = Number(String(metrajes[i] ?? '').trim().replace(',', '.'));
+      const m = leerNumero(metrajes[i]);
       const e = etiquetaSinOc(tela, { codigo: idRolloSinOc(rolloId), metraje: m > 0 ? m : null }, ubicacionDeTela(saldos, id));
       return { ...e, svg: await qrSinOcSvg(rolloId), barras: barrasSinOcSvg(rolloId) };
     }),
@@ -109,6 +109,7 @@ export async function solicitarRollosSinOcAction(telaId, _estadoAnterior, formDa
     cantidad: formData.get('cantidad'),
     metrajes: formData.getAll('metraje'),
     observacion: formData.get('observacion') ?? '',
+    esNueva: formData.get('origen') === 'nueva',
   });
   if (!datos.success) {
     const problema = datos.error.issues[0];

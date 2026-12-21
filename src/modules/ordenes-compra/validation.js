@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { numeroRequerido, textoOpcional } from '@/lib/validacion';
+import { leerNumero } from '@/lib/numeros';
 import { normalizarColor } from '@/lib/reglas';
 import { esFechaValida, ESTADOS_DESTINO_MANUAL } from '@/lib/formato';
 
@@ -31,7 +32,7 @@ const lineaSchema = z.object({
   ancho: z.preprocess(
     (v) => {
       if (v === undefined || v === null || String(v).trim() === '') return null;
-      return Number(String(v).trim().replace(',', '.'));
+      return leerNumero(v);
     },
     z
       .number({ invalid_type_error: 'El ancho debe ser un número en metros, ej.: 1,50' })

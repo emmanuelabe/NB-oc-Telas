@@ -3,18 +3,12 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requerirRol } from '@/lib/auth';
+import { leerNumero } from '@/lib/numeros';
 import { erroresPorCampo, textoOpcional } from '@/lib/validacion';
 import { aFechaDB, esFechaValida } from '@/lib/formato';
 import { TIPOS_MOVIMIENTO, ROLES_CON_PRECIOS, registrarMovimiento, actualizarDatosTela, cambiarUbicacionRollo } from './service';
 
-/** "1.234,5" o "1234.5" → 1234.5 */
-const aNumero = (v) => {
-  const t = String(v ?? '').trim().replace(/\s/g, '');
-  if (!t) return undefined;
-  const limpio = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
-  const n = Number(limpio);
-  return Number.isFinite(n) ? n : NaN;
-};
+const aNumero = (v) => leerNumero(v) ?? undefined;
 
 const movimientoSchema = z.object({
   telaId: z.coerce.number().int().positive(),
