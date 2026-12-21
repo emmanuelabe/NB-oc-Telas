@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { requerirAdmin, requerirRol } from '@/lib/auth';
 import { erroresPorCampo } from '@/lib/validacion';
 import { esArchivo, validarImagen, guardarImagen, eliminarImagen } from '@/lib/uploads';
-import { cambiarFotoTela, crearTela, cambiarActivaTela } from './service';
+import { cambiarFotoTela, crearTela, cambiarActivaTela, cambiarActivaTelas } from './service';
 import { normalizarColor } from '@/lib/reglas';
 import { refConColor } from '@/lib/formato';
 
@@ -96,6 +96,16 @@ export async function crearTelaAction(_estadoPrevio, formData) {
 }
 
 /** Habilita o deshabilita una tela. Administrador y Compras. */
+/** Deshabilita (o vuelve a habilitar) una tela completa, con todos sus colores. Sus registros se quedan. */
+export async function cambiarActivaTelasAction(ids, activa) {
+  await requerirRol('ADMIN', 'USUARIO');
+  const lista = (Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  if (!lista.length) return;
+  await cambiarActivaTelas(lista, Boolean(activa));
+  revalidatePath('/telas');
+  revalidatePath('/ordenes/nueva');
+}
+
 export async function cambiarActivaTelaAction(id, activa) {
   await requerirRol('ADMIN', 'USUARIO');
   await cambiarActivaTela(Number(id), Boolean(activa));
