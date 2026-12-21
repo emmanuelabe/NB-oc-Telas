@@ -85,7 +85,7 @@ export const textoMotivoRollo = (motivo, otro = '') =>
 
 /** Cargos del personal de corte. */
 // Cargos del personal de corte (uno por subproceso, más el encargado y el auxiliar).
-export const CARGOS_CORTE = ['Encargado de corte', 'Trazador', 'Extendedor', 'Cortador', 'Tiquetero', 'Auxiliar de corte'];
+export const CARGOS_CORTE = ['Cortador', 'Auxiliar de corte'];
 
 export const ESTADOS_ORDEN = {
   PENDIENTE: 'Pendiente',

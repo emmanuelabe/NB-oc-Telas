@@ -207,7 +207,6 @@ const ICONOS = {
   '/inventario': 'estante',
   '/usuarios': 'personas',
   '/reportes/llegadas': 'reporte',
-  '/reportes/inventario': 'estante',
   '/corte/trabajo': 'tablero',
   '/corte/trabajo/nueva': 'mas',
   '/corte/fichas': 'lupa',

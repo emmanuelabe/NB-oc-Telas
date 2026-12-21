@@ -38,7 +38,6 @@ export default async function AppLayout({ children }) {
         { href: '/ordenes', texto: 'Órdenes de compra' },
         { href: '/ordenes/nueva', texto: 'Nueva OC' },
         { href: '/reportes/llegadas', texto: 'Reporte de llegadas' },
-        { href: '/reportes/inventario', texto: 'Valor del inventario' },
       ],
     });
   }
@@ -98,7 +97,7 @@ export default async function AppLayout({ children }) {
         },
         // Para consultar los rollos (sin cambiar nada); el administrador los ve en Entrada de telas.
         ...(rol === 'CORTE'
-          ? [{ titulo: 'Inventario', enlaces: [{ href: '/telas', texto: 'Inventario de telas' }, { href: '/telas/escanear', texto: 'Escanear rollo' }] }]
+          ? [{ titulo: 'Inventario', enlaces: [{ href: '/telas', texto: 'Inventario de telas' }, { href: '/telas/escanear', texto: 'Información rollo' }] }]
           : []),
         { titulo: 'Personal', enlaces: [{ href: '/corte/cortadores', texto: 'Cortadores' }] },
       ],

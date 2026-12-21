@@ -173,8 +173,7 @@ export default async function TelasPage({ searchParams }) {
                           <th>Color</th>
                           <th>Referencia</th>
                           <th>Material · subtipo · uso</th>
-                          <th className="num">Con QR</th>
-                          <th className="num">Sin QR</th>
+                          <th className="num">Metros</th>
                           <th></th>
                         </tr>
                       </thead>
@@ -197,16 +196,8 @@ export default async function TelasPage({ searchParams }) {
                                 {!c.material && !c.subtipo && !c.uso && '—'}
                               </span>
                             </td>
-                            <td data-label="Con QR" className="num">
-                              {metrosQr.get(c.id) ? `${formatoNumero(redondear(metrosQr.get(c.id)))} m` : '—'}
-                            </td>
-                            <td data-label="Sin QR" className="num">
-                              {saldos[c.id] ? (
-                                <>
-                                  {formatoNumero(saldos[c.id].metros)} m
-                                  {saldos[c.id].metros <= 0.005 && <span className="nota" style={{ display: 'block' }}>Agotado</span>}
-                                </>
-                              ) : '—'}
+                            <td data-label="Metros" className="num">
+                              {metrosDe(c.id) > 0.005 ? `${formatoNumero(redondear(metrosDe(c.id)))} m` : <span className="nota">Agotado</span>}
                             </td>
                             <td className="celda-accion">
                               {!puedeEditar && !soloConsulta && (

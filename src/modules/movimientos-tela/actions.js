@@ -72,7 +72,6 @@ export async function registrarMovimientoAction(_previo, formData) {
     return { ok: false, errores: { general: 'No se pudo guardar el movimiento. Intenta de nuevo.' }, valores };
   }
   revalidatePath('/telas');
-  revalidatePath('/reportes/inventario');
   return { ok: true, mensaje: `Movimiento registrado (${tipo.texto.toLowerCase()})`, valores: {} };
 }
 
