@@ -5,7 +5,9 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { requerirRol } from '@/lib/auth';
 import { headers } from 'next/headers';
-import { registrarEscaneo, quitarEscaneo, ultimosEscaneos, solicitarRollosSinOc, listarRollosSinOc } from './service';
+import { registrarEscaneo, quitarEscaneo, ultimosEscaneos, solicitarRollosSinOc, listarRollosSinOc, siguienteIdRolloSinOc } from './service';
+import { qrSinOcSvg, barrasSinOcSvg } from '@/lib/qr';
+import { idRolloSinOc } from '@/lib/formato';
 import { obtenerTela } from '@/modules/telas/service';
 import { etiquetaSinOc } from './etiquetas-sin-oc';
 import { validarEtiquetas, IMPRESORA_ETIQUETAS } from '@/modules/etiquetas/brother';
@@ -76,6 +78,28 @@ const esquemaSinOc = z.object({
 });
 
 /** Solicita QR de rollos sin orden de compra para una tela y lleva a imprimirlos. */
+/**
+ * Vista previa de los stickers que se van a solicitar e imprimir (antes de confirmar): QR, código de
+ * barras y datos de cada rollo, con el ID que van a recibir.
+ */
+export async function vistaPreviaSinOcAction(telaId, cantidad, metrajes = []) {
+  await requerirRol('ADMIN', 'USUARIO', 'VERIFICADOR');
+  const id = aId(telaId);
+  const n = Math.min(Math.max(parseInt(cantidad, 10) || 0, 0), 50);
+  if (!id || !n) return [];
+  const tela = await obtenerTela(id);
+  if (!tela) return [];
+  const primero = await siguienteIdRolloSinOc();
+  return Promise.all(
+    Array.from({ length: n }, async (_, i) => {
+      const rolloId = primero + i;
+      const m = Number(String(metrajes[i] ?? '').trim().replace(',', '.'));
+      const e = etiquetaSinOc(tela, { codigo: idRolloSinOc(rolloId), metraje: m > 0 ? m : null });
+      return { ...e, svg: await qrSinOcSvg(rolloId), barras: barrasSinOcSvg(rolloId) };
+    }),
+  );
+}
+
 export async function solicitarRollosSinOcAction(telaId, _estadoAnterior, formData) {
   const sesion = await requerirRol('ADMIN', 'USUARIO', 'VERIFICADOR');
   const id = aId(telaId);

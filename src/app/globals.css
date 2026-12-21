@@ -988,3 +988,6 @@ main img { cursor: zoom-in; }
 .etiqueta.stock.HAY, .etiqueta.stock.SIN_CALCULO { background: #e8f5ec; color: var(--ok); }
 .etiqueta.stock.NO_CATALOGO { background: #eee; color: #666; }
 .aviso-stock { display: block; margin-top: .2rem; color: var(--error); font-weight: 700; font-size: .85rem; }
+/* QR sin OC: vista previa de los stickers en la advertencia antes de imprimir */
+.vista-previa-stickers { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; max-height: 26rem; overflow-y: auto; padding: .4rem; background: var(--fondo, #f7f7f7); border-radius: 6px; }
+.vista-previa-stickers .etiqueta-qr { background: #fff; }

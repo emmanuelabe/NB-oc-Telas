@@ -392,6 +392,15 @@ export async function solicitarRollosSinOc(telaId, usuarioId, { cantidad, metraj
   return { ok: true, ids: creados.map((c) => c.id) };
 }
 
+/**
+ * ID que recibirá el próximo rollo sin OC (para la vista previa de los stickers antes de solicitar).
+ * Se lee de la secuencia de la tabla; si alguien solicita al mismo tiempo, el ID final puede cambiar.
+ */
+export async function siguienteIdRolloSinOc() {
+  const [fila] = await prisma.$queryRaw`SELECT last_value, is_called FROM rollos_sin_oc_id_seq`;
+  return Number(fila.last_value) + (fila.is_called ? 1 : 0);
+}
+
 /** Rollos solicitados sin orden de compra de una tela (los más recientes primero). */
 export async function listarRollosSinOc(telaId) {
   const rollos = await prisma.rolloSinOc.findMany({

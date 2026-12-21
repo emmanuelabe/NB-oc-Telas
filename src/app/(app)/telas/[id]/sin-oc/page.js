@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { requerirRol } from '@/lib/auth';
 import { obtenerTela } from '@/modules/telas/service';
 import { listarRollosSinOc } from '@/modules/escaneos/service';
-import { solicitarRollosSinOcAction } from '@/modules/escaneos/actions';
+import { solicitarRollosSinOcAction, vistaPreviaSinOcAction } from '@/modules/escaneos/actions';
 import { qrSinOcSvg, barrasSinOcSvg } from '@/lib/qr';
 import { slugTipo } from '@/lib/reglas';
 import { formatoNumero, formatoFechaHora } from '@/lib/formato';
@@ -54,7 +54,11 @@ export default async function RollosSinOcPage({ params, searchParams }) {
       </p>
 
       <div className="no-imprimir">
-        <SolicitarSinOcForm accion={solicitarRollosSinOcAction.bind(null, tela.id)} tela={titulo} />
+        <SolicitarSinOcForm
+          accion={solicitarRollosSinOcAction.bind(null, tela.id)}
+          vistaPrevia={vistaPreviaSinOcAction.bind(null, tela.id)}
+          tela={titulo}
+        />
       </div>
 
       {etiquetas.length > 0 && (
