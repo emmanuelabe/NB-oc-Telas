@@ -24,8 +24,8 @@ export const calcularSubtotal = (metraje, precio) => redondear((Number(metraje) 
  * - Recibida parcialmente: solo las aceptadas en la verificación.
  * - Devuelta / Anulada: ninguna (no se paga nada).
  * - Pendiente / Pendiente por verificación: aún por definir (null).
- * El valor a pagar = suma de (metros pedidos × precio por metro) de las telas recibidas.
- * @param lineas [{ subtotal, resultado }] resultado = 'ACEPTADA' | 'DEVUELTA' | null
+ * El valor a pagar = suma de (metros recibidos × precio por metro) de las telas recibidas.
+ * @param lineas [{ subtotal, subtotalRecibido, resultado }] resultado = 'ACEPTADA' | 'DEVUELTA' | null
  */
 export function calcularPago(estado, lineas) {
   const recibida = (linea) => {
@@ -36,7 +36,7 @@ export function calcularPago(estado, lineas) {
   };
   const porLinea = lineas.map(recibida);
   const definido = porLinea.every((r) => r !== null);
-  // Si una tela se recibió incompleta (rollos devueltos o parcialidad), se paga solo lo recibido.
+  // Se paga lo recibido. El subtotal pedido solo se usa si el pedido no tiene verificación de llegada.
   const valor = (l) => (l.subtotalRecibido ?? l.subtotal);
   const valorAPagar = definido ? redondear(lineas.reduce((s, l, i) => s + (porLinea[i] ? valor(l) : 0), 0)) : null;
   return { porLinea, valorAPagar };
@@ -53,13 +53,25 @@ export function metrosRollos(rollos = []) {
 }
 
 /**
- * Valor a pagar de una tela aceptada que llegó incompleta (rollos devueltos o recibida con menos
- * metros): metros recibidos (máximo lo pedido) × precio. Si llegó completa devuelve null (se paga el subtotal).
+ * Valor a pagar de una tela que ya llegó: los metros que se quedan × precio, sean menos o más de
+ * los pedidos (sin los rollos devueltos).
  */
-export function subtotalRecibido(metrajePedido, precio, rollos = [], parcial = false) {
+export const subtotalRecibido = (precio, rollos = []) => calcularSubtotal(metrosRollos(rollos).recibidos, precio);
+
+/** Desde cuándo se paga por los metros recibidos (hora de Colombia). */
+const PAGO_POR_RECIBIDO_DESDE = Date.parse('2026-12-22T15:06:00-05:00');
+
+/**
+ * Valor a pagar de una tela según cuándo quedó recibido el pedido. Los recibidos antes de la regla
+ * conservan su valor: el subtotal pedido (null) o, si la tela quedó incompleta (rollos devueltos o
+ * parcialidad), los metros recibidos sin pasar de los pedidos.
+ * @param definidoEn fecha del último cambio de estado del pedido
+ */
+export function subtotalAPagar({ metraje, precio, rollos = [], parcial = false, definidoEn }) {
+  if (definidoEn && new Date(definidoEn).getTime() >= PAGO_POR_RECIBIDO_DESDE) return subtotalRecibido(precio, rollos);
   const { recibidos, rollosDevueltos } = metrosRollos(rollos);
   if (!parcial && rollosDevueltos === 0) return null;
-  return calcularSubtotal(Math.min(recibidos, Number(metrajePedido)), precio);
+  return calcularSubtotal(Math.min(recibidos, Number(metraje)), precio);
 }
 
 /** Qué pasó con cada tela al definir un pedido "Pendiente por verificación". */
@@ -70,7 +82,7 @@ export const DECISIONES_TELA = { SE_QUEDA: 'Se queda', DEVUELTA: 'Se devolvió',
  * responda de cada tela. Solo se pagan y entran al inventario las que se quedan.
  * - Todas se quedan completas -> Recibida. Se queda solo una parte -> Recibida parcialmente.
  * - Ninguna se queda, o falta responder alguna -> estado null (no se puede guardar así).
- * Una tela que se queda con menos metros que el mínimo de la tolerancia es parcial (se paga lo recibido).
+ * Una tela que se queda con menos metros que el mínimo de la tolerancia es parcial.
  * @param telas [{ metraje, precio, rollos: [{ metraje, devuelto }], resultado, justificacionParcial }]
  * @param decisiones ['SE_QUEDA' | 'DEVUELTA' | 'NO_LLEGO' | ''] en el mismo orden
  */
@@ -81,7 +93,7 @@ export function definirPedido(telas, decisiones) {
     const rollos = t.resultado === 'ACEPTADA' ? t.rollos : t.rollos.map((r) => ({ ...r, devuelto: false }));
     const { recibidos, rollosDevueltos } = metrosRollos(rollos);
     const incompleta = Boolean(t.justificacionParcial) || recibidos < evaluarTolerancia(t.metraje, recibidos).minimo;
-    const valor = subtotalRecibido(t.metraje, t.precio, rollos, incompleta) ?? calcularSubtotal(t.metraje, t.precio);
+    const valor = subtotalRecibido(t.precio, rollos);
     return { seQueda: true, parcial: incompleta || rollosDevueltos > 0, incompleta, valor, metros: recibidos };
   });
   const completo = telas.length > 0 && telas.every((_, i) => DECISIONES_TELA[decisiones[i]]);

@@ -2,7 +2,7 @@
 import { prisma } from '@/lib/prisma';
 import { guardarImagen, eliminarImagen } from '@/lib/uploads';
 import { aFechaDB, deFechaDB, ESTADOS_ORDEN, ESTADOS_FINALES, TRANSICIONES_MANUALES, MOTIVOS_DEVOLUCION, refConColor, fechaHoy, formatoNumero } from '@/lib/formato';
-import { calcularSubtotal, calcularPago, redondear, formatearNumeroOC, subtotalRecibido, metrosRollos, definirPedido, DECISIONES_TELA } from '@/lib/reglas';
+import { calcularSubtotal, calcularPago, redondear, formatearNumeroOC, subtotalAPagar, metrosRollos, definirPedido, DECISIONES_TELA } from '@/lib/reglas';
 
 export const POR_PAGINA = 20;
 
@@ -44,13 +44,23 @@ const incluirDetalle = {
   },
 };
 
+/** Lo que se paga de una tela que ya llegó (null = el subtotal pedido, o aún no llega). */
+function valorRecibido(orden, d) {
+  if (!d.recepcion) return null;
+  return subtotalAPagar({
+    metraje: d.metraje,
+    precio: d.precioUnitario,
+    rollos: d.recepcion.rollos,
+    parcial: Boolean(d.recepcion.justificacionParcial),
+    definidoEn: orden.cambiosEstado?.[0]?.fecha,
+  });
+}
+
 /** Convierte la orden de la BD a un objeto simple (sin Decimal ni Date). */
 function aOrdenPlana(orden) {
   const lineas = orden.detalles.map((d) => ({
     subtotal: calcularSubtotal(d.metraje, d.precioUnitario),
-    subtotalRecibido: d.recepcion
-      ? subtotalRecibido(d.metraje, d.precioUnitario, d.recepcion.rollos, Boolean(d.recepcion.justificacionParcial))
-      : null,
+    subtotalRecibido: valorRecibido(orden, d),
     resultado: d.recepcion?.resultado ?? null,
   }));
   const pago = calcularPago(orden.estado, lineas);
@@ -453,9 +463,7 @@ export async function listarPedidosDeEstado(estado, { pagina = 1 } = {}) {
       o.estado,
       o.detalles.map((d) => ({
         subtotal: calcularSubtotal(d.metraje, d.precioUnitario),
-        subtotalRecibido: d.recepcion
-          ? subtotalRecibido(d.metraje, d.precioUnitario, d.recepcion.rollos, Boolean(d.recepcion.justificacionParcial))
-          : null,
+        subtotalRecibido: valorRecibido(o, d),
         resultado: d.recepcion?.resultado ?? null,
       })),
     ).valorAPagar,
