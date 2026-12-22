@@ -25,7 +25,7 @@ export default async function CortadoresPage() {
         {cortadores.length === 0 ? (
           <p className="vacio">Aún no hay cortadores. Registra el primero con el formulario de arriba.</p>
         ) : (
-          <table>
+          <table className="tabla-apilable">
             <caption className="nota" style={{ textAlign: 'left', padding: '.6rem .8rem' }}>
               {activos} activo{activos === 1 ? '' : 's'} de {cortadores.length}
             </caption>
@@ -47,7 +47,7 @@ export default async function CortadoresPage() {
                   <td data-label="Estado">
                     <span className={`etiqueta ${c.activo ? 'activo' : 'inactivo'}`}>{c.activo ? 'Activo' : 'Inactivo'}</span>
                   </td>
-                  <td style={{ display: 'flex', gap: '.5rem', justifyContent: 'flex-end' }}>
+                  <td className="celda-botones" style={{ display: 'flex', gap: '.5rem', justifyContent: 'flex-end' }}>
                     <Link href={`/corte/tiempos/persona?id=${c.id}`} className="boton secundario pequeno">Tiempos</Link>
                     <Link href={`/corte/cortadores/${c.id}`} className="boton secundario pequeno">Editar</Link>
                     <form action={cambiarActivoCortadorAction}>
