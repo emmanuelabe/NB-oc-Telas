@@ -1,8 +1,8 @@
 // Lógica y acceso a datos de las órdenes de compra.
 import { prisma } from '@/lib/prisma';
 import { guardarImagen, eliminarImagen } from '@/lib/uploads';
-import { aFechaDB, deFechaDB, ESTADOS_ORDEN, ESTADOS_FINALES, TRANSICIONES_MANUALES, refConColor, fechaHoy } from '@/lib/formato';
-import { calcularSubtotal, calcularPago, redondear, formatearNumeroOC, subtotalRecibido, metrosRollos } from '@/lib/reglas';
+import { aFechaDB, deFechaDB, ESTADOS_ORDEN, ESTADOS_FINALES, TRANSICIONES_MANUALES, MOTIVOS_DEVOLUCION, refConColor, fechaHoy, formatoNumero } from '@/lib/formato';
+import { calcularSubtotal, calcularPago, redondear, formatearNumeroOC, subtotalRecibido, metrosRollos, definirPedido, DECISIONES_TELA } from '@/lib/reglas';
 
 export const POR_PAGINA = 20;
 
@@ -257,11 +257,14 @@ export async function crearOrden(datos, fotos) {
  * Cambia el estado de la orden a mano y lo registra en el historial.
  * Solo se permiten las transiciones de TRANSICIONES_MANUALES y siempre con justificación:
  * - Pendiente -> Anulada.
- * - Pendiente por verificación -> Recibida o Devuelta.
+ * - Pendiente por verificación -> Recibida o Devuelta. Para Recibida hay que decir qué pasó con cada
+ *   tela (telas); si no todas se quedan completas, el pedido queda "Recibida parcialmente".
  * - Recibida, Devuelta y Anulada son permanentes.
  */
-export async function cambiarEstadoOrden({ id, estado, justificacion, usuarioId, minimoJustificacion }) {
+export async function cambiarEstadoOrden({ id, estado, justificacion, telas = {}, usuarioId, minimoJustificacion }) {
   return prisma.$transaction(async (tx) => {
+    // Se bloquea la orden para que dos personas no la definan a la vez.
+    await tx.$queryRaw`SELECT id FROM ordenes_compra WHERE id = ${id} FOR UPDATE`;
     const orden = await tx.ordenCompra.findUnique({
       where: { id },
       select: { estado: true, recepcion: { select: { detalles: { select: { resultado: true } } } } },
@@ -290,6 +293,13 @@ export async function cambiarEstadoOrden({ id, estado, justificacion, usuarioId,
       return { ok: false, error: `Escribe una justificación de al menos ${minimoJustificacion} caracteres.` };
     }
 
+    if (orden.estado === 'POR_VERIFICAR' && estado === 'RECIBIDA') {
+      const definido = await definirTelas(tx, id, telas, justificacion);
+      if (!definido.ok) return definido;
+      estado = definido.estado;
+      justificacion = `${justificacion}\n${definido.resumen}`;
+    }
+
     // Fecha de entrada: se pone sola el día en que el pedido queda recibido.
     const recibido = estado === 'RECIBIDA' || estado === 'RECIBIDA_PARCIAL';
     await tx.ordenCompra.update({
@@ -301,6 +311,89 @@ export async function cambiarEstadoOrden({ id, estado, justificacion, usuarioId,
     });
     return { ok: true };
   });
+}
+
+/**
+ * Guarda qué pasó con cada tela de un pedido "Pendiente por verificación" que se recibe:
+ * la que se queda entra con sus rollos y se paga; la devuelta y la que no llegó, no.
+ * Devuelve el estado en que queda el pedido y un resumen para el historial.
+ */
+async function definirTelas(tx, ordenId, telas, justificacion) {
+  const detalles = await tx.ordenCompraDetalle.findMany({
+    where: { ordenCompraId: ordenId },
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      metraje: true,
+      precioUnitario: true,
+      tela: { select: { referencia: true, color: true } },
+      recepcion: { include: { rollos: { include: { registro: { select: { id: true } }, _count: { select: { salidas: true } } } } } },
+    },
+  });
+  const lineas = detalles.map((d) => ({
+    metraje: Number(d.metraje),
+    precio: Number(d.precioUnitario),
+    resultado: d.recepcion?.resultado ?? null,
+    justificacionParcial: d.recepcion?.justificacionParcial ?? null,
+    rollos: (d.recepcion?.rollos ?? []).map((r) => ({ metraje: Number(r.metraje), devuelto: r.devuelto })),
+  }));
+  const decisiones = detalles.map((d) => telas[d.id]?.decision ?? '');
+  const { lineas: resultado, completo, algunaSeQueda, estado } = definirPedido(lineas, decisiones);
+  if (!completo) return { ok: false, error: 'Responde qué pasó con cada tela del pedido.' };
+  if (!algunaSeQueda) return { ok: false, error: 'Ninguna tela se queda: escoge "Devuelta" en vez de "Recibida".' };
+
+  // Primero se revisa todo y después se guarda, para no dejar unas telas cambiadas y otras no.
+  const nombres = detalles.map((d) => refConColor(d.tela.referencia, d.tela.color));
+  const motivos = detalles.map((d, i) => {
+    if (decisiones[i] === 'SE_QUEDA') return null;
+    if (decisiones[i] === 'NO_LLEGO') return 'NO_LLEGO';
+    const anotado = d.recepcion?.motivoDevolucion;
+    return telas[d.id].motivo ?? (anotado === 'NO_LLEGO' ? null : anotado) ?? null;
+  });
+  for (const [i, { recepcion: r }] of detalles.entries()) {
+    const seQueda = decisiones[i] === 'SE_QUEDA';
+    let error = null;
+    if (!r) error = 'no tiene verificación de llegada. Recarga la página.';
+    else if (seQueda && !r.rollos.length) error = 'no tiene rollos registrados, así que no se puede quedar.';
+    else if (decisiones[i] === 'NO_LLEGO' && r.rollos.length) error = 'tiene rollos registrados en la llegada. Escoge si se queda o se devolvió.';
+    else if (!seQueda && r.rollos.some((x) => x.registro || x._count.salidas)) {
+      error = 'ya tiene rollos ingresados al inventario. Quítalos del inventario antes de marcarla.';
+    } else if (!seQueda && !motivos[i]) error = 'escoge por qué se devolvió.';
+    if (error) return { ok: false, error: `${nombres[i]}: ${error}` };
+  }
+
+  const resumen = [];
+  for (const [i, { recepcion: r }] of detalles.entries()) {
+    if (decisiones[i] === 'SE_QUEDA') {
+      const estabaDevuelta = r.resultado === 'DEVUELTA';
+      if (estabaDevuelta) {
+        await tx.recepcionRollo.updateMany({ where: { recepcionDetalleId: r.id }, data: { devuelto: false, motivoDevolucion: null } });
+      }
+      await tx.recepcionDetalle.update({
+        where: { id: r.id },
+        data: {
+          resultado: 'ACEPTADA',
+          motivoDevolucion: null,
+          detalleDevolucion: null,
+          justificacionParcial: resultado[i].incompleta ? r.justificacionParcial || justificacion : null,
+        },
+      });
+      // Lo que se había anotado al llegar queda en el historial, porque aquí se reemplaza.
+      const antes = estabaDevuelta
+        ? ` (al llegar: ${[MOTIVOS_DEVOLUCION[r.motivoDevolucion], r.detalleDevolucion].filter(Boolean).join(', ')})`
+        : '';
+      resumen.push(`${nombres[i]}: se queda, ${formatoNumero(resultado[i].metros)} m${antes}`);
+    } else {
+      await tx.recepcionRollo.updateMany({ where: { recepcionDetalleId: r.id }, data: { devuelto: true } });
+      await tx.recepcionDetalle.update({
+        where: { id: r.id },
+        data: { resultado: 'DEVUELTA', motivoDevolucion: motivos[i], justificacionParcial: null },
+      });
+      const porQue = decisiones[i] === 'DEVUELTA' ? ` (${MOTIVOS_DEVOLUCION[motivos[i]].toLowerCase()})` : '';
+      resumen.push(`${nombres[i]}: ${DECISIONES_TELA[decisiones[i]].toLowerCase()}${porQue}`);
+    }
+  }
+  return { ok: true, estado, resumen: resumen.join('\n') };
 }
 
 /** Historial de cambios de estado de una orden (más reciente primero). */

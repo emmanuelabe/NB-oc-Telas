@@ -57,7 +57,13 @@ export async function cambiarEstadoAction(id, _estadoPrevio, formData) {
   const valores = {
     estado: String(formData.get('estado') ?? ''),
     justificacion: String(formData.get('justificacion') ?? ''),
+    telas: {},
   };
+  // Al pasar a Recibida: "tela_<ordenDetalleId>" = qué pasó y "motivo_<ordenDetalleId>" = por qué se devolvió.
+  for (const [campo, valor] of formData.entries()) {
+    const linea = campo.match(/^tela_(\d+)$/)?.[1];
+    if (linea) valores.telas[linea] = { decision: String(valor), motivo: String(formData.get(`motivo_${linea}`) ?? '') || null };
+  }
   const resultado = cambioEstadoSchema.safeParse(valores);
   if (!resultado.success) {
     return { ok: false, error: resultado.error.issues[0].message, valores };
@@ -68,6 +74,7 @@ export async function cambiarEstadoAction(id, _estadoPrevio, formData) {
       id: Number(id),
       estado: resultado.data.estado,
       justificacion: resultado.data.justificacion,
+      telas: resultado.data.telas,
       usuarioId: sesion.id,
       minimoJustificacion: MIN_JUSTIFICACION,
     });
@@ -82,5 +89,6 @@ export async function cambiarEstadoAction(id, _estadoPrevio, formData) {
   revalidatePath('/pedidos', 'layout');
   revalidatePath('/recepcion');
   revalidatePath('/devoluciones');
+  revalidatePath('/telas', 'layout');
   return { ok: true, mensaje: 'Estado actualizado', valores: {} };
 }
