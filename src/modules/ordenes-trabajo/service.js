@@ -1,9 +1,12 @@
 // Acceso a datos de las órdenes de trabajo de Corte. Solo este archivo habla con las tablas
-// "ordenes_trabajo", "subprocesos_orden", "tramos_trabajo" y "correcciones_tramo".
+// "ordenes_trabajo", "subprocesos_orden", "tramos_trabajo", "correcciones_tramo" y "cambios_ficha".
+import { createHash } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { aFechaDB, deFechaDB } from '@/lib/formato';
-import { codigoOrdenCorte, leerCodigoRollo, totalesPorTalla } from '@/lib/corte';
+import { TALLAS_CORTE, codigoOrdenCorte, leerCodigoRollo, totalesPorTalla } from '@/lib/corte';
+import { claveTalla, diferenciasFicha } from '@/lib/cambios-ficha';
 import { salidasDeTrabajo, sacarRolloParaTrabajo, devolverRolloDeTrabajo, rollosSinHoja } from '@/modules/salidas-rollo/service';
+import { TALLAS_IMPRESION } from '@/lib/ficha';
 import { limiteTramo, pasoLaSalida, textoSalida } from '@/lib/jornada';
 import { SUBPROCESOS, NOMBRE_SUBPROCESO, CAMPOS_PRECIO, puedeTrabajar, trazoTerminado, resumenTiempos, tiemposDeLaOrden } from '@/lib/trabajo';
 
@@ -197,7 +200,39 @@ export async function obtenerOrdenTrabajo(id) {
   await cerrarTramosVencidos();
   const o = await prisma.ordenTrabajo.findUnique({ where: { id }, include: INCLUIR });
   if (!o) return null;
-  return { ...aPlano(o), rollos: await salidasDeTrabajo(id) };
+  return { ...aPlano(o), rollos: await salidasDeTrabajo(id), huella: huellaFicha(o), version: o.actualizadoEn.toISOString() };
+}
+
+const CAMPOS_FICHA = ['op', 'referencia', 'fecha', 'molde', 'plu', 'descripcion', 'lavado', 'hilos', 'procesos', 'marquilla', 'especificaciones', 'insumos', 'tallas', 'telas', 'imagenes'];
+
+/** Huella de lo que se edita en la ficha, para saber si cambió mientras alguien la tenía abierta. */
+const huellaFicha = (o) => createHash('sha1').update(JSON.stringify(CAMPOS_FICHA.map((k) => o[k]))).digest('hex');
+
+/** Última vez que cambió la orden (la pantalla abierta la consulta para ponerse al día sola). */
+export async function versionOrdenTrabajo(id) {
+  const o = await prisma.ordenTrabajo.findUnique({ where: { id }, select: { actualizadoEn: true } });
+  return iso(o?.actualizadoEn);
+}
+
+/** Historial de la ficha, lo más nuevo primero. Los cambios de precios solo los ve el administrador. */
+export async function cambiosDeFicha(ordenTrabajoId, { conPrecios = false } = {}) {
+  const filas = await prisma.cambioFicha.findMany({
+    where: { ordenTrabajoId },
+    orderBy: [{ creadoEn: 'desc' }, { id: 'desc' }],
+    take: 50,
+    include: { usuario: { select: { nombre: true } } },
+  });
+  return filas
+    .map((f) => ({
+      id: f.id,
+      origen: f.origen,
+      usuario: f.usuario?.nombre ?? null,
+      aplicado: f.aplicado,
+      revisado: f.revisado,
+      creadoEn: iso(f.creadoEn),
+      cambios: f.cambios.filter((c) => conPrecios || !c.soloAdmin),
+    }))
+    .filter((f) => f.cambios.length);
 }
 
 /**
@@ -354,22 +389,76 @@ export async function crearOrdenTrabajo(usuarioId, datos) {
   }
 }
 
-export async function actualizarOrdenTrabajo(id, datos, { conPrecios = false } = {}) {
-  const actual = await prisma.ordenTrabajo.findUnique({ where: { id }, select: { estado: true, telas: true, ordenCorte: { select: { id: true } } } });
-  if (!actual) return { ok: false, errores: { general: 'La orden de trabajo no existe' } };
-  if (actual.estado === 'FINALIZADA' || actual.estado === 'ANULADA') return { ok: false, errores: { general: 'Esta orden de trabajo ya está cerrada y no se puede editar' } };
+const CERRADA = 'Esta orden de trabajo ya está cerrada y no se puede editar';
+
+/** Lee la orden y la aparta hasta terminar la transacción, para que nadie más la cambie a la vez. */
+async function apartarOrden(tx, id) {
+  await tx.$queryRaw`SELECT id FROM ordenes_trabajo WHERE id = ${id} FOR UPDATE`;
+  return tx.ordenTrabajo.findUnique({ where: { id }, include: { ordenCorte: { select: { id: true } } } });
+}
+
+/** Guarda en el historial lo que alguien cambió en la página. */
+async function anotarCambios(tx, id, usuarioId, antes, despues) {
+  const cambios = diferenciasFicha(antes, { ...antes, ...despues });
+  if (cambios.length) await tx.cambioFicha.create({ data: { ordenTrabajoId: id, origen: 'PAGINA', usuarioId, cambios } });
+}
+
+/** huella: la de la ficha cuando se abrió el formulario; si ya es otra, no se guarda encima. */
+export async function actualizarOrdenTrabajo(id, datos, { conPrecios = false, usuarioId = null, huella = null } = {}) {
   const otra = await prisma.ordenTrabajo.findUnique({ where: { op_referencia: { op: datos.op, referencia: datos.referencia } }, select: { id: true } });
   if (otra && otra.id !== id) return { ok: false, errores: mensajeRepetida(datos) };
-  if (!conPrecios) datos = { ...datos, telas: conservarPrecios(datos.telas, Array.isArray(actual.telas) ? actual.telas : []) };
   try {
-    await prisma.ordenTrabajo.update({ where: { id }, data: datosFicha(datos) });
-    // La hoja de corte ya hecha lleva la OP de la orden de trabajo.
-    if (actual.ordenCorte) await prisma.ordenCorte.update({ where: { id: actual.ordenCorte.id }, data: { op: datos.op } });
-    return { ok: true, id };
+    return await prisma.$transaction(async (tx) => {
+      const actual = await apartarOrden(tx, id);
+      if (!actual) return { ok: false, errores: { general: 'La orden de trabajo no existe' } };
+      if (actual.estado === 'FINALIZADA' || actual.estado === 'ANULADA') return { ok: false, errores: { general: CERRADA } };
+      if (huella && huella !== huellaFicha(actual)) {
+        return { ok: false, errores: { general: 'La ficha cambió mientras la editabas (Diseño guardó el Excel o alguien más la editó). No se guardó nada: vuelve a cargar la página y haz tus cambios sobre la ficha nueva' } };
+      }
+      const telas = conPrecios ? datos.telas : conservarPrecios(datos.telas, Array.isArray(actual.telas) ? actual.telas : []);
+      const ficha = datosFicha({ ...datos, telas });
+      await tx.ordenTrabajo.update({ where: { id }, data: ficha });
+      // La hoja de corte ya hecha lleva la OP de la orden de trabajo.
+      if (actual.ordenCorte) await tx.ordenCorte.update({ where: { id: actual.ordenCorte.id }, data: { op: datos.op } });
+      await anotarCambios(tx, id, usuarioId, actual, ficha);
+      return { ok: true, id };
+    }, OPCIONES_TX);
   } catch (e) {
     if (e?.code === 'P2002') return { ok: false, errores: mensajeRepetida(datos) };
     throw e;
   }
+}
+
+/**
+ * Cambia la proporción de las tallas de la ficha en cualquier momento antes de finalizar. Sin proporción, la
+ * talla no va. No toca la fila REAL ni las unidades cortadas. cambios: [{ talla, antes, proporcion }]; `antes`
+ * es lo que se veía al editar: si ya es otra cosa, no se guarda encima.
+ */
+export async function editarTallasOrden(id, cambios, usuarioId) {
+  return prisma.$transaction(async (tx) => {
+    const actual = await apartarOrden(tx, id);
+    if (!actual) return { ok: false, error: 'La orden de trabajo no existe' };
+    if (actual.estado === 'FINALIZADA' || actual.estado === 'ANULADA') return { ok: false, error: CERRADA };
+    let tallas = (Array.isArray(actual.tallas) ? actual.tallas : []).map((t) => ({ ...t }));
+    for (const c of cambios) {
+      const talla = claveTalla(c.talla);
+      const fila = tallas.find((t) => claveTalla(t.talla) === talla);
+      const hay = String(fila?.proporcion ?? '').trim();
+      if (hay !== c.antes) {
+        return { ok: false, error: `Las tallas cambiaron mientras las editabas: la ${talla} ahora está en ${hay || 'blanco'}. No se guardó nada; revisa y vuelve a editar.` };
+      }
+      if (fila) fila.proporcion = c.proporcion;
+      else if (c.proporcion) tallas.push({ talla, proporcion: c.proporcion });
+    }
+    // Una talla fuera de las de siempre que quedó vacía sale de la ficha; las demás conservan su columna.
+    const vaciadas = new Set(cambios.filter((c) => !c.proporcion).map((c) => claveTalla(c.talla)));
+    tallas = tallas.filter((t) => t.real || TALLAS_IMPRESION.includes(claveTalla(t.talla)) || !vaciadas.has(claveTalla(t.talla)));
+    const lugar = (t) => (TALLAS_CORTE.indexOf(claveTalla(t.talla)) + 1 || TALLAS_CORTE.length + 1);
+    tallas.sort((a, b) => lugar(a) - lugar(b));
+    await tx.ordenTrabajo.update({ where: { id }, data: { tallas } });
+    await anotarCambios(tx, id, usuarioId, actual, { tallas });
+    return { ok: true };
+  }, OPCIONES_TX);
 }
 
 /** El encargado de cortes inicia la orden: sale de pendientes y se abren sus subprocesos. */
@@ -389,7 +478,10 @@ export async function mandarAPendientes(id) {
 
 /** El admin de cortes ya vio que Diseño cambió el Excel de una orden en proceso o finalizada. */
 export async function quitarAvisoCambioDiseno(id) {
-  await prisma.ordenTrabajo.updateMany({ where: { id }, data: { cambioDisenoEn: null } });
+  await prisma.$transaction([
+    prisma.ordenTrabajo.updateMany({ where: { id }, data: { cambioDisenoEn: null } }),
+    prisma.cambioFicha.updateMany({ where: { ordenTrabajoId: id, revisado: false }, data: { revisado: true } }),
+  ]);
   return { ok: true };
 }
 

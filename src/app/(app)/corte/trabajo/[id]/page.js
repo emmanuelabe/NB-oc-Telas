@@ -5,16 +5,19 @@ import { formatoFechaHora } from '@/lib/formato';
 import { formatoDuracion } from '@/lib/corte';
 import { textoSalida } from '@/lib/jornada';
 import { SUBPROCESOS, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, resumenTiempos, trazoTerminado, personasDe, estadoSubproceso, sinPrecios } from '@/lib/trabajo';
-import { fichaParaImprimir } from '@/lib/ficha';
-import { obtenerOrdenTrabajo, ocupacionPersonal, tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
+import { fichaParaImprimir, datosEditorTallas } from '@/lib/ficha';
+import { obtenerOrdenTrabajo, cambiosDeFicha, ocupacionPersonal, tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
 import { obtenerOrdenCorte, entradasDeHoja } from '@/modules/ordenes-corte/service';
 import { listarCortadores } from '@/modules/cortadores/service';
-import { iniciarOrdenTrabajoAction, anularOrdenTrabajoAction, mandarAPendientesAction, quitarAvisoDisenoAction } from '@/modules/ordenes-trabajo/actions';
+import { iniciarOrdenTrabajoAction, anularOrdenTrabajoAction, mandarAPendientesAction } from '@/modules/ordenes-trabajo/actions';
 import { ResumenVivo } from '../TiempoVivo';
 import Subproceso from './Subproceso';
 import RollosExtendido from './RollosExtendido';
 import { BotonFinalizar, BotonAnular } from './Cierre';
 import FichaImpresa from './ficha/FichaImpresa';
+import EditarTallas from './ficha/EditarTallas';
+import AlDia from './ficha/AlDia';
+import { AvisoDiseno, HistorialFicha } from './ficha/CambiosFicha';
 import { marcarFichasVistas } from '@/modules/fichas-nuevas/service';
 import { existenciasTelas } from '@/modules/inventario/service';
 import { telaParaOrden } from '@/lib/stock-tela';
@@ -46,11 +49,12 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
   const hoja = o.ordenCorte;
   // La ficha técnica de abajo se llena sola con lo que Corte anotó en la hoja de corte.
   const esAdmin = sesion.rol === 'ADMIN';
-  const [hojaCompleta, tiempos, entradas] = await Promise.all([
+  const [hojaCompleta, tiempos, entradas, cambios] = await Promise.all([
     hoja ? obtenerOrdenCorte(hoja.id) : null,
     tiemposDeOrdenTrabajo(o.id),
     // Precio y fecha de entrada de las telas sacados de sus rollos (solo los ve el administrador).
     esAdmin && hoja ? entradasDeHoja(hoja.id) : null,
+    cambiosDeFicha(o.id, { conPrecios: esAdmin }),
   ]);
   const ficha = fichaParaImprimir(esAdmin ? o : sinPrecios(o), hojaCompleta, tiempos, entradas);
   // Rollos escaneados en Extendido que todavía no están en la hoja de corte (hay que pasarlos a la hoja).
@@ -65,6 +69,7 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
 
   return (
     <>
+      <AlDia ordenId={o.id} version={o.version} />
       <div className="encabezado">
         <h1>
           OP {o.op} · Ref. {o.referencia} <span className={`etiqueta estado-ot ${o.estado}`}>{ESTADOS_TRABAJO[o.estado]}</span>
@@ -79,17 +84,7 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
 
       {aviso && <div className="alerta aviso" role="status">{aviso}</div>}
 
-      {o.cambioDisenoEn && (
-        <div className="alerta aviso" role="status">
-          <strong>Diseño cambió esta ficha</strong> el {formatoFechaHora(o.cambioDisenoEn)}, cuando la orden ya estaba{' '}
-          {o.estado === 'FINALIZADA' ? 'finalizada' : 'en proceso'}. Aquí no se cambió nada: revisen el Excel{o.archivo ? ` “${o.archivo}”` : ''} y,
-          si hace falta, corrijan la ficha a mano.
-          <form action={quitarAvisoDisenoAction} style={{ marginTop: '.5rem' }}>
-            <input type="hidden" name="id" value={o.id} />
-            <button type="submit" className="secundario pequeno">Ya lo revisé</button>
-          </form>
-        </div>
-      )}
+      <AvisoDiseno orden={o} cambios={cambios} />
 
       {o.advertencias.length > 0 && (
         <div className="alerta aviso" role="note">
@@ -235,7 +230,9 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
             hoja de corte.
           </p>
         )}
+        {!cerrada && <EditarTallas ordenId={o.id} {...datosEditorTallas(o)} />}
         <FichaImpresa f={ficha} esAdmin={sesion.rol === 'ADMIN'} />
+        <HistorialFicha cambios={cambios} />
         <p className="nota">
           {o.origen === 'MANUAL' ? 'Ficha escrita a mano' : `Ficha leída del Excel ${o.archivo ?? ''}`}
           {o.creadoEn && ` · montada el ${formatoFechaHora(o.creadoEn)}`}

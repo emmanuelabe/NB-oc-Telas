@@ -26,7 +26,7 @@ const insumoSchema = z.object({
 // corte (en la ficha solo se conserva). Las unidades cortadas salen de la hoja de corte.
 const tallaSchema = z.object({
   talla: celda(20),
-  proporcion: celda(20),
+  proporcion: celda(60), // con proporción por color es más larga: "BEIGE 40 / NEGRO 20"
   real: celda(20).optional(),
 });
 
@@ -67,6 +67,12 @@ export const ordenTrabajoSchema = z.object({
   telas: z.preprocess((v) => (Array.isArray(v) ? v : []), z.array(telaSchema).max(20, 'Máximo 20 telas')).transform((l) => l.filter(lleno)),
   imagenes: z.preprocess((v) => (Array.isArray(v) ? v : []), z.array(imagenSchema).max(12, 'Máximo 12 imágenes')),
 });
+
+/** Editor de tallas de la ficha: la proporción que se veía (antes) y la nueva de cada talla que cambió. */
+export const edicionTallasSchema = z
+  .array(z.object({ talla: celda(20).pipe(z.string().min(1, 'Falta el nombre de una talla')), antes: celda(60), proporcion: celda(60) }))
+  .min(1, 'No se cambió ninguna talla')
+  .max(20, 'Máximo 20 tallas');
 
 export const tipoSubprocesoSchema = z.enum(SUBPROCESOS, { errorMap: () => ({ message: 'Subproceso no válido' }) });
 

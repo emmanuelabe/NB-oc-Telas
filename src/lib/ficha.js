@@ -3,6 +3,7 @@
 // cada tela, y el promedio real por prenda). La usan la página para imprimir, el PDF y el Excel.
 import { TALLAS_CORTE, totalColor, totalesPorTalla, metrosExtendidos } from './corte';
 import { formatoMoneda } from './formato';
+import { claveTalla } from './cambios-ficha';
 
 /** Tallas de la ficha cuando Diseño no escribió ninguna. */
 export const TALLAS_FICHA = ['MINI', 'XXS', 'XS', 'S', 'M', 'L'];
@@ -43,6 +44,21 @@ function tallasDe(orden, porTalla) {
     return i < 0 ? TALLAS_CORTE.length : i;
   };
   return [...new Set([...TALLAS_IMPRESION, ...extra])].sort((a, b) => orden_(a) - orden_(b));
+}
+
+/**
+ * Lo que necesita el editor de tallas: las columnas de la ficha con su proporción, y qué insumos llevan
+ * medida por talla (para avisar si a una talla nueva le falta).
+ */
+export function datosEditorTallas(orden) {
+  const fila = (t) => orden.tallas.find((x) => claveTalla(x.talla) === t);
+  return {
+    tallas: tallasDe(orden).map((t) => ({ talla: t, proporcion: String(fila(t)?.proporcion ?? '').trim() })),
+    insumos: orden.insumos
+      .map((i) => ({ insumo: i.insumo ?? '', conMedida: Object.entries(i.medidas ?? {}).filter(([, v]) => v).map(([t]) => claveTalla(t)) }))
+      .filter((i) => i.conMedida.length),
+    deExcel: Boolean(orden.archivo),
+  };
 }
 
 /**

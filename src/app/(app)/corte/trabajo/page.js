@@ -92,6 +92,7 @@ export default async function TableroTrabajoPage({ searchParams }) {
                 <strong>OP {o.op}</strong>
                 <span>Ref. {o.referencia}</span>
               </div>
+              {o.cambioDisenoEn && <span className="etiqueta ficha-cambiada">Diseño cambió la ficha</span>}
               {o.descripcion && <div className="nota recorte">{o.descripcion}</div>}
               <ul className="pasos-trabajo">
                 {SUBPROCESOS.map((tipo) => {

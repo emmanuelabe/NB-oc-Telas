@@ -2,7 +2,8 @@
 // carpeta FICHAS de Trazos3, donde Diseño guarda cada OP en Excel ("OP(REFERENCIA).xls"). Cada pocos
 // segundos mira qué archivos son nuevos o cambiaron y los pasa a la base:
 //   - OP nueva → orden de trabajo PENDIENTE (le aparece a Cortes)
-//   - OP que Diseño modificó → se actualiza si sigue pendiente; si ya está en corte, solo se avisa
+//   - OP que Diseño modificó → se actualiza sola (también en proceso, avisando a Corte); si ya está
+//     finalizada, solo se avisa
 //
 //   npm run fichas:historico   → carga inicial de una sola vez: todas las OP que ya hay quedan HISTORICAS
 //                                (se buscan e imprimen, pero no salen en pendientes)
@@ -404,7 +405,7 @@ async function revisar() {
           if (r.accion === 'error') log(`${a.archivo}: ERROR · ${r.error}`);
           else if (r.accion === 'duplicada') log(`${a.archivo}: misma OP y referencia que ${r.otro}; se deja la de ${r.otro} (no se carga dos veces).`);
           else if (!HISTORICO && r.accion !== 'igual') {
-            const que = { nueva: 'nueva OP → pendiente para Cortes', actualizada: `actualizada (${r.estado.toLowerCase()})`, avisada: `Diseño la cambió pero ya está ${r.estado === 'EN_PROCESO' ? 'en proceso' : 'finalizada'}: solo se avisa` };
+            const que = { nueva: 'nueva OP → pendiente para Cortes', actualizada: `actualizada (${r.estado.toLowerCase().replace('_', ' ')})`, avisada: 'Diseño la cambió pero ya está finalizada: solo se avisa' };
             log(`${a.archivo}: ${que[r.accion]}`);
           }
           const hechos = Object.values(cuenta).reduce((x, y) => x + y, 0);

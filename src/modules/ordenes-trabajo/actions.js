@@ -6,10 +6,11 @@ import { requerirRol } from '@/lib/auth';
 import { erroresPorCampo } from '@/lib/validacion';
 import { esArchivo, validarImagen, guardarImagen, eliminarImagen } from '@/lib/uploads';
 import { sinPrecios } from '@/lib/trabajo';
-import { ordenTrabajoSchema, tipoSubprocesoSchema, personasSchema, correccionSchema, autorizacionSchema } from './validation';
+import { ordenTrabajoSchema, edicionTallasSchema, tipoSubprocesoSchema, personasSchema, correccionSchema, autorizacionSchema } from './validation';
 import {
   crearOrdenTrabajo,
   actualizarOrdenTrabajo,
+  editarTallasOrden,
   iniciarOrdenTrabajo,
   anularOrdenTrabajo,
   mandarAPendientes,
@@ -37,7 +38,10 @@ const idValido = (v) => {
 
 function refrescar(id) {
   revalidatePath('/corte/trabajo');
-  if (id) revalidatePath(`/corte/trabajo/${id}`);
+  if (id) {
+    revalidatePath(`/corte/trabajo/${id}`);
+    revalidatePath(`/corte/trabajo/${id}/ficha`);
+  }
 }
 
 async function guardar(id, formData) {
@@ -79,7 +83,7 @@ async function guardar(id, formData) {
 
   const ficha = { ...r.data, imagenes, telas: esAdmin ? r.data.telas : sinPrecios(r.data).telas };
   const respuesta = id
-    ? await actualizarOrdenTrabajo(id, ficha, { conPrecios: esAdmin })
+    ? await actualizarOrdenTrabajo(id, ficha, { conPrecios: esAdmin, usuarioId: sesion.id, huella: String(formData.get('huella') ?? '') })
     : await crearOrdenTrabajo(sesion.id, ficha);
   if (!respuesta.ok) {
     for (const g of guardadas) await eliminarImagen(g.url);
@@ -97,6 +101,18 @@ export async function crearOrdenTrabajoAction(formData) {
 
 export async function actualizarOrdenTrabajoAction(id, formData) {
   return guardar(idValido(id), formData);
+}
+
+/** Editor de tallas de la ficha técnica: [{ talla, antes, proporcion }]. */
+export async function editarTallasAction(ordenId, cambios) {
+  const sesion = await requerirRol(...ROLES);
+  const id = idValido(ordenId);
+  if (!id) return { ok: false, error: 'Orden no válida' };
+  const r = edicionTallasSchema.safeParse(cambios);
+  if (!r.success) return { ok: false, error: r.error.issues[0].message };
+  const respuesta = await editarTallasOrden(id, r.data, sesion.id);
+  refrescar(id);
+  return respuesta;
 }
 
 /** El encargado de cortes inicia la orden (sale de pendientes) y se abre su detalle. */

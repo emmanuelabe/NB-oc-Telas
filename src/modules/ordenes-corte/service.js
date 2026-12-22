@@ -213,6 +213,8 @@ const INCLUIR = {
  * de cortes en la hoja de corte (las tallas que no estaban en la ficha se agregan al final).
  */
 async function guardarTallasReal(db, ordenTrabajoId, tallasReal = {}) {
+  // Se aparta la fila: el agente de fichas o alguien en la página puede estar cambiando las tallas ahora mismo.
+  await db.$queryRaw`SELECT id FROM ordenes_trabajo WHERE id = ${ordenTrabajoId} FOR UPDATE`;
   const ot = await db.ordenTrabajo.findUnique({ where: { id: ordenTrabajoId }, select: { tallas: true } });
   if (!ot) return;
   const tallas = Array.isArray(ot.tallas) ? ot.tallas.map((t) => ({ ...t })) : [];

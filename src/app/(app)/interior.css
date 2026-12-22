@@ -747,3 +747,20 @@ button.enlace { background: none; border: 0; padding: 0; color: var(--primario);
   }
   .app .tarjeta:not([style*='padding:0']):not([style*='padding: 0']) > .tabla-apilable tbody tr:last-child { border-bottom: 0; }
 }
+
+/* Editor de tallas e historial de cambios de la ficha técnica */
+.editar-tallas-abrir { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: .8rem; }
+.editar-tallas { margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--borde); border-radius: 10px; background: #fff; }
+.editar-tallas h3 { margin: 0 0 .25rem; }
+.editar-tallas-filas { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: .6rem; margin: .75rem 0; }
+.editar-tallas-filas label { display: flex; flex-direction: column; gap: .2rem; margin: 0; }
+.editar-tallas-filas input, .editar-tallas-filas select { width: 100%; min-width: 0; margin: 0; }
+.editar-tallas-filas small { min-height: 1.1em; font-size: .75rem; font-weight: 400; color: var(--gris); overflow-wrap: anywhere; }
+.editar-tallas-filas .cambiada input { border-color: var(--primario); }
+.lista-cambios li { overflow-wrap: anywhere; }
+.lista-cambios .cambio-antes { text-decoration: line-through; opacity: .75; }
+.historial-ficha { margin-top: 1rem; }
+.historial-ficha summary { cursor: pointer; font-weight: 600; }
+.historial-ficha p { margin: .75rem 0 .2rem; font-size: .9rem; color: var(--gris); }
+.historial-ficha ul { margin: 0; padding-left: 1.2rem; font-size: .9rem; }
+.etiqueta.ficha-cambiada { align-self: flex-start; background: #fff5e0; color: var(--aviso); }
