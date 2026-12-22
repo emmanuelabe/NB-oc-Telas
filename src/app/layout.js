@@ -1,3 +1,4 @@
+import DespertarPantalla from '@/components/DespertarPantalla';
 import './globals.css';
 
 export const metadata = {
@@ -20,7 +21,10 @@ export const viewport = {
 export default function RootLayout({ children }) {
   return (
     <html lang="es">
-      <body>{children}</body>
+      <body>
+        {children}
+        <DespertarPantalla />
+      </body>
     </html>
   );
 }

@@ -46,6 +46,21 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
     orden.detalles.some((d) => d.resultado === 'ACEPTADA') && orden.detalles.some((d) => d.resultado === 'DEVUELTA');
   // Lo que llegó de cada tela (si el pedido ya se verificó).
   const llegadaPorLinea = new Map((recepcion?.detalles ?? []).map((d) => [d.ordenDetalleId, d]));
+  // Para definir un pedido "Pendiente por verificación": lo que se anotó de cada tela al llegar.
+  const telasPorDefinir = orden.detalles.map((d) => {
+    const llegada = llegadaPorLinea.get(d.id);
+    return {
+      id: d.id,
+      nombre: `${d.referencia} · ${d.nombre}`,
+      metraje: d.metraje,
+      precio: d.precioUnitario,
+      resultado: d.resultado,
+      motivo: d.motivoDevolucion,
+      detalle: d.detalleDevolucion,
+      justificacionParcial: d.justificacionParcial,
+      rollos: (llegada?.rollosDetalle ?? []).map((r) => ({ metraje: r.metraje, devuelto: r.devuelto })),
+    };
+  });
   const pagoDefinido = orden.valorAPagar !== null;
   const metrosPedidos = orden.detalles.reduce((s, d) => s + d.metraje, 0);
   const metrosLlegados = (recepcion?.detalles ?? []).reduce((s, d) => s + d.metrajeLlegado, 0);
@@ -115,7 +130,7 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
           {recepcion && (
             <div className="nota">
               {formatoNumero(Math.round(metrosLlegados * 100) / 100)} m llegaron
-              {pagoDefinido && ` · ${recibidas} recibida${recibidas === 1 ? '' : 's'}, ${noRecibidas} devuelta${noRecibidas === 1 ? '' : 's'}`}
+              {pagoDefinido && ` · ${recibidas} recibida${recibidas === 1 ? '' : 's'}, ${noRecibidas} no recibida${noRecibidas === 1 ? '' : 's'}`}
             </div>
           )}
         </div>
@@ -300,6 +315,7 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
               accion={accionEstado}
               estadoActual={orden.estado}
               puedeParcial={puedeParcial}
+              telas={telasPorDefinir}
               minimoJustificacion={MIN_JUSTIFICACION}
             />
           </div>

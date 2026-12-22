@@ -1,11 +1,12 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { startTransition, useActionState, useState } from 'react';
 import { ESTADOS_ORDEN, TRANSICIONES_MANUALES } from '@/lib/formato';
+import TelasRecibidas, { decisionInicial } from './TelasRecibidas';
 
 const AYUDA = {
   PENDIENTE: 'El pedido aún no llega: solo se puede anular. Cuando llegue, el verificador registrará su estado.',
-  POR_VERIFICAR: 'El pedido llegó pero no cuadró: decide si se recibe todo, solo una parte, o se devuelve.',
+  POR_VERIFICAR: 'El pedido llegó pero no cuadró: decide si se recibe (dirás qué pasó con cada tela) o se devuelve todo.',
 };
 
 const EJEMPLOS = {
@@ -20,16 +21,28 @@ const EJEMPLOS = {
  * desde el estado actual; todos exigen justificación y el resultado es permanente.
  * (El servidor valida las mismas reglas.)
  */
-export default function EstadoForm({ accion, estadoActual, puedeParcial, minimoJustificacion }) {
+export default function EstadoForm({ accion, estadoActual, puedeParcial, minimoJustificacion, telas = [] }) {
   const [estado, accionForm, enviando] = useActionState(accion, null);
   const valores = estado?.valores ?? {};
   const [seleccion, setSeleccion] = useState(valores.estado ?? '');
+  const [respuestas, setRespuestas] = useState(() =>
+    Object.fromEntries(telas.map((t) => [t.id, { decision: decisionInicial(t), motivo: t.motivo === 'NO_LLEGO' ? '' : t.motivo ?? '' }])),
+  );
+  // Al recibir un pedido que no cuadró se responde tela por tela; el estado final sale de ahí.
+  const porTela = estadoActual === 'POR_VERIFICAR' && seleccion === 'RECIBIDA';
   const opciones = (TRANSICIONES_MANUALES[estadoActual] ?? []).filter((e) => e !== 'RECIBIDA_PARCIAL' || puedeParcial);
 
   if (opciones.length === 0) return null;
 
+  // Se envía a mano (sin action) para que, si hay un error, no se borre lo que ya se respondió.
+  const enviar = (evento) => {
+    evento.preventDefault();
+    const datos = new FormData(evento.currentTarget);
+    startTransition(() => accionForm(datos));
+  };
+
   return (
-    <form action={accionForm}>
+    <form onSubmit={enviar}>
       {estado?.error && <div className="alerta error">{estado.error}</div>}
       {AYUDA[estadoActual] && <p className="nota" style={{ marginTop: 0 }}>{AYUDA[estadoActual]}</p>}
 
@@ -42,7 +55,11 @@ export default function EstadoForm({ accion, estadoActual, puedeParcial, minimoJ
               <option key={valor} value={valor}>{ESTADOS_ORDEN[valor]}</option>
             ))}
           </select>
-          {seleccion && <div className="nota">{ESTADOS_ORDEN[seleccion]} es permanente: después no se podrá cambiar.</div>}
+          {seleccion && (
+            <div className="nota">
+              {porTela ? 'Lo que guardes es permanente' : `${ESTADOS_ORDEN[seleccion]} es permanente`}: después no se podrá cambiar.
+            </div>
+          )}
         </div>
         <div className="campo" style={{ gridColumn: 'span 2' }}>
           <label htmlFor="justificacion">Justificación *</label>
@@ -58,6 +75,13 @@ export default function EstadoForm({ accion, estadoActual, puedeParcial, minimoJ
           />
         </div>
       </div>
+      {porTela && (
+        <TelasRecibidas
+          telas={telas}
+          respuestas={respuestas}
+          alResponder={(id, cambios) => setRespuestas((r) => ({ ...r, [id]: { ...r[id], ...cambios } }))}
+        />
+      )}
       <button type="submit" disabled={enviando}>{enviando ? 'Guardando…' : 'Cambiar estado'}</button>
     </form>
   );

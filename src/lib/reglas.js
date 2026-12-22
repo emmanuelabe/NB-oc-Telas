@@ -62,6 +62,34 @@ export function subtotalRecibido(metrajePedido, precio, rollos = [], parcial = f
   return calcularSubtotal(Math.min(recibidos, Number(metrajePedido)), precio);
 }
 
+/** Qué pasó con cada tela al definir un pedido "Pendiente por verificación". */
+export const DECISIONES_TELA = { SE_QUEDA: 'Se queda', DEVUELTA: 'Se devolvió', NO_LLEGO: 'No llegó' };
+
+/**
+ * Pedido "Pendiente por verificación" que se define como recibido: cómo queda según lo que se
+ * responda de cada tela. Solo se pagan y entran al inventario las que se quedan.
+ * - Todas se quedan completas -> Recibida. Se queda solo una parte -> Recibida parcialmente.
+ * - Ninguna se queda, o falta responder alguna -> estado null (no se puede guardar así).
+ * Una tela que se queda con menos metros que el mínimo de la tolerancia es parcial (se paga lo recibido).
+ * @param telas [{ metraje, precio, rollos: [{ metraje, devuelto }], resultado, justificacionParcial }]
+ * @param decisiones ['SE_QUEDA' | 'DEVUELTA' | 'NO_LLEGO' | ''] en el mismo orden
+ */
+export function definirPedido(telas, decisiones) {
+  const lineas = telas.map((t, i) => {
+    if (decisiones[i] !== 'SE_QUEDA') return { seQueda: false, parcial: false, valor: 0, metros: 0 };
+    // Si estaba como devuelta y se queda, entran todos sus rollos; si ya estaba aceptada, no cambia nada.
+    const rollos = t.resultado === 'ACEPTADA' ? t.rollos : t.rollos.map((r) => ({ ...r, devuelto: false }));
+    const { recibidos, rollosDevueltos } = metrosRollos(rollos);
+    const incompleta = Boolean(t.justificacionParcial) || recibidos < evaluarTolerancia(t.metraje, recibidos).minimo;
+    const valor = subtotalRecibido(t.metraje, t.precio, rollos, incompleta) ?? calcularSubtotal(t.metraje, t.precio);
+    return { seQueda: true, parcial: incompleta || rollosDevueltos > 0, incompleta, valor, metros: recibidos };
+  });
+  const completo = telas.length > 0 && telas.every((_, i) => DECISIONES_TELA[decisiones[i]]);
+  const algunaSeQueda = lineas.some((l) => l.seQueda);
+  const estado = !completo || !algunaSeQueda ? null : lineas.every((l) => l.seQueda && !l.parcial) ? 'RECIBIDA' : 'RECIBIDA_PARCIAL';
+  return { lineas, completo, algunaSeQueda, estado, valorAPagar: redondear(lineas.reduce((s, l) => s + l.valor, 0)) };
+}
+
 /** Prefijo sugerido para el N° de OC a partir del nombre del proveedor: "Fatelares" -> "FAT". */
 export function generarPrefijo(nombre) {
   const limpio = String(nombre)

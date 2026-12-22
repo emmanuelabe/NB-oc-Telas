@@ -1,14 +1,27 @@
 import { z } from 'zod';
 import { numeroRequerido, textoOpcional } from '@/lib/validacion';
 import { leerNumero } from '@/lib/numeros';
-import { normalizarColor } from '@/lib/reglas';
-import { esFechaValida, ESTADOS_DESTINO_MANUAL } from '@/lib/formato';
+import { normalizarColor, DECISIONES_TELA } from '@/lib/reglas';
+import { esFechaValida, ESTADOS_DESTINO_MANUAL, MOTIVOS_DEVOLUCION } from '@/lib/formato';
 
 export const MIN_JUSTIFICACION = 10;
+
+// Motivos para devolver una tela que sí llegó ("No llegó" es otra respuesta).
+const MOTIVOS_SI_LLEGO = Object.keys(MOTIVOS_DEVOLUCION).filter((m) => m !== 'NO_LLEGO');
 
 export const cambioEstadoSchema = z.object({
   estado: z.enum(ESTADOS_DESTINO_MANUAL, { errorMap: () => ({ message: 'Selecciona un estado válido' }) }),
   justificacion: z.string().trim().max(1000, 'La justificación es muy larga').optional().default(''),
+  // Al pasar a Recibida: qué pasó con cada tela { [ordenDetalleId]: { decision, motivo } }.
+  telas: z
+    .record(
+      z.object({
+        decision: z.enum(Object.keys(DECISIONES_TELA), { errorMap: () => ({ message: 'Responde qué pasó con cada tela' }) }),
+        motivo: z.enum(MOTIVOS_SI_LLEGO).nullable().optional(),
+      }),
+    )
+    .optional()
+    .default({}),
 });
 
 const lineaSchema = z.object({
