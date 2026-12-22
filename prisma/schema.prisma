@@ -64,6 +64,7 @@ model Usuario {
   movimientosTela           MovimientoTela[]
   fichasVistas              FichaVista[]
   suscripcionesPush         PushSuscripcion[]
+  cambiosFicha              CambioFicha[]
 
   @@map("usuarios")
 }
@@ -245,7 +246,8 @@ model OrdenTrabajo {
   archivoHash       String?            @map("archivo_hash") @db.VarChar(64) // huella del Excel, para saber si Diseño lo cambió
   // Avisos del importador (ej. "la ficha dice referencia X pero el archivo se llama Y"): [texto, …]
   advertencias      Json               @default("[]")
-  // Diseño cambió el Excel cuando la orden ya estaba en proceso o finalizada: no se pisó, solo se avisa.
+  // Diseño cambió el Excel cuando la orden ya estaba en proceso (la ficha se actualizó) o finalizada (solo se
+  // avisa). Se quita con "Ya lo revisé"; lo que cambió está en cambios_ficha.
   cambioDisenoEn    DateTime?          @map("cambio_diseno_en")
   estado            EstadoOrdenTrabajo @default(PENDIENTE)
   iniciadaEn        DateTime?          @map("iniciada_en")
@@ -263,12 +265,30 @@ model OrdenTrabajo {
   salidasRollo      SalidaRollo[]      // rollos escaneados en Extendido (quedan en corte hasta anotar lo usado)
   vistas            FichaVista[]       // quién ya vio el aviso de ficha nueva
   avisoPushEn       DateTime?          @map("aviso_push_en") // cuándo se mandó la notificación push de ficha nueva
+  cambiosFicha      CambioFicha[]      // historial de cambios de la ficha
 
   @@unique([op, referencia])
   @@index([estado])
   @@index([referencia])
   @@index([archivo])
   @@map("ordenes_trabajo")
+}
+
+// Historial de la ficha técnica: qué cambió, cuándo y quién (alguien en la página o Diseño en su Excel).
+model CambioFicha {
+  id             Int          @id @default(autoincrement())
+  ordenTrabajoId Int          @map("orden_trabajo_id")
+  ordenTrabajo   OrdenTrabajo @relation(fields: [ordenTrabajoId], references: [id], onDelete: Cascade)
+  origen         String       @db.VarChar(20) // EXCEL o PAGINA
+  usuarioId      Int?         @map("usuario_id")
+  usuario        Usuario?     @relation(fields: [usuarioId], references: [id])
+  cambios        Json         // [{ que: 'Talla S', antes: '40', despues: '60' }] (ver lib/cambios-ficha.js)
+  aplicado       Boolean      @default(true) // false: la orden ya estaba finalizada y la ficha no se tocó
+  revisado       Boolean      @default(true) // false: cambio del Excel que Corte aún no marca como revisado
+  creadoEn       DateTime     @default(now()) @map("creado_en")
+
+  @@index([ordenTrabajoId])
+  @@map("cambios_ficha")
 }
 
 // Aviso de ficha técnica nueva (Administrador y Cortes): la persona ya la vio (la abrió o pulsó "Ya las vi").

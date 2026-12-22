@@ -2,12 +2,15 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requerirRol } from '@/lib/auth';
 import { sinPrecios } from '@/lib/trabajo';
-import { fichaParaImprimir } from '@/lib/ficha';
-import { obtenerOrdenTrabajo, tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
+import { fichaParaImprimir, datosEditorTallas } from '@/lib/ficha';
+import { obtenerOrdenTrabajo, cambiosDeFicha, tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
 import { obtenerOrdenCorte, entradasDeHoja } from '@/modules/ordenes-corte/service';
 import BotonImprimir from '@/components/BotonImprimir';
 import FichaImpresa from './FichaImpresa';
 import UnaHoja from './UnaHoja';
+import EditarTallas from './EditarTallas';
+import AlDia from './AlDia';
+import { AvisoDiseno, HistorialFicha } from './CambiosFicha';
 
 export const metadata = { title: 'Ficha técnica · Nauty Blue' };
 
@@ -22,16 +25,18 @@ export default async function FichaTecnicaPage({ params }) {
   if (!Number.isInteger(id) || id <= 0) notFound();
   const orden = await obtenerOrdenTrabajo(id);
   if (!orden) notFound();
-  const [hoja, tiempos, entradas] = await Promise.all([
+  const [hoja, tiempos, entradas, cambios] = await Promise.all([
     orden.ordenCorte ? obtenerOrdenCorte(orden.ordenCorte.id) : null,
     tiemposDeOrdenTrabajo(id),
     // Precio y fecha de entrada de las telas sacados de sus rollos (solo los ve el administrador).
     esAdmin && orden.ordenCorte ? entradasDeHoja(orden.ordenCorte.id) : null,
+    cambiosDeFicha(id, { conPrecios: esAdmin }),
   ]);
   const f = fichaParaImprimir(esAdmin ? orden : sinPrecios(orden), hoja, tiempos, entradas);
 
   return (
     <>
+      <AlDia ordenId={id} version={orden.version} />
       <div className="encabezado no-imprimir">
         <h1>Ficha técnica · OP {f.op}</h1>
         <div className="botones-descarga">
@@ -48,8 +53,12 @@ export default async function FichaTecnicaPage({ params }) {
         </div>
       )}
 
+      <AvisoDiseno orden={orden} cambios={cambios} />
+      {!['FINALIZADA', 'ANULADA', 'HISTORICA'].includes(orden.estado) && <EditarTallas ordenId={id} {...datosEditorTallas(orden)} />}
+
       <FichaImpresa f={f} esAdmin={esAdmin} />
       <UnaHoja />
+      <HistorialFicha cambios={cambios} />
     </>
   );
 }

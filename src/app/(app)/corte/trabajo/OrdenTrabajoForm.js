@@ -156,6 +156,7 @@ export default function OrdenTrabajoForm({ inicial = null, guardar, textoBoton =
     setErrores([]);
     const formData = new FormData();
     formData.append('datos', JSON.stringify(d));
+    if (inicial?.huella) formData.append('huella', inicial.huella);
     const frente = entradaFrente.current?.files?.[0];
     const espalda = entradaEspalda.current?.files?.[0];
     if (frente) formData.append('img-frente', frente);
@@ -208,7 +209,7 @@ export default function OrdenTrabajoForm({ inicial = null, guardar, textoBoton =
           ayuda="La proporción real y las unidades cortadas de cada talla se llenan en la hoja de corte, al final del proceso."
           columnas={[
             { campo: 'talla', titulo: 'Talla', max: 20 },
-            { campo: 'proporcion', titulo: 'Proporción', max: 20, ejemplo: 'Ej.: 1 1/2' },
+            { campo: 'proporcion', titulo: 'Proporción', max: 60, ejemplo: 'Ej.: 1 1/2' },
           ]}
         />
         <TablaFicha
@@ -275,7 +276,9 @@ export default function OrdenTrabajoForm({ inicial = null, guardar, textoBoton =
 
       <div className="tarjeta">
         <p className="nota" style={{ marginTop: 0 }}>
-          Cuando conectemos la carpeta de Diseño, estas fichas se van a llenar solas desde el Excel.
+          {inicial?.archivo
+            ? 'Esta ficha viene del Excel de Diseño: si lo vuelven a guardar, lo del Excel reemplaza lo que se cambie aquí.'
+            : 'Las fichas que Diseño guarda en su carpeta llegan solas; esta es para escribir una a mano.'}
         </p>
         <button type="submit" className="grande" disabled={enviando}>{enviando ? 'Guardando…' : textoBoton}</button>
       </div>
