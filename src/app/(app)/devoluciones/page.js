@@ -43,7 +43,7 @@ export default async function DevolucionesPage() {
           )}
 
           <div className="tabla-contenedor">
-            <table>
+            <table className="tabla-apilable">
               <thead>
                 <tr>
                   <th>Tela</th>
@@ -59,7 +59,7 @@ export default async function DevolucionesPage() {
                   const diferencia = redondear(t.metrajeLlegado - t.metrajePedido);
                   return (
                     <tr key={t.id}>
-                      <td>
+                      <td data-label="Tela" className="celda-nombre">
                         <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center' }}>
                           {t.fotoUrl ? <img src={t.fotoUrl} alt={t.nombre} className="miniatura" /> : <div className="sin-foto">Sin foto</div>}
                           <div>
@@ -68,18 +68,18 @@ export default async function DevolucionesPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="num">{formatoNumero(t.metrajePedido)}</td>
-                      <td className="num">
+                      <td data-label="Pedido (m)" className="num">{formatoNumero(t.metrajePedido)}</td>
+                      <td data-label="Llegado (m)" className="num">
                         {formatoNumero(t.metrajeLlegado)}
                         <div className="nota">{t.rollos} rollo(s)</div>
                       </td>
-                      <td className="num">
+                      <td data-label="Diferencia" className="num">
                         {diferencia > 0 ? '+' : ''}{formatoNumero(diferencia)}
                         <div className={`nota ${t.dentroTolerancia ? 'texto-ok' : 'texto-error'}`}>
                           {t.dentroTolerancia ? 'Dentro' : 'Fuera'} de ±{TOLERANCIA * 100}%
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Foto de llegada">
                         {t.fotoLlegadaUrl ? (
                           <a href={t.fotoLlegadaUrl} target="_blank" rel="noreferrer" title="Ver foto en grande">
                             <img src={t.fotoLlegadaUrl} alt={`Llegada de ${t.referencia}`} className="miniatura" />
@@ -88,7 +88,7 @@ export default async function DevolucionesPage() {
                           <span className="nota">—</span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Resultado y razones">
                         {t.resultado ? (
                           <span className={`etiqueta ${resultadoTela(t.resultado, t.parcial)}`}>{RESULTADOS_RECEPCION[resultadoTela(t.resultado, t.parcial)]}</span>
                         ) : (

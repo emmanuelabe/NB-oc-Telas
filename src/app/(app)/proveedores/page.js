@@ -22,7 +22,7 @@ export default async function ProveedoresPage() {
         {proveedores.length === 0 ? (
           <p className="vacio">Aún no hay proveedores. Crea el primero con el formulario de arriba.</p>
         ) : (
-          <table>
+          <table className="tabla-apilable">
             <thead>
               <tr>
                 <th>Nombre</th>
@@ -36,14 +36,14 @@ export default async function ProveedoresPage() {
             <tbody>
               {proveedores.map((p) => (
                 <tr key={p.id}>
-                  <td><strong>{p.nombre}</strong></td>
-                  <td><span className="etiqueta hoy">{p.prefijo}</span></td>
-                  <td>{p.telefono ?? '—'}</td>
-                  <td>{p.correo ?? '—'}</td>
-                  <td>
+                  <td data-label="Nombre" className="celda-nombre"><strong>{p.nombre}</strong></td>
+                  <td data-label="Prefijo OC"><span className="etiqueta hoy">{p.prefijo}</span></td>
+                  <td data-label="Teléfono">{p.telefono ?? '—'}</td>
+                  <td data-label="Correo">{p.correo ?? '—'}</td>
+                  <td data-label="Estado">
                     <span className={`etiqueta ${p.activo ? 'activo' : 'inactivo'}`}>{p.activo ? 'Activo' : 'Inactivo'}</span>
                   </td>
-                  <td style={{ display: 'flex', gap: '.5rem', justifyContent: 'flex-end' }}>
+                  <td className="celda-botones" style={{ display: 'flex', gap: '.5rem', justifyContent: 'flex-end' }}>
                     <Link href={`/proveedores/${p.id}`} className="boton secundario pequeno">Editar</Link>
                     <form action={cambiarActivoProveedorAction}>
                       <input type="hidden" name="id" value={p.id} />

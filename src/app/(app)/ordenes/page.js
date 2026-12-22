@@ -115,7 +115,7 @@ export default async function OrdenesPage({ searchParams }) {
             )}
           </div>
         ) : (
-          <table>
+          <table className="tabla-apilable">
             <thead>
               <tr>
                 <th>N° OC</th>
@@ -131,14 +131,14 @@ export default async function OrdenesPage({ searchParams }) {
             <tbody>
               {ordenes.map((o) => (
                 <tr key={o.id}>
-                  <td className="codigo-oc"><strong>{o.numero}</strong></td>
-                  <td className="sin-corte">{o.fecha}</td>
-                  <td className="sin-corte">{o.fechaProgramada ?? '—'}</td>
-                  <td>{o.proveedor.nombre}</td>
-                  <td>{o.detalles.map((d) => d.referencia).join(', ')}</td>
-                  <td className="num">{formatoMoneda(o.valorTotal)}</td>
-                  <td><EtiquetaEstado estado={o.estado} movimiento={o.ultimoMovimiento} /></td>
-                  <td><Link href={`/ordenes/${o.id}`}>Ver</Link></td>
+                  <td data-label="N° OC" className="codigo-oc celda-titulo"><strong>{o.numero}</strong></td>
+                  <td data-label="Fecha compra" className="sin-corte">{o.fecha}</td>
+                  <td data-label="Fecha entrada" className="sin-corte">{o.fechaProgramada ?? '—'}</td>
+                  <td data-label="Proveedor">{o.proveedor.nombre}</td>
+                  <td data-label="Telas">{o.detalles.map((d) => d.referencia).join(', ')}</td>
+                  <td data-label="Valor total" className="num">{formatoMoneda(o.valorTotal)}</td>
+                  <td data-label="Estado"><EtiquetaEstado estado={o.estado} movimiento={o.ultimoMovimiento} /></td>
+                  <td className="celda-ver"><Link href={`/ordenes/${o.id}`}>Ver</Link></td>
                 </tr>
               ))}
             </tbody>

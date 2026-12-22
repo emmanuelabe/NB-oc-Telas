@@ -292,7 +292,7 @@
 .rollos-orden .salida-datos { margin-bottom: 0; }
 .rollos-orden .uso-real { margin: 0; padding: .75rem 1.25rem; border-bottom: 1px solid var(--borde-suave); background: var(--fondo-tabla); }
 
-@media (max-width: 900px) {
+@media (max-width: 900px), (max-width: 1200px) and (pointer: coarse) {
   .app { display: block; }
   .app-principal { padding: 1.25rem 1rem 2.5rem; }
   .barra-celular {
@@ -503,7 +503,7 @@
 }
 /* Al abrir un subproceso o el cierre por su enlace, la barra rosada del celular no los tapa. */
 .subproceso, #cierre { scroll-margin-top: 1rem; }
-@media (max-width: 900px) { .subproceso, #cierre { scroll-margin-top: 8.5rem; } }
+@media (max-width: 900px), (max-width: 1200px) and (pointer: coarse) { .subproceso, #cierre { scroll-margin-top: 8.5rem; } }
 
 /* ---------- Aviso de contadores activos (arriba en todas las pantallas de Corte) ---------- */
 .aviso-contadores {
@@ -688,7 +688,7 @@ button.enlace { background: none; border: 0; padding: 0; color: var(--primario);
   .app .tabla-apilable .celda-accion .acciones-fila :is(.boton, button) { width: 100%; text-align: center; }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 900px), (max-width: 1200px) and (pointer: coarse) {
   /* A. Franja rosada de arriba más delgada; se esconde al bajar y vuelve al subir. */
   .barra-celular {
     padding: calc(.3rem + env(safe-area-inset-top)) max(.6rem, env(safe-area-inset-right)) .5rem max(.6rem, env(safe-area-inset-left));
@@ -764,3 +764,194 @@ button.enlace { background: none; border: 0; padding: 0; color: var(--primario);
 .historial-ficha p { margin: .75rem 0 .2rem; font-size: .9rem; color: var(--gris); }
 .historial-ficha ul { margin: 0; padding-left: 1.2rem; font-size: .9rem; }
 .etiqueta.ficha-cambiada { align-self: flex-start; background: #fff5e0; color: var(--aviso); }
+
+/* =========================================================
+   Vista agradable en celular y tableta (segunda parte).
+   Tableta táctil acostada (hasta 1200 px): usa el mismo menú que se desliza (ver las reglas de arriba),
+   así las tablas tienen todo el ancho. "pointer: coarse" = pantalla que se toca: un computador con la
+   ventana angosta o con zoom sigue viéndose como siempre. "screen" = lo impreso no cambia.
+   ========================================================= */
+
+/* ---------- Pantallas que se tocan: botones y casillas del tamaño del dedo ---------- */
+@media screen and (max-width: 640px), screen and (max-width: 1280px) and (pointer: coarse) {
+  .app :is(button, .boton).pequeno { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+  .app .quitar-trazo { min-width: 36px; min-height: 36px; padding: 0; text-align: center; }
+  .app button.enlace { min-height: 36px; }
+  .app .atajos-periodo a { min-height: 36px; display: inline-flex; align-items: center; }
+  /* 16 px: con letra más chica el celular hace zoom solo al escribir. */
+  .app .tabla-hoja :is(input:not([type='checkbox']), select) { height: 2.6rem; font-size: 16px; }
+  .app .tabla-hoja .celda-num { width: 5rem; }
+  .app input[type='checkbox'], .app input[type='radio'] { width: 1.15rem; height: 1.15rem; flex: none; }
+}
+
+/* ---------- Celular y tableta ---------- */
+@media screen and (max-width: 900px), screen and (max-width: 1280px) and (pointer: coarse) {
+  .app .rejilla { gap: .9rem 1rem; }
+  .app .rejilla > .campo { margin-bottom: 0; }
+  .app .rejilla:not(.tarjeta) { margin-bottom: 1rem; }
+
+  /* Contadores de Pedidos en una sola fila, sin que uno quede solo abajo. */
+  .contadores { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .contador { padding: .75rem .7rem; }
+
+  /* Tablas de datos: los textos largos no quedan en una columnita de una palabra por renglón. */
+  .app .tabla-apilable td:is([data-label='Telas'], [data-label^='Descripción']) { min-width: 11rem; }
+  .app .tabla-apilable td[data-label^='Resultado y'] { min-width: 9rem; }
+  .app .etiqueta-estado .nota { white-space: normal; }
+
+  /* Sala de corte: cada subproceso a todo el ancho; el personal se acomoda en varias columnas. */
+  .subprocesos { grid-template-columns: minmax(0, 1fr); }
+  .subproceso { min-width: 0; }
+  .rollos-extendido td:is([data-label='Rollo'], [data-label='Escaneado']) { white-space: nowrap; }
+  .detalle-tiempos td { white-space: nowrap; }
+  .detalle-tiempos td:nth-child(5) { white-space: normal; min-width: 11rem; }
+}
+
+/* ---------- Tableta ---------- */
+@media screen and (min-width: 641px) and (max-width: 900px), screen and (min-width: 641px) and (max-width: 1280px) and (pointer: coarse) {
+  .app .rejilla > [style*='span 2'] { grid-column: 1 / -1 !important; }
+  .app .tabla-apilable :is(td, th) { padding: .65rem .5rem; font-size: .9rem; }
+  .app .tabla-apilable :is(.boton, button).pequeno { padding-left: .55rem; padding-right: .55rem; }
+  .app .tabla-apilable .celda-titulo > strong { white-space: normal; }
+  .app .tabla-apilable td.num .nota { white-space: normal; }
+  .app .tabla-apilable .ref-con-foto :is(img, .sin-foto-mini) { flex: none; }
+}
+
+/* Tableta acostada: la lista de telas fija queda debajo de la franja rosada, y Usuarios conserva su formulario al lado. */
+@media screen and (min-width: 901px) and (max-width: 1200px) and (pointer: coarse) {
+  .inventario .inventario-lista { top: 6.5rem; max-height: calc(100vh - 7.5rem); }
+  .inventario { grid-template-columns: 240px minmax(0, 1fr); }
+  .usuarios-rejilla { grid-template-columns: minmax(0, 1fr) 300px; }
+}
+
+/* ---------- Celular ---------- */
+@media screen and (max-width: 640px) {
+  /* Encabezados: el estado baja debajo del número en vez de partirlo; botones parejos. */
+  .app .encabezado > div[style*='flex'] { flex-wrap: wrap; }
+  .app .encabezado :is(.boton, button) { padding-left: .6rem; padding-right: .6rem; }
+  .app .encabezado > div > .no-imprimir { flex: 1 1 100%; }
+  .app .encabezado > div > .no-imprimir > * { flex: 1 1 9rem; text-align: center; }
+
+  /* Aviso de contadores: más bajito, para que la página empiece más arriba. */
+  .aviso-contadores { padding: .5rem .6rem; }
+  .aviso-contadores-titulo { gap: .1rem .4rem; margin-bottom: .3rem; font-size: .9rem; }
+  .aviso-contadores-titulo .nota { font-size: .72rem; }
+  .aviso-contadores li { flex: 1 1 100%; }
+  .aviso-contadores li a { font-size: .85rem; }
+
+  /* Filtros: las dos fechas una al lado de la otra. */
+  .app .filtros { flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
+  .app .filtros > * { flex: 1 1 100%; }
+  .app .filtros > .campo:has(> input[type='date']) { flex: 1 1 calc(50% - .75rem); width: auto; }
+  .app :where(.filtros) input[type='date'] { min-width: 0; padding-left: .5rem; padding-right: .4rem; }
+
+  /* Tarjetas de las tablas: el nombre o el N° es el título, a la izquierda. */
+  .app .tabla-apilable td:is(.celda-titulo, .celda-nombre) {
+    text-align: left; font-size: 1.05rem; padding-bottom: .5rem; margin-bottom: .25rem; border-bottom: 1px solid var(--borde);
+  }
+  .app .tabla-apilable td.celda-nombre::before { content: none; }
+  .app .tabla-apilable td .datos-tela { justify-content: flex-end; margin: 0; }
+  .app .tabla-apilable td:is([data-label='Telas'], [data-label^='Descripción'], [data-label^='Resultado y']) { min-width: 0; text-align: left; }
+  .app .tabla-apilable td:is([data-label='Telas'], [data-label^='Descripción'], [data-label^='Resultado y'])::before {
+    float: none; display: block; max-width: none; margin: 0 0 .15rem;
+  }
+
+  /* Botones de cada tarjeta: del mismo ancho, en una fila. */
+  .app .tabla-apilable td.celda-botones { display: flex; gap: .5rem; padding-top: .75rem; }
+  .app .tabla-apilable td.celda-botones > * { flex: 1 1 auto; }
+  .app .tabla-apilable td.celda-botones :is(.boton, button) { padding-left: .4rem; padding-right: .4rem; white-space: nowrap; }
+  .app .tabla-apilable td:is(.celda-botones, .celda-quitar, .celda-ver) :is(.boton, button) { width: 100%; }
+  .app .tabla-apilable td.celda-acciones-ficha .acciones-fila > * { flex: 1 1 5rem; text-align: center; }
+  .app .tabla-apilable td.celda-ver a {
+    display: flex; align-items: center; justify-content: center; min-height: 44px; border: 1px solid #d9c4cf;
+    border-radius: 10px; font-weight: 600;
+  }
+  .panel .tabla-apilable .chips-tela { justify-content: flex-start; }
+  .app .tabla-apilable caption { display: block; }
+
+  /* Totales al pie de la tabla: el rótulo a la izquierda y el valor a la derecha. */
+  .app .tabla-apilable tfoot { display: block; }
+  .app .tabla-apilable tfoot tr { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .6rem 1rem; border-bottom: 0; }
+  .app .tabla-apilable tfoot td { display: block; width: auto; padding: 0; text-align: left; }
+  .app .tabla-apilable tfoot td.num { text-align: right; }
+  .app .tabla-apilable tfoot td:empty { display: none; }
+
+  /* Tabla dentro de una caja con relleno: sin doble margen. */
+  .app .tarjeta:not([style*='padding:0']):not([style*='padding: 0']) > .tabla-contenedor > .tabla-apilable tr { padding-left: 0; padding-right: 0; border-bottom: 1px solid var(--borde-suave); }
+
+  /* Rollos de Extendido: tarjetas sin la cuadrícula de la hoja. */
+  .app .rollos-extendido .tabla-apilable :is(td, tr) { border-left: 0; border-right: 0; border-top: 0; }
+  .app .rollos-extendido .tabla-apilable tr { padding: .7rem 0; border-bottom: 1px solid var(--borde); }
+  .app .rollos-extendido .tabla-apilable td { padding: .2rem 0; border-bottom: 0; }
+
+  /* Verificar pedido: la foto al lado del nombre de la tela. */
+  .app .recepcion-tela { flex-direction: row; align-items: flex-start; gap: .75rem; }
+  .app .recepcion-tela > img, .app .recepcion-tela .sin-foto { width: 56px; height: 56px; }
+  .app .recepcion-tela h2 { margin-top: 0; }
+  .app .recepcion-tela > div { min-width: 0; }
+
+  /* Hoja de corte: las columnas no se aplastan y la primera se queda quieta al deslizar. */
+  .hoja-impresa .tabla-hoja td:not(.num):not([colspan]) { min-width: 6.5rem; }
+  .app .tabla-hoja table:not(.tabla-apilable) tr > :first-child:not([colspan]) { position: sticky; left: 0; z-index: 1; box-shadow: 1px 0 0 var(--borde); }
+  .app .tabla-hoja table:not(.tabla-apilable) tbody tr > :first-child:not([colspan]) { background: #fff; }
+}
+
+/* Tablas con muchos datos (8 columnas o más), en celular y tableta parada: cada fila es una tarjeta con
+   varios datos por renglón y el rótulo encima, sin tener que deslizar de lado. */
+@media screen and (max-width: 900px) {
+  .app .tabla-apilable tbody tr:has(> :nth-child(8)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem 1rem; }
+  .app .tabla-apilable tbody tr:has(> :nth-child(8)) > :is(td, th) {
+    display: block; width: auto; min-width: 0; padding: 0; margin: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere;
+  }
+  .app .tabla-apilable tbody tr:has(> :nth-child(8)) > td::before {
+    content: attr(data-label); float: none; display: block; max-width: none; margin: 0 0 .1rem; padding: 0;
+    font-size: .75rem; font-weight: 400; line-height: 1.3; text-transform: uppercase; letter-spacing: .03em; color: var(--gris);
+  }
+  .app .tabla-apilable tbody tr:has(> :nth-child(8)) > td:is(.celda-titulo, .celda-accion, .celda-ver, .celda-acciones-ficha)::before { content: none; }
+  .app .tabla-apilable tr:has(> :nth-child(8)) > :is(.celda-titulo, .celda-accion, .celda-ver, .celda-acciones-ficha, th, [colspan], [data-label='Telas'], [data-label^='Descripción'], [data-label='Detalle']) { grid-column: 1 / -1; }
+  .app .tabla-apilable tr:has(> :nth-child(8)) > .celda-titulo { padding-bottom: .45rem; border-bottom: 1px solid var(--borde); }
+  /* Rollos del inventario: el QR a la izquierda y su código al lado. */
+  .app .tabla-apilable tbody tr:has(> [data-label='QR']) > td[data-label='QR']::before { content: none; }
+  .app .tabla-apilable tbody tr:has(> [data-label='QR']) > td.celda-titulo { grid-column: 2; align-self: center; border-bottom: 0; padding: 0; }
+}
+@media screen and (min-width: 641px) and (max-width: 900px) {
+  .app .tabla-apilable:has(tbody tr > :nth-child(8)), .app .tabla-apilable:has(tbody tr > :nth-child(8)) :is(tbody, tfoot) { display: block; width: 100%; }
+  .app .tabla-apilable:has(tbody tr > :nth-child(8)) thead { display: none; }
+  .app .tabla-apilable tbody tr:has(> :nth-child(8)) { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 1rem 1.25rem; border-bottom: 8px solid var(--fondo); }
+  .app .tabla-apilable tbody tr:has(> :nth-child(8)):last-child { border-bottom: 0; }
+  .app .tabla-apilable tbody tr:has(> :nth-child(8)) > :is([data-label='Telas'], [data-label^='Descripción'], [data-label='Detalle']) { grid-column: span 2; }
+  .app .tabla-apilable tbody tr:has(> :nth-child(8)) > td.celda-ver a {
+    display: inline-flex; align-items: center; min-height: 40px; padding: 0 1.4rem; border: 1px solid #d9c4cf; border-radius: 8px; font-weight: 600;
+  }
+  .app .tabla-apilable tbody tr:has(> [data-label='QR']) { grid-template-columns: 110px repeat(3, minmax(0, 1fr)); }
+  .app .tabla-apilable tbody tr:has(> [data-label='QR']) > td[data-label='QR'] { grid-row: 1 / span 4; }
+  .app .tabla-apilable tbody tr:has(> [data-label='QR']) > td.celda-titulo { grid-column: 2 / -1; }
+  .app .tabla-apilable tr:has(> :nth-child(8)) .acciones-fila { flex-direction: row; }
+  .app .tabla-apilable:has(tbody tr > :nth-child(8)) tfoot tr { display: flex; justify-content: space-between; gap: 1rem; padding: .7rem 1.25rem; }
+  .app .tabla-apilable:has(tbody tr > :nth-child(8)) tfoot td { padding: 0; border: 0; }
+}
+
+/* Ficha técnica en el celular (solo en pantalla: impresa y en PDF sale igual que siempre). */
+@media screen and (max-width: 640px) {
+  .ficha-impresa:not(.imprimiendo) { padding: .75rem; }
+  .ficha-impresa:not(.imprimiendo) .ft-cabeza { grid-template-columns: 1fr auto; gap: .5rem; }
+  .ficha-impresa:not(.imprimiendo) .ft-titulo { grid-column: 1 / -1; grid-row: 2; }
+  .ficha-impresa:not(.imprimiendo) .ft-fila { grid-template-columns: minmax(0, 1fr); margin-bottom: .35rem; }
+  .ficha-impresa:not(.imprimiendo) .ft-referencia { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); }
+  .ficha-impresa:not(.imprimiendo) .ft-muestras { grid-template-columns: minmax(0, 1fr); }
+  .ficha-impresa:not(.imprimiendo) .ft-muestras .ft-rotulo { text-align: left; }
+  .ficha-impresa:not(.imprimiendo) .ft-dibujos > div { min-height: 220px; }
+  .ficha-impresa:not(.imprimiendo) :is(.ft-insumos, .ft-telas) { display: block; overflow-x: auto; }
+  .ficha-impresa:not(.imprimiendo) .ft-precios { width: 100%; margin-left: 0; }
+}
+
+/* iPhone y iPad: los campos de fecha traen un ancho propio (el relleno se suma por fuera) y se montaban
+   sobre el de al lado. Aquí se les quita, para que ocupen justo su espacio. Solo aplica en iOS. */
+@supports (-webkit-touch-callout: none) {
+  .app input:is([type='date'], [type='datetime-local']) {
+    -webkit-appearance: none; appearance: none; display: flex; align-items: center; box-sizing: border-box;
+    width: 100%; min-width: 0; max-width: 100%; height: 2.75rem; padding: 0;
+  }
+  .app input:is([type='date'], [type='datetime-local'])::-webkit-date-and-time-value { flex: 1; margin: 0; text-align: center; }
+  .app .campo:has(> input:is([type='date'], [type='datetime-local'])) { min-width: 0; }
+}
