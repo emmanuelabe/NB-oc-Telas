@@ -4,7 +4,7 @@ import { requerirRol } from '@/lib/auth';
 import { formatoFechaHora } from '@/lib/formato';
 import { formatoDuracion } from '@/lib/corte';
 import { textoSalida } from '@/lib/jornada';
-import { SUBPROCESOS, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, resumenTiempos, trazoTerminado, personasDe, estadoSubproceso, sinPrecios } from '@/lib/trabajo';
+import { SUBPROCESOS, SUBPROCESOS_OPCIONALES, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, nombresSubprocesos, resumenTiempos, trazoTerminado, personasDe, estadoSubproceso, sinPrecios } from '@/lib/trabajo';
 import { fichaParaImprimir, datosEditorTallas } from '@/lib/ficha';
 import { obtenerOrdenTrabajo, cambiosDeFicha, ocupacionPersonal, tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
 import { obtenerOrdenCorte, entradasDeHoja } from '@/modules/ordenes-corte/service';
@@ -12,6 +12,7 @@ import { listarCortadores } from '@/modules/cortadores/service';
 import { iniciarOrdenTrabajoAction, anularOrdenTrabajoAction, mandarAPendientesAction } from '@/modules/ordenes-trabajo/actions';
 import { ResumenVivo } from '../TiempoVivo';
 import Subproceso from './Subproceso';
+import AgregarSubproceso from './AgregarSubproceso';
 import RollosExtendido from './RollosExtendido';
 import { BotonFinalizar, BotonAnular } from './Cierre';
 import FichaImpresa from './ficha/FichaImpresa';
@@ -45,7 +46,9 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
   // Pendientes, anuladas e históricas no tienen tiempos.
   const conTiempos = !['PENDIENTE', 'ANULADA', 'HISTORICA'].includes(o.estado);
   const r = resumenTiempos(o.subprocesos, ahora);
-  const terminados = o.subprocesos.filter((s) => s.terminadoEn).length;
+  const faltan = o.subprocesos.filter((s) => !s.terminadoEn).map((s) => s.tipo);
+  // Los que no llevan todas las órdenes (Corte cenefa) y esta todavía no tiene.
+  const porAgregar = SUBPROCESOS_OPCIONALES.filter((t) => !o.subprocesos.some((s) => s.tipo === t));
   const hoja = o.ordenCorte;
   // La ficha técnica de abajo se llena sola con lo que Corte anotó en la hoja de corte.
   const esAdmin = sesion.rol === 'ADMIN';
@@ -59,7 +62,7 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
   const ficha = fichaParaImprimir(esAdmin ? o : sinPrecios(o), hojaCompleta, tiempos, entradas);
   // Rollos escaneados en Extendido que todavía no están en la hoja de corte (hay que pasarlos a la hoja).
   const sinHoja = o.rollos.filter((x) => !x.enHoja).length;
-  const listoParaFinalizar = terminados === 4 && hoja && hoja.porAnotar === 0 && sinHoja === 0;
+  const listoParaFinalizar = faltan.length === 0 && hoja && hoja.porAnotar === 0 && sinHoja === 0;
   const extendido = o.subprocesos.find((s) => s.tipo === 'EXTENDIDO');
   const extendidoAbierto = !['SIN_INICIAR', 'BLOQUEADO'].includes(estadoSubproceso(extendido, o.subprocesos));
   const lista = cortadores.map((c) => ({ id: c.id, nombre: c.nombre, cargo: c.cargo }));
@@ -133,7 +136,7 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
           <h2 style={{ marginTop: 0 }}>Tiempos</h2>
           <ResumenVivo subprocesos={o.subprocesos} ahoraServidor={ahora} />
           <div className="tiempos-subprocesos">
-            {SUBPROCESOS.map((tipo) => (
+            {o.subprocesos.map(({ tipo }) => (
               <div key={tipo}>
                 <span>{NOMBRE_SUBPROCESO[tipo]}</span>
                 <strong>{formatoDuracion(r.porSubproceso[tipo])}</strong>
@@ -150,23 +153,28 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
 
       {conTiempos && (
         <div className="subprocesos">
-          {SUBPROCESOS.map((tipo) => (
-            <Subproceso
-              key={tipo}
-              ordenId={o.id}
-              estadoOrden={o.estado}
-              sub={o.subprocesos.find((s) => s.tipo === tipo)}
-              subprocesos={o.subprocesos}
-              cortadores={lista}
-              ocupacion={ocupacion}
-              ahoraServidor={ahora}
-              puedeCorregir={sesion.rol === 'ADMIN'}
-            >
-              {tipo === 'EXTENDIDO' && ((enProceso && extendidoAbierto) || o.rollos.length > 0) && (
-                <RollosExtendido ordenId={o.id} rollos={o.rollos} puedeEscanear={enProceso && extendidoAbierto} />
-              )}
-            </Subproceso>
-          ))}
+          {/* El que no llevan todas (Corte cenefa) se ofrece en el mismo lugar donde sale su contador al agregarlo. */}
+          {SUBPROCESOS.filter((t) => o.subprocesos.some((s) => s.tipo === t) || (enProceso && porAgregar.includes(t))).map((tipo) => {
+            const sub = o.subprocesos.find((s) => s.tipo === tipo);
+            if (!sub) return <AgregarSubproceso key={tipo} ordenId={o.id} tipo={tipo} />;
+            return (
+              <Subproceso
+                key={sub.tipo}
+                ordenId={o.id}
+                estadoOrden={o.estado}
+                sub={sub}
+                subprocesos={o.subprocesos}
+                cortadores={lista}
+                ocupacion={ocupacion}
+                ahoraServidor={ahora}
+                puedeCorregir={sesion.rol === 'ADMIN'}
+              >
+                {sub.tipo === 'EXTENDIDO' && ((enProceso && extendidoAbierto) || o.rollos.length > 0) && (
+                  <RollosExtendido ordenId={o.id} rollos={o.rollos} puedeEscanear={enProceso && extendidoAbierto} />
+                )}
+              </Subproceso>
+            );
+          })}
         </div>
       )}
 
@@ -179,9 +187,9 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
             (eso actualiza el inventario).
           </p>
           <ul className="lista-cierre">
-            <li className={terminados === 4 ? 'hecho' : ''}>
-              Subprocesos terminados: {terminados} de 4
-              {terminados < 4 && ` (falta ${SUBPROCESOS.filter((t) => !o.subprocesos.find((s) => s.tipo === t).terminadoEn).map((t) => NOMBRE_SUBPROCESO[t]).join(', ')})`}
+            <li className={faltan.length ? '' : 'hecho'}>
+              Subprocesos terminados: {o.subprocesos.length - faltan.length} de {o.subprocesos.length}
+              {faltan.length > 0 && ` (falta ${nombresSubprocesos(faltan)})`}
             </li>
             <li className={hoja ? 'hecho' : ''}>
               Hoja de corte: {hoja ? <Link href={`/corte/ordenes/${hoja.id}`}>{hoja.codigo}</Link> : 'sin llenar'}
@@ -212,7 +220,7 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
           {o.estado === 'FINALIZADA' && (
             <p style={{ marginBottom: 0 }}>
               <strong>Orden finalizada.</strong> Personal:{' '}
-              {SUBPROCESOS.flatMap((t) => personasDe(o.subprocesos.find((s) => s.tipo === t)))
+              {o.subprocesos.flatMap((s) => personasDe(s))
                 .filter((p, i, l) => l.findIndex((x) => x.id === p.id) === i)
                 .map((p) => p.nombre)
                 .join(', ') || '—'}

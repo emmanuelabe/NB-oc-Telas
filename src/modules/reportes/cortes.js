@@ -11,8 +11,10 @@
 //   trabajó esa persona.
 import { prisma } from '@/lib/prisma';
 import { fechaHoy, formatoFechaHora, idRollo, idRolloSinOc } from '@/lib/formato';
-import { SUBPROCESOS, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, segundosPersona, segundosUnion, resumenTiempos } from '@/lib/trabajo';
-import { TALLAS_CORTE, totalesPorTalla, totalColor, metrosExtendidos } from '@/lib/corte';
+import { SUBPROCESOS, subprocesosDe, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, segundosPersona, segundosUnion, resumenTiempos } from '@/lib/trabajo';
+import { TALLAS_CORTE, totalColor, extendidosDe, resumenTendido } from '@/lib/corte';
+import { tallasDeHoja, prendasDeTela } from '@/lib/tallas';
+import { emparejarTela } from '@/lib/telas-ficha';
 import { redondear } from '@/lib/reglas';
 import { lineas, METROS, ENTERO, HORAS, MINUTOS, textoTiempo } from './comun';
 
@@ -105,8 +107,8 @@ function dondeOrden({ buscar, estado }) {
 
 /** Prendas de una orden: las cortadas en su hoja de corte; si no tiene hoja, las de la ficha. */
 function prendasDe(orden) {
-  if (orden.ordenCorte?.colores?.length) {
-    const total = totalesPorTalla(orden.ordenCorte.colores).total;
+  if (orden.ordenCorte) {
+    const { total } = tallasDeHoja(orden.tallas, orden.ordenCorte.colores);
     if (total > 0) return { prendas: total, origen: 'Cortadas' };
   }
   const deFicha = (Array.isArray(orden.tallas) ? orden.tallas : []).reduce((s, t) => s + (Number(t?.unidades) || 0), 0);
@@ -119,10 +121,10 @@ const textoMetros = (v) => String(redondear(v)).replace('.', ',');
 
 /**
  * Lo que dice la hoja de corte de una orden (los datos reales del final): trazos y su largo, capas,
- * metros extendidos (capas × largo de cada trazo), metros entregados, retazos, sesgos, sobrante o
- * faltante, prendas cortadas por talla y consumo real por prenda. Sin hoja, todo en cero.
+ * metros extendidos (los escritos a mano o capas × largo de cada trazo), metros entregados, retazos,
+ * sesgos, sobrante o faltante, prendas cortadas por talla y consumo real por prenda. Sin hoja, todo en cero.
  */
-function hojaDe(hoja) {
+function hojaDe({ ordenCorte: hoja, tallas }) {
   const trazosHoja = [...(hoja?.trazos ?? [])].sort((a, b) => a.numero - b.numero);
   // Para los metros extendidos, cada trazo va en su posición (trazo 1 = capas[0]…).
   const porPosicion = [];
@@ -131,11 +133,9 @@ function hojaDe(hoja) {
   const tendidos = hoja?.tendidos ?? [];
   const suma = (f) => redondear(tendidos.reduce((s, t) => s + f(t), 0));
   const capasDe = (t) => (Array.isArray(t.capas) ? t.capas : []).reduce((a, c) => a + n0(c), 0);
-  const extendidos = suma((t) => metrosExtendidos(t.capas ?? [], porPosicion));
-  const entregados = suma((t) => n0(t.metros));
-  const retazos = suma((t) => n0(t.retazo));
-  const sesgos = suma((t) => n0(t.sesgo));
-  const cortado = totalesPorTalla(hoja?.colores ?? []);
+  const { metros: entregados, extendidos, retazo: retazos, sesgo: sesgos, diferencia } = resumenTendido(tendidos, porPosicion);
+  const cortado = hoja ? tallasDeHoja(tallas, hoja.colores) : { total: 0, porTalla: {} };
+  const cortadas = cortado.total ?? 0;
   return {
     trazos: reales.length,
     metrosTrazo: redondear(reales.reduce((s, t) => s + n0(t.largo), 0)),
@@ -145,10 +145,10 @@ function hojaDe(hoja) {
     entregados,
     retazos,
     sesgos,
-    diferencia: tendidos.length ? redondear(extendidos + retazos + sesgos - entregados) : null,
-    cortadas: cortado.total,
+    diferencia: tendidos.length ? diferencia : null,
+    cortadas,
     porTalla: cortado.porTalla,
-    consumo: cortado.total > 0 && extendidos > 0 ? Math.round((extendidos / cortado.total) * 1000) / 1000 : null,
+    consumo: cortadas > 0 && extendidos > 0 ? Math.round((extendidos / cortadas) * 1000) / 1000 : null,
     telas: tendidos.length,
   };
 }
@@ -178,15 +178,25 @@ function telasDe(orden) {
     grupos.get(k).lista.push(t);
   }
   const conTela = hoja.colores.some((c) => c.tela);
+  const cortado = tallasDeHoja(orden.tallas, hoja.colores);
+  // Fila de la ficha de una tela de la hoja: la del mismo nombre o la que se le parece ("GHANDAY NEGRO").
+  const catalogo = hoja.tendidos.map((t) => ({ referencia: t.tela, color: t.color ?? '' }));
+  const filaDeFicha = (g) =>
+    fichaTelas.find((f) => normal(f.tela) === normal(g.tela) && (!f.color || !g.color || normal(f.color) === normal(g.color))) ??
+    fichaTelas.find((f) => {
+      const t = emparejarTela(f.tela, f.color, catalogo);
+      return t && t.referencia === g.tela && (!t.color || !g.color || t.color === g.color);
+    });
   return [...grupos.values()].map((g) => {
     const suma = (f) => redondear(g.lista.reduce((s, t) => s + f(t), 0));
-    const extendidos = suma((t) => metrosExtendidos(t.capas ?? [], trazos));
+    const extendidos = suma((t) => extendidosDe(t, trazos));
     const entregados = suma((t) => n0(t.metros));
     const retazos = suma((t) => n0(t.retazo) + n0(t.sesgo));
-    const prendas = hoja.colores
+    const anotadas = hoja.colores
       .filter((c) => !conTela || (normal(c.tela) === normal(g.tela) && (!c.color || !g.color || normal(c.color) === normal(g.color))))
       .reduce((s, c) => s + totalColor(c.tallas), 0);
-    const ficha = fichaTelas.find((f) => normal(f.tela) === normal(g.tela) && (!f.color || !g.color || normal(f.color) === normal(g.color)));
+    const prendas = prendasDeTela(cortado, anotadas, [...grupos.values()].some((x) => x !== g && normal(x.tela) === normal(g.tela)));
+    const ficha = filaDeFicha(g);
     return {
       ordenId: orden.id,
       op: orden.op,
@@ -200,7 +210,7 @@ function telasDe(orden) {
       entregados,
       extendidos,
       retazos,
-      diferencia: redondear(extendidos + retazos - entregados),
+      diferencia: resumenTendido(g.lista, trazos).diferencia,
       prendas,
       promedioTeorico: ficha?.promedioTeorico ? String(ficha.promedioTeorico) : '',
       consumo: prendas > 0 && extendidos > 0 ? Math.round((extendidos / prendas) * 1000) / 1000 : null,
@@ -280,7 +290,7 @@ export async function reporteCortes(filtros, ahora = Date.now()) {
               lotesDiferentes: true,
               trazos: { select: { numero: true, largo: true } },
               colores: { select: { tela: true, color: true, tallas: true } },
-              tendidos: { orderBy: { posicion: 'asc' }, select: { tela: true, color: true, metros: true, capas: true, retazo: true, sesgo: true, _count: { select: { rollos: true } } } },
+              tendidos: { orderBy: { posicion: 'asc' }, select: { tela: true, color: true, metros: true, capas: true, retazo: true, sesgo: true, extendidosReal: true, diferenciaReal: true, _count: { select: { rollos: true } } } },
             },
           },
           salidasRollo: {
@@ -303,12 +313,14 @@ export async function reporteCortes(filtros, ahora = Date.now()) {
       })
     : [];
   const porId = new Map(lista.map((o) => [o.id, o]));
+  // Subprocesos del reporte: los de siempre, y Corte cenefa solo si alguna de las órdenes lo lleva.
+  const tipos = subprocesosDe(lista.flatMap((o) => o.subprocesos));
 
   // ---- Por OP: tiempo completo de cada orden, personas, trazos, prendas y tela usada ----
   const ordenes = lista.map((o) => {
     const r = resumenTiempos(o.subprocesos, ahora);
     const { prendas, origen } = prendasDe(o);
-    const h = hojaDe(o.ordenCorte);
+    const h = hojaDe(o);
     const { trazos, metrosTrazo } = h;
     const prendasFicha = (Array.isArray(o.tallas) ? o.tallas : []).reduce((s, t) => s + (Number(t?.unidades) || 0), 0);
     const personas = new Set(o.subprocesos.flatMap((s) => s.tramos.map((t) => t.cortador.id)));
@@ -375,13 +387,13 @@ export async function reporteCortes(filtros, ahora = Date.now()) {
   // Telas de cada hoja y prendas por talla.
   const telasOrden = lista.flatMap(telasDe);
   const conHoja = ordenes.filter((o) => o.tieneHoja);
-  const tallasUsadas = TALLAS_CORTE.filter((t) => conHoja.some((o) => o.porTalla[t] > 0));
+  const tallasUsadas = [...new Set([...TALLAS_CORTE, ...conHoja.flatMap((o) => Object.keys(o.porTalla))])].filter((t) => conHoja.some((o) => o.porTalla[t] > 0));
 
   // Trazos que cuentan en el periodo: los de las órdenes cuyo Trazo terminó en el periodo.
   const trazosPeriodo = trazosTerminados
     .map((s) => ({ ...s, dia: diaColombia(s.terminadoEn), orden: porId.get(s.ordenTrabajoId) }))
     .filter((s) => s.orden)
-    .map((s) => ({ ...s, ...hojaDe(s.orden.ordenCorte), personas: new Set(s.tramos.map((t) => t.cortadorId)) }));
+    .map((s) => ({ ...s, ...hojaDe(s.orden), personas: new Set(s.tramos.map((t) => t.cortadorId)) }));
 
   // ---- Por día, semana o mes ----
   const grupos = new Map();
@@ -415,7 +427,7 @@ export async function reporteCortes(filtros, ahora = Date.now()) {
     });
 
   // ---- Por subproceso ----
-  const filasSub = SUBPROCESOS.filter((tipo) => !subproceso || tipo === subproceso).map((tipo) => {
+  const filasSub = tipos.filter((tipo) => !subproceso || tipo === subproceso).map((tipo) => {
     const suyos = tramos.filter((t) => t.subproceso.tipo === tipo);
     const porOrden = new Map();
     for (const t of suyos) (porOrden.get(t.subproceso.ordenTrabajoId) ?? porOrden.set(t.subproceso.ordenTrabajoId, []).get(t.subproceso.ordenTrabajoId)).push(t);
@@ -497,10 +509,10 @@ export async function reporteCortes(filtros, ahora = Date.now()) {
     retazos: redondear(conHoja.reduce((s, o) => s + o.retazos + o.sesgos, 0)),
     cortadas: conHoja.reduce((s, o) => s + o.cortadas, 0),
   };
-  totales.diferencia = conHoja.length ? redondear(totales.extendidos + totales.retazos - totales.entregados) : null;
+  totales.diferencia = conHoja.length ? redondear(conHoja.reduce((s, o) => s + (o.diferencia ?? 0), 0)) : null;
   totales.consumo = totales.cortadas > 0 && totales.extendidos > 0 ? Math.round((totales.extendidos / totales.cortadas) * 1000) / 1000 : null;
 
-  return { filtros, cortadoresLista, totales, grupos: filasGrupos, subprocesos: filasSub, trabajadores, ordenes, personasOrden, autorizaciones, telasOrden, tallasUsadas };
+  return { filtros, tipos, cortadoresLista, totales, grupos: filasGrupos, subprocesos: filasSub, trabajadores, ordenes, personasOrden, autorizaciones, telasOrden, tallasUsadas };
 }
 
 // ---------- Descargas: Excel y PDF ----------
@@ -531,10 +543,10 @@ const txtMetros = (m) => (m ? `${fmtMetros.format(m)} m` : '—');
  *    de corte, telas, tallas y rollos). En el PDF van menos columnas (las soloExcel no caben en carta).
  */
 function partesCortes(datos) {
-  const { totales, filtros } = datos;
+  const { totales, filtros, tipos } = datos;
   const datosTxt = textoFiltros(datos);
   const notaTxt = ['Horas-persona = suma de lo que trabajó cada persona', 'Trazos = los de la hoja de corte', `Generado el ${formatoFechaHora(new Date())}`].join('  ·  ');
-  const colsTipo = SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: NOMBRE_SUBPROCESO[tipo], ancho: 11, formato: HORAS }));
+  const colsTipo = tipos.map((tipo) => ({ clave: tipo, titulo: NOMBRE_SUBPROCESO[tipo], ancho: 11, formato: HORAS }));
   const suma = (l, k) => redondear(l.reduce((s, x) => s + (x[k] ?? 0), 0));
   const grupo = AGRUPAR[filtros.agrupar];
 
@@ -589,7 +601,7 @@ function partesCortes(datos) {
         ],
         filas: datos.grupos,
         totales: {
-          ...Object.fromEntries(SUBPROCESOS.map((t) => [t, suma(datos.grupos, t)])),
+          ...Object.fromEntries(tipos.map((t) => [t, suma(datos.grupos, t)])),
           total: totales.horasPersona,
           trazos: totales.trazos,
           capas: suma(datos.grupos, 'capas'),
@@ -624,7 +636,7 @@ function partesCortes(datos) {
           { clave: 'trazos', titulo: 'Trazos', ancho: 7, formato: ENTERO },
         ],
         filas: datos.trabajadores,
-        totales: { ...Object.fromEntries(SUBPROCESOS.map((t) => [t, suma(datos.trabajadores, t)])), total: totales.horasPersona },
+        totales: { ...Object.fromEntries(tipos.map((t) => [t, suma(datos.trabajadores, t)])), total: totales.horasPersona },
         vacio: VACIO,
       },
       ...(datos.autorizaciones.length
@@ -679,7 +691,7 @@ function partesCortes(datos) {
     columnas: [
       { clave: 'op', titulo: 'OP · referencia', ancho: 16, valor: (f) => lineas(`${f.op} · ${f.referencia}`, [f.estado, f.descripcion].filter(Boolean).join(' · ').slice(0, 80)) },
       { clave: 'fechaHoja', titulo: 'Fecha hoja', ancho: 11, soloExcel: true },
-      ...SUBPROCESOS.flatMap((tipo) => [
+      ...tipos.flatMap((tipo) => [
         // En el PDF: horas y personas en la misma celda. En el Excel: horas (sumables), personas y quiénes aparte.
         { clave: `pdf_${tipo}`, titulo: NOMBRE_SUBPROCESO[tipo], ancho: 10, valor: conPersonas(tipo), soloPdf: true, derecha: true },
         { clave: tipo, titulo: NOMBRE_SUBPROCESO[tipo], ancho: 11, formato: HORAS, soloExcel: true },
@@ -710,7 +722,7 @@ function partesCortes(datos) {
     ],
     filas: datos.ordenes,
     totales: {
-      ...Object.fromEntries(SUBPROCESOS.map((t) => [t, suma(datos.ordenes, t)])),
+      ...Object.fromEntries(tipos.map((t) => [t, suma(datos.ordenes, t)])),
       horasPersona: suma(datos.ordenes, 'horasPersona'),
       trazos: totales.trazos,
       metrosTrazo: totales.metrosTrazo,

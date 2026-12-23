@@ -2,10 +2,12 @@
 import { prisma } from '@/lib/prisma';
 import { existenciasTelas } from '@/modules/inventario/service';
 import { aFechaDB, deFechaDB, idRollo, idRolloSinOc } from '@/lib/formato';
-import { totalesPorTalla, resumenTendido, codigoOrdenCorte } from '@/lib/corte';
+import { resumenTendido, codigoOrdenCorte } from '@/lib/corte';
+import { tallasDeHoja } from '@/lib/tallas';
 import { SALIDAS_PARA_SALDO, metrosParaOrden } from '@/modules/salidas-rollo/saldo';
 import { revisarSalidasOrden, guardarSalidasOrden, liberarSalidasOrden, rollosSinHoja, rollosFueraDeOrden, ErrorSalidas } from '@/modules/salidas-rollo/service';
 import { datosParaHoja } from '@/modules/ordenes-trabajo/service';
+import { sinPrecios } from '@/lib/trabajo';
 
 const numero = (v) => (v === null || v === undefined ? null : Number(v));
 
@@ -157,6 +159,9 @@ function aPlano(o) {
       capas: Array.from({ length: numTrazos }, (_, i) => (Array.isArray(t.capas) ? t.capas[i] ?? null : null)),
       retazo: numero(t.retazo),
       sesgo: numero(t.sesgo),
+      // Escritos a mano (null = los calcula la app).
+      extendidosReal: numero(t.extendidosReal),
+      diferenciaReal: numero(t.diferenciaReal),
       // Rollos del inventario de esta tela (sus metros se suman): los que tenía para esta orden.
       rollos: (t.rollos ?? [])
         .sort((a, b) => a.posicion - b.posicion)
@@ -190,7 +195,7 @@ function aPlano(o) {
     tiempoSegundos: o.tiempoSegundos ?? 0,
     cronometroDesde: o.cronometroDesde ? o.cronometroDesde.toISOString() : null,
     // Orden de trabajo que esta hoja cierra (si es la hoja de cierre de una).
-    ordenTrabajo: o.ordenTrabajo ?? null,
+    ordenTrabajo: o.ordenTrabajo ? { ...o.ordenTrabajo, telas: sinPrecios(o.ordenTrabajo).telas } : null,
     colores,
     trazos,
     tendidos,
@@ -205,24 +210,33 @@ const INCLUIR = {
   },
   cortadores: { include: { cortador: { select: { id: true, nombre: true, cargo: true } } } },
   creadoPor: { select: { nombre: true } },
-  ordenTrabajo: { select: { id: true, op: true, referencia: true, estado: true, tallas: true } },
+  ordenTrabajo: { select: { id: true, op: true, referencia: true, estado: true, tallas: true, telas: true } },
 };
 
 /**
- * Guarda en la ficha técnica de la orden de trabajo la fila REAL de cada talla que escribió el encargado
- * de cortes en la hoja de corte (las tallas que no estaban en la ficha se agregan al final).
+ * Guarda en la ficha técnica de la orden de trabajo lo que escribió el encargado de cortes en la hoja de
+ * corte de cada talla: la proporción real y el total de prendas (vacíos = salió lo que decía la ficha).
+ * Las tallas que no estaban en la ficha se agregan al final.
  */
-async function guardarTallasReal(db, ordenTrabajoId, tallasReal = {}) {
+async function guardarTallasReal(db, ordenTrabajoId, tallasReal = {}, tallasTotal = {}) {
   // Se aparta la fila: el agente de fichas o alguien en la página puede estar cambiando las tallas ahora mismo.
   await db.$queryRaw`SELECT id FROM ordenes_trabajo WHERE id = ${ordenTrabajoId} FOR UPDATE`;
   const ot = await db.ordenTrabajo.findUnique({ where: { id: ordenTrabajoId }, select: { tallas: true } });
   if (!ot) return;
   const tallas = Array.isArray(ot.tallas) ? ot.tallas.map((t) => ({ ...t })) : [];
   const clave = (t) => String(t ?? '').trim().toUpperCase();
-  for (const [talla, real] of Object.entries(tallasReal)) {
-    const fila = tallas.find((t) => clave(t.talla) === clave(talla));
-    if (fila) fila.real = real;
-    else if (real) tallas.push({ talla: clave(talla), proporcion: '', real });
+  for (const talla of new Set([...Object.keys(tallasReal), ...Object.keys(tallasTotal)])) {
+    const real = tallasReal[talla] ?? '';
+    const totalReal = tallasTotal[talla] ?? null;
+    let fila = tallas.find((t) => clave(t.talla) === clave(talla));
+    if (!fila) {
+      if (!real && totalReal === null) continue;
+      fila = { talla: clave(talla), proporcion: '' };
+      tallas.push(fila);
+    }
+    fila.real = real;
+    if (totalReal === null) delete fila.totalReal;
+    else fila.totalReal = totalReal;
   }
   await db.ordenTrabajo.update({ where: { id: ordenTrabajoId }, data: { tallas } });
 }
@@ -304,7 +318,7 @@ export async function listarOrdenesCorte({
     const p = aPlano(o);
     return {
       ...p,
-      prendas: totalesPorTalla(p.colores).total,
+      prendas: tallasDeHoja(p.ordenTrabajo?.tallas ?? null, p.colores).total ?? 0,
       resumen: resumenTendido(p.tendidos, p.trazos),
       porAnotar: o._count.salidasRollo,
     };
@@ -377,6 +391,8 @@ function datosHijos(datos) {
         capas: t.capas,
         retazo: t.retazo,
         sesgo: t.sesgo ?? null,
+        extendidosReal: t.extendidosReal,
+        diferenciaReal: t.diferenciaReal,
         rollos: {
           create: t.rollos.map((r, k) => ({
             posicion: k + 1,
@@ -414,7 +430,9 @@ async function revisarTelas(datos) {
   }
   datos.colores.forEach((c, i) => {
     if (catalogo.some((x) => x.referencia === c.tela) && !catalogo.some((x) => x.referencia === c.tela && (x.color ?? '') === c.color)) {
-      errores[`color-${i}`] = `Color ${i + 1}: ${c.tela} no tiene el color ${c.color} en el catálogo`;
+      errores[`color-${i}`] = c.color
+        ? `Color ${i + 1}: ${c.tela} no tiene el color ${c.color} en el catálogo`
+        : `Color ${i + 1}: escoge el color de ${c.tela}`;
     }
   });
   return Object.keys(errores).length ? errores : null;
@@ -531,7 +549,7 @@ export async function crearOrdenCorte(usuarioId, datos) {
           data: { ...encabezado(datos), op: ot.op, ordenTrabajoId: ot.id, creadoPorId: usuarioId, ...datosHijos(datos) },
         });
         await guardarSalidasOrden(tx, { ordenCorteId: o.id, usuarioId, rollos, previos: await rollosSinHoja(ot.id, tx), ordenTrabajoId: ot.id });
-        await guardarTallasReal(tx, ot.id, datos.tallasReal);
+        await guardarTallasReal(tx, ot.id, datos.tallasReal, datos.tallasTotal);
         return o;
       }, OPCIONES_TX);
       return { ok: true, id: orden.id, op: ot.op, ordenTrabajoId: ot.id };
@@ -621,7 +639,7 @@ export async function actualizarOrdenCorte(id, datos, usuarioId) {
       await tx.ordenCorteTendido.deleteMany({ where: { ordenCorteId: id } });
       await tx.ordenCorte.update({ where: { id }, data: { ...encabezado(datos), ...datosHijos(datos) } });
       await guardarSalidasOrden(tx, { ordenCorteId: id, usuarioId, rollos, previos, ordenTrabajoId });
-      if (ordenTrabajoId) await guardarTallasReal(tx, ordenTrabajoId, datos.tallasReal);
+      if (ordenTrabajoId) await guardarTallasReal(tx, ordenTrabajoId, datos.tallasReal, datos.tallasTotal);
     }, OPCIONES_TX);
   } catch (e) {
     if (e instanceof ErrorSalidas) return { ok: false, errores: erroresRollos(e.errores) };

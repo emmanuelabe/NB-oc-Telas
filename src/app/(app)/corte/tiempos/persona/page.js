@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { SUBPROCESOS, NOMBRE_SUBPROCESO, duracionCorta } from '@/lib/trabajo';
+import { NOMBRE_SUBPROCESO, duracionCorta } from '@/lib/trabajo';
 import { atajosPeriodo, leerPeriodo } from '@/modules/reportes/llegadas';
 import { reportePersona, opsDePersona } from '@/modules/reportes/tiempos-corte';
 import { esFechaValida, fechaHoy } from '@/lib/formato';
@@ -12,15 +12,15 @@ export const metadata = { title: 'Tiempos por persona · Nauty Blue' };
 const enHoras = (h) => (h ? duracionCorta(h * 3600) : '—');
 
 /** Columnas de horas por subproceso y total (encabezados y celdas). */
-const CabezasTipo = () => (
+const CabezasTipo = ({ tipos }) => (
   <>
-    {SUBPROCESOS.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
+    {tipos.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
     <th scope="col" className="num">Total</th>
   </>
 );
-const CeldasTipo = ({ f }) => (
+const CeldasTipo = ({ f, tipos }) => (
   <>
-    {SUBPROCESOS.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enHoras(f[t])}</td>)}
+    {tipos.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enHoras(f[t])}</td>)}
     <td data-label="Total" className="num"><strong>{enHoras(f.total)}</strong></td>
   </>
 );
@@ -180,8 +180,8 @@ export default async function TiemposPersonaPage({ searchParams }) {
             vacio={vacio}
           >
             <table className="tabla-apilable">
-              <thead><tr><CabezasTipo /></tr></thead>
-              <tbody><tr><CeldasTipo f={datos.total} /></tr></tbody>
+              <thead><tr><CabezasTipo tipos={datos.tipos} /></tr></thead>
+              <tbody><tr><CeldasTipo f={datos.total} tipos={datos.tipos} /></tr></tbody>
             </table>
           </Panel>
 
@@ -189,12 +189,12 @@ export default async function TiemposPersonaPage({ searchParams }) {
             <>
               <Panel id="p-semanas" titulo="Por semana" ayuda="De lunes a domingo.">
                 <table className="tabla-apilable">
-                  <thead><tr><th scope="col">Semana</th><CabezasTipo /><th scope="col" className="num">Días</th><th scope="col" className="num">Promedio por día</th><th scope="col" className="num">OP</th></tr></thead>
+                  <thead><tr><th scope="col">Semana</th><CabezasTipo tipos={datos.tipos} /><th scope="col" className="num">Días</th><th scope="col" className="num">Promedio por día</th><th scope="col" className="num">OP</th></tr></thead>
                   <tbody>
                     {datos.semanas.map((s) => (
                       <tr key={s.clave}>
                         <td data-label="Semana"><strong>{s.titulo}</strong><br /><span className="ayuda">{s.rango}</span></td>
-                        <CeldasTipo f={s} />
+                        <CeldasTipo f={s} tipos={datos.tipos} />
                         <td data-label="Días" className="num">{s.dias}</td>
                         <td data-label="Promedio por día" className="num">{enHoras(s.promedioDia)}</td>
                         <td data-label="OP" className="num">{s.ordenes}</td>
@@ -206,14 +206,14 @@ export default async function TiemposPersonaPage({ searchParams }) {
 
               <Panel id="p-dias" titulo="Por día" ayuda="Con la hora en que empezó la primera tarea y terminó la última.">
                 <table className="tabla-apilable">
-                  <thead><tr><th scope="col">Día</th><th scope="col">Empezó</th><th scope="col">Terminó</th><CabezasTipo /><th scope="col" className="num">OP</th></tr></thead>
+                  <thead><tr><th scope="col">Día</th><th scope="col">Empezó</th><th scope="col">Terminó</th><CabezasTipo tipos={datos.tipos} /><th scope="col" className="num">OP</th></tr></thead>
                   <tbody>
                     {datos.dias.map((d) => (
                       <tr key={d.clave}>
                         <td data-label="Día" style={{ textTransform: 'capitalize' }}>{d.titulo}</td>
                         <td data-label="Empezó">{d.entrada}</td>
                         <td data-label="Terminó">{d.salida}</td>
-                        <CeldasTipo f={d} />
+                        <CeldasTipo f={d} tipos={datos.tipos} />
                         <td data-label="OP" className="num">{d.ordenes}</td>
                       </tr>
                     ))}
@@ -223,7 +223,7 @@ export default async function TiemposPersonaPage({ searchParams }) {
 
               <Panel id="p-ordenes" titulo="Por OP" ayuda="Solo el tiempo de esta persona en cada orden.">
                 <table className="tabla-apilable">
-                  <thead><tr><th scope="col">OP</th><th scope="col">Empezó</th><th scope="col">Terminó</th><CabezasTipo /><th scope="col" className="num">Días</th></tr></thead>
+                  <thead><tr><th scope="col">OP</th><th scope="col">Empezó</th><th scope="col">Terminó</th><CabezasTipo tipos={datos.tipos} /><th scope="col" className="num">Días</th></tr></thead>
                   <tbody>
                     {datos.ordenes.map((o) => (
                       <tr key={o.clave}>
@@ -232,7 +232,7 @@ export default async function TiemposPersonaPage({ searchParams }) {
                         </td>
                         <td data-label="Empezó">{o.empezo}</td>
                         <td data-label="Terminó">{o.termino}</td>
-                        <CeldasTipo f={o} />
+                        <CeldasTipo f={o} tipos={datos.tipos} />
                         <td data-label="Días" className="num">{o.dias}</td>
                       </tr>
                     ))}

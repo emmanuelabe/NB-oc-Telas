@@ -1,7 +1,9 @@
 // Ficha técnica / orden de trabajo lista para imprimir: lo que escribió Diseño más lo que llenó Corte
 // en la hoja de corte (unidades cortadas por talla, capas, metros extendidos, retazos y faltantes de
 // cada tela, y el promedio real por prenda). La usan la página para imprimir, el PDF y el Excel.
-import { TALLAS_CORTE, totalColor, totalesPorTalla, metrosExtendidos } from './corte';
+import { TALLAS_CORTE, totalColor, resumenTendido } from './corte';
+import { tallasDeHoja, prendasDeTela } from './tallas';
+import { emparejarTela } from './telas-ficha';
 import { formatoMoneda } from './formato';
 import { claveTalla } from './cambios-ficha';
 
@@ -79,27 +81,27 @@ function deRollos(entradas) {
 /**
  * Filas de telas: cada tela de la ficha con lo que se tendió de ella en la hoja de corte (por nombre; si
  * la ficha trae la misma tela en varios colores, también por color). Las telas que se tendieron y no
- * estaban en la ficha salen al final.
+ * estaban en la ficha salen al final. cortado: tallasDeHoja de la hoja.
  */
-function filasTelas(orden, hoja, entradas = null) {
+function filasTelas(orden, hoja, entradas = null, cortado = null) {
   const tendidos = hoja?.tendidos ?? [];
   const trazos = hoja?.trazos ?? [];
   const usados = new Set();
   const repetidas = (nombre) => orden.telas.filter((t) => normal(t.tela) === nombre).length > 1;
 
-  const calcular = (ficha, lista, nombre, colorTela) => {
+  // enHoja: nombre con el que esa tela está en la hoja de corte.
+  const calcular = (ficha, lista, enHoja, colorTela) => {
     const capas = lista.reduce((s, t) => s + (t.capas ?? []).reduce((a, c) => a + num(c), 0), 0);
-    const extendidos = r2(lista.reduce((s, t) => s + metrosExtendidos(t.capas, trazos), 0));
-    const retazos = r2(lista.reduce((s, t) => s + num(t.retazo), 0));
     // Sesgos: opcionales en la hoja de corte.
-    const sesgos = r2(lista.reduce((s, t) => s + num(t.sesgo), 0));
-    const metros = r2(lista.reduce((s, t) => s + num(t.metros), 0));
+    const { metros, extendidos, retazo: retazos, sesgo: sesgos, diferencia } = resumenTendido(lista, trazos);
     // Prendas cortadas de esta tela (si la hoja dice de qué tela es cada color); si no, todas.
     const conTela = (hoja?.colores ?? []).some((c) => c.tela);
     const colores = (hoja?.colores ?? []).filter(
-      (c) => !conTela || (normal(c.tela) === nombre && (!colorTela || !c.color || normal(c.color) === normal(colorTela))),
+      (c) => !conTela || (normal(c.tela) === enHoja && (!colorTela || !c.color || normal(c.color) === normal(colorTela))),
     );
-    const unidades = colores.reduce((s, c) => s + totalColor(c.tallas), 0);
+    // Si no anotaron prendas de esta tela, valen las de toda la orden (salvo que sea uno de varios colores).
+    const variosColores = tendidos.some((t) => normal(t.tela) === normal(lista[0]?.tela) && !lista.includes(t));
+    const unidades = cortado ? prendasDeTela(cortado, colores.reduce((s, c) => s + totalColor(c.tallas), 0), variosColores) : 0;
     const hayTendido = lista.length > 0;
     // Precio y fecha de entrada: los que escribió el administrador; si no, los del pedido de sus rollos.
     const pedido = entradas ? deRollos(lista.flatMap((t) => entradas[tendidos.indexOf(t)] ?? [])) : { precio: '', fechaEntrada: '' };
@@ -115,7 +117,7 @@ function filasTelas(orden, hoja, entradas = null) {
       extendidos: hayTendido ? extendidos : null,
       sesgos: hayTendido && sesgos > 0 ? sesgos : null,
       retazos: hayTendido ? retazos : null,
-      faltante: hayTendido && lista.some((t) => t.metros !== null && t.metros !== '') ? r2(extendidos + retazos + sesgos - metros) : null,
+      faltante: lista.some((t) => (t.metros !== null && t.metros !== '') || (t.diferenciaReal ?? null) !== null) ? diferencia : null,
       metros: hayTendido ? metros : null,
       precio: ficha?.precio || pedido.precio,
       fechaEntrada: ficha?.fechaEntrada || pedido.fechaEntrada,
@@ -123,13 +125,22 @@ function filasTelas(orden, hoja, entradas = null) {
     };
   };
 
-  const filas = orden.telas.map((f) => {
-    const nombre = normal(f.tela);
-    const lista = tendidos.filter(
-      (t, i) => !usados.has(i) && normal(t.tela) === nombre && (!repetidas(nombre) || !f.color || normal(t.color) === normal(f.color)),
-    );
+  // Si en la hoja no está con ese mismo nombre, la que se le parece ("GHANDAY NEGRO" es GHANDAY · Negro).
+  const enLaHoja = new Set(tendidos.map((t) => normal(t.tela)));
+  const catalogoHoja = tendidos.map((t) => ({ referencia: t.tela, color: t.color ?? '' }));
+  const deFicha = orden.telas.map((f) => {
+    if (enLaHoja.has(normal(f.tela))) return { nombre: normal(f.tela), color: repetidas(normal(f.tela)) ? f.color : '' };
+    const tela = emparejarTela(f.tela, f.color, catalogoHoja);
+    if (!tela) return { nombre: normal(f.tela), color: '' };
+    // Con el color en el nombre, puede haber una fila por color: cada una toma el suyo.
+    const varias = orden.telas.filter((x) => emparejarTela(x.tela, x.color, catalogoHoja)?.referencia === tela.referencia).length > 1;
+    return { nombre: normal(tela.referencia), color: varias ? tela.color : '' };
+  });
+  const filas = orden.telas.map((f, k) => {
+    const { nombre, color } = deFicha[k];
+    const lista = tendidos.filter((t, i) => !usados.has(i) && normal(t.tela) === nombre && (!color || normal(t.color) === normal(color)));
     lista.forEach((t) => usados.add(tendidos.indexOf(t)));
-    return calcular(f, lista, nombre, repetidas(nombre) ? f.color : '');
+    return calcular(f, lista, nombre, color);
   });
   // Telas tendidas que no estaban en la ficha.
   const sobrantes = tendidos.filter((_, i) => !usados.has(i));
@@ -145,13 +156,14 @@ function filasTelas(orden, hoja, entradas = null) {
  * administrador, que es quien ve los precios; null = no se completan).
  */
 export function fichaParaImprimir(orden, hoja = null, tiempos = null, entradas = null) {
-  const cortado = hoja ? totalesPorTalla(hoja.colores) : null;
+  const cortado = hoja ? tallasDeHoja(orden.tallas, hoja.colores) : null;
   const tallas = tallasDe(orden, cortado?.porTalla);
   const deTalla = (t) => orden.tallas.find((x) => String(x.talla ?? '').trim().toUpperCase() === t) ?? {};
   const filaTallas = {
     proporcion: tallas.map((t) => deTalla(t).proporcion ?? ''),
-    real: tallas.map((t) => deTalla(t).real ?? ''),
-    unidades: tallas.map((t) => (cortado ? num(cortado.porTalla[t]) : null)),
+    // Con la hoja hecha y sin proporción real escrita, salió la proporción de la ficha.
+    real: tallas.map((t) => deTalla(t).real || (cortado ? deTalla(t).proporcion : '') || ''),
+    unidades: tallas.map((t) => (cortado && cortado.total !== null ? num(cortado.porTalla[t]) : null)),
   };
   // Columnas de talla de los insumos: las mismas de la ficha.
   const insumos = orden.insumos.map((i) => ({
@@ -162,7 +174,7 @@ export function fichaParaImprimir(orden, hoja = null, tiempos = null, entradas =
     // Fichas viejas: las medidas por talla venían en un solo texto.
     notaTallas: i.porTalla ?? '',
   }));
-  const telas = filasTelas(orden, hoja, entradas);
+  const telas = filasTelas(orden, hoja, entradas, cortado);
   return {
     op: orden.op,
     referencia: orden.referencia,

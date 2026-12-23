@@ -409,6 +409,52 @@
 @media print { .resumen-corte { break-inside: avoid; border-color: #888; background: none; } }
 /* Códigos de rollo y su origen no se parten en dos líneas (la hoja se imprime vertical). */
 .tabla-hoja .sin-partir { white-space: nowrap; }
+/* Lista para escoger escribiendo (telas de la hoja de corte). */
+.buscador { display: block; position: relative; }
+.buscador input { width: 100%; padding-right: 1.7rem; text-overflow: ellipsis; }
+.buscador::after { content: ''; position: absolute; right: .7rem; top: 50%; width: .4rem; height: .4rem; margin-top: -.3rem;
+  border: solid var(--gris); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; }
+.telas-orden .buscador { flex: 1 1 15rem; }
+.tabla-hoja .buscador.celda-select { width: 10.5rem; padding: 0; }
+.buscador-lista { position: fixed; z-index: 900; margin: 0; padding: .25rem; overflow-y: auto; overscroll-behavior: contain; list-style: none; text-align: left;
+  background: #fff; border: 1px solid var(--rosa-medio); border-radius: 10px; box-shadow: 0 10px 28px rgba(43, 16, 32, .18); }
+.buscador-lista li { padding: .5rem .65rem; border-radius: 7px; font-size: .95rem; font-weight: 400; color: var(--texto); }
+.buscador-lista li[role='option'] { cursor: pointer; }
+.buscador-lista li.escogida { font-weight: 600; }
+.buscador-lista li[aria-selected='true'] { background: var(--primario-claro); color: var(--primario); }
+.buscador-lista li small { display: block; color: var(--error); font-size: .78rem; font-weight: 600; }
+/* Campos con lo que da la cuenta en gris: vacíos valen eso, y se puede escribir encima. */
+.con-cuenta::placeholder { color: #6d6470; opacity: 1; }
+/* Tendido en el PC: columnas ajustadas para que los metros extendidos y los sobrantes/faltantes se vean sin correr la tabla. */
+@media screen and (min-width: 901px) and (pointer: fine) {
+  .app .tabla-tendido :is(th, td) { padding-left: .22rem; padding-right: .22rem; }
+  .app .tabla-tendido th { white-space: normal; }
+  .app .tabla-tendido .buscador.celda-select { width: 8.2rem; }
+  .app .tabla-tendido tr > :last-child { padding: 0; }
+  .app .tabla-tendido .buscador input { font-size: .82rem; padding-left: .35rem; padding-right: 1.2rem; }
+  .app .tabla-tendido .buscador::after { right: .45rem; }
+  .app .tabla-tendido .celda-rollos { min-width: 0; width: 11.6rem; }
+  .app .tabla-tendido .rollo-tendido { font-size: .72rem; padding-left: .3rem; padding-right: .1rem; }
+  .app .tabla-tendido .celda-texto { width: 100%; min-width: 5rem; }
+  .app .tabla-tendido .celda-num { width: 2.95rem; padding-left: .2rem; padding-right: .3rem; }
+  .app .tabla-tendido .celda-num.ancha { width: 4.6rem; }
+  .app .tabla-tendido .celda-diferencia .celda-num { width: 3.7rem; }
+  .app .tabla-tendido td > .nota { max-width: 7.4rem; }
+}
+.celda-diferencia label { display: flex; align-items: center; justify-content: flex-end; gap: .35rem; margin: 0 0 .2rem; font-size: .78rem; font-weight: 500; }
+.tabla-hoja .celda-diferencia .nota { text-align: right; }
+.tabla-tallas tbody th { text-align: left; white-space: nowrap; }
+.tabla-tallas td { text-align: right; }
+.opciones-tela { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0 .2rem; }
+.opciones-tela button { text-align: left; }
+.opciones-tela small { display: block; color: var(--error); font-size: .72rem; font-weight: 600; }
+.telas-ficha { margin-top: 1rem; padding-top: .8rem; border-top: 1px dashed var(--borde); }
+.telas-ficha h3 { margin: 0 0 .4rem; }
+/* Subproceso que no llevan todas las órdenes (Corte cenefa): invitación a agregarlo. */
+.agregar-subproceso { display: flex; flex-direction: column; align-items: flex-start; gap: .7rem; margin: 0; border-style: dashed; background: transparent; box-shadow: none; }
+.agregar-subproceso h3 { margin: 0 0 .2rem; }
+.agregar-subproceso .nota { margin: 0; }
+.sacar-subproceso { margin-top: .7rem; }
 /* Botones para descargar un reporte en PDF o en Excel. */
 .botones-descarga { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
 

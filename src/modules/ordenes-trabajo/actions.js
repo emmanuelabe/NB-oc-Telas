@@ -15,6 +15,8 @@ import {
   anularOrdenTrabajo,
   mandarAPendientes,
   quitarAvisoCambioDiseno,
+  agregarSubproceso,
+  quitarSubproceso,
   trabajarEnSubproceso,
   quitarPersona,
   pausarSubproceso,
@@ -154,7 +156,8 @@ export async function quitarAvisoDisenoAction(formData) {
 
 /**
  * Botones de un subproceso: 'trabajar' (iniciar, continuar o sumar personas: { personas }),
- * 'quitar' ({ persona }), 'pausar', 'terminar', 'reabrir' y 'nota' ({ nota }).
+ * 'quitar' ({ persona }), 'pausar', 'terminar', 'reabrir' y 'nota' ({ nota }). Los que no llevan todas
+ * las órdenes (Corte cenefa) también se agregan ('agregar') y, sin tiempo contado, se quitan ('sacar').
  */
 export async function subprocesoAction(ordenId, tipo, accion, extra = {}) {
   await requerirRol(...ROLES);
@@ -170,7 +173,9 @@ export async function subprocesoAction(ordenId, tipo, accion, extra = {}) {
     const persona = idValido(extra.persona);
     if (!persona) return { ok: false, error: 'Persona no válida' };
     r = await quitarPersona(id, t.data, persona);
-  } else if (accion === 'pausar') r = await pausarSubproceso(id, t.data);
+  } else if (accion === 'agregar') r = await agregarSubproceso(id, t.data);
+  else if (accion === 'sacar') r = await quitarSubproceso(id, t.data);
+  else if (accion === 'pausar') r = await pausarSubproceso(id, t.data);
   else if (accion === 'terminar') r = await terminarSubproceso(id, t.data);
   else if (accion === 'reabrir') r = await reabrirSubproceso(id, t.data);
   else if (accion === 'nota') r = await guardarNotaSubproceso(id, t.data, String(extra.nota ?? '').trim().slice(0, 1000));
