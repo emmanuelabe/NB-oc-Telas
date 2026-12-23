@@ -22,7 +22,7 @@
 //   real) se conserva al actualizar.
 // - Cada cambio queda en el historial de la ficha (cambios_ficha), con lo que había antes.
 import { aFechaDB } from '@/lib/formato';
-import { SUBPROCESOS, CAMPOS_PRECIO } from '@/lib/trabajo';
+import { SUBPROCESOS_FIJOS, CAMPOS_PRECIO } from '@/lib/trabajo';
 import { diferenciasFicha } from '@/lib/cambios-ficha';
 import { opDelNombre } from '@/lib/ficha-excel';
 
@@ -67,17 +67,23 @@ async function guardarCambio(db, existente, data, registro = null) {
   }, { maxWait: 10_000, timeout: 30_000 });
 }
 
+/** Lo que Corte escribió de una talla en la hoja de corte: la proporción real y el total de prendas. */
+const deCorte = (t) => ({
+  ...(t?.real ? { real: t.real } : {}),
+  ...(Number.isInteger(t?.totalReal) ? { totalReal: t.totalReal } : {}),
+});
+
 /** Datos de la ficha para la base, conservando lo que se llenó en la página. */
 function datosPara(d, anterior = null) {
   const tallasAntes = Array.isArray(anterior?.tallas) ? anterior.tallas : [];
   const telasAntes = Array.isArray(anterior?.telas) ? anterior.telas : [];
   const tallas = d.tallas.map((t) => {
     const previa = tallasAntes.find((x) => normal(x.talla) === normal(t.talla));
-    return previa?.real ? { ...t, real: previa.real } : t;
+    return { ...t, ...deCorte(previa) };
   });
-  // Una talla que Diseño quitó pero ya tiene la cantidad REAL de Corte se queda (sin proporción).
+  // Una talla que Diseño quitó pero ya tiene lo REAL de Corte se queda (sin proporción).
   for (const t of tallasAntes) {
-    if (t.real && !tallas.some((x) => normal(x.talla) === normal(t.talla))) tallas.push({ ...t, proporcion: '' });
+    if (Object.keys(deCorte(t)).length && !tallas.some((x) => normal(x.talla) === normal(t.talla))) tallas.push({ ...t, proporcion: '' });
   }
   // Si la misma tela sale varias veces (una por color), cada fila se empareja con la suya, en orden.
   const sinUsar = [...telasAntes];
@@ -165,7 +171,7 @@ async function importarUnaVez(db, { archivo, modificado, hash, leido, historico 
           advertencias,
           origen: 'EXCEL',
           estado: historico ? 'HISTORICA' : 'PENDIENTE',
-          subprocesos: { create: SUBPROCESOS.map((tipo) => ({ tipo })) },
+          subprocesos: { create: SUBPROCESOS_FIJOS.map((tipo) => ({ tipo })) },
         },
         select: { id: true, estado: true },
       });

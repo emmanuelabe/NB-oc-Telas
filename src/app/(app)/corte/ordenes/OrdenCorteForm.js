@@ -10,6 +10,7 @@ import {
   totalColor,
   totalesPorTalla,
   metrosExtendidos,
+  diferenciaCalculada,
   sobranteFaltante,
   resumenTendido,
   textoDiferencia,
@@ -25,10 +26,14 @@ import { leerCodigoQr, slugTipo } from '@/lib/reglas';
 // La misma cámara del escáner de Telas (lee el QR con la cámara del celular o del computador).
 import { Camara, avisar } from '@/app/(app)/telas/escanear/EscanerInventario';
 import { sinStock } from '@/lib/stock-tela';
+import { telasDeFicha } from '@/lib/telas-ficha';
+import { prendasPorTalla, tallasDeHoja } from '@/lib/tallas';
+import { escribirNumero, leerNumero } from '@/lib/numeros';
 import CampoNumero from '@/components/CampoNumero';
+import Buscador from '@/components/Buscador';
 
 const aTexto = (v) => (v === null || v === undefined ? '' : String(v));
-const colorVacio = (tela = '') => ({ tela, color: '', rollo: '', tallas: {}, observacion: '' });
+const colorVacio = (tela = '', color = '') => ({ tela, color, tallas: {}, observacion: '' });
 const tendidoVacio = (numTrazos) => ({
   rollos: [],
   nuevoRollo: '',
@@ -39,29 +44,44 @@ const tendidoVacio = (numTrazos) => ({
   capas: Array(numTrazos).fill(''),
   retazo: '',
   sesgo: '',
+  // Escritos a mano; vacíos = los que da la cuenta.
+  extendidosReal: '',
+  sobranReal: '',
+  faltanReal: '',
 });
+const lleno = (v) => String(v ?? '').trim() !== '';
+/** ¿La fila del tendido ya tiene algo escrito, además de la tela? */
+const conDatosTendido = (t) =>
+  t.rollos.length > 0 || t.capas.some(lleno) || [t.metros, t.retazo, t.sesgo, t.extendidosReal, t.sobranReal, t.faltanReal].some(lleno);
+/** Sobrante (negativo) o faltante (positivo) escrito a mano en una fila del tendido, o null. */
+const diferenciaEscrita = (t) => (lleno(t.faltanReal) ? Number(t.faltanReal) : lleno(t.sobranReal) ? -Number(t.sobranReal) || 0 : null);
 const trazoVacio = () => ({ largo: '', espigas: '' });
 const sinTallas = (c) => !Object.values(c.tallas ?? {}).some((v) => String(v ?? '').trim());
 /**
- * Prendas por color (paso 3): una fila por cada rollo escaneado, con su tela, su color y el código del
- * rollo. Si el rollo ya tiene fila, queda igual; si hay una fila sin rollo y sin tallas de esa tela (y
- * sin color o del mismo color) o una fila vacía, se usa esa; si no, se agrega una nueva.
- * Las tallas las llena el encargado.
+ * Prendas (paso 3): una fila por cada tela y color de la orden, no por rollo; sus rollos con QR salen
+ * debajo. Si la tela ya tiene fila, queda igual; si hay una fila sin tallas de esa tela sin color, o
+ * una vacía, se usa esa; si no, se agrega. Las tallas las llena el encargado.
  */
-const conFilaDeRollo = (colores, tela, color = '', codigo = '') => {
-  if (codigo && colores.some((c) => c.rollo === codigo)) return colores;
-  const libre = (c) => !c.rollo && sinTallas(c);
-  let i = colores.findIndex((c) => libre(c) && c.tela === tela && (c.color || '') === color);
-  if (i < 0) i = colores.findIndex((c) => libre(c) && c.tela === tela && !c.color);
-  if (i < 0) i = colores.findIndex((c) => libre(c) && !c.tela && !c.color);
-  if (i >= 0) return colores.map((c, j) => (j === i ? { ...c, tela, color, rollo: codigo } : c));
-  return [...colores, { ...colorVacio(tela), color, rollo: codigo }];
+const conFilaDeTela = (colores, tela, color = '') => {
+  if (colores.some((c) => c.tela === tela && (!color || (c.color || '') === color))) return colores;
+  let i = colores.findIndex((c) => sinTallas(c) && c.tela === tela && !c.color);
+  if (i < 0) i = colores.findIndex((c) => sinTallas(c) && !c.tela && !c.color);
+  if (i >= 0) return colores.map((c, j) => (j === i ? { ...c, tela, color } : c));
+  return [...colores, colorVacio(tela, color)];
 };
-/** Al quitar un rollo del tendido, su fila de prendas se quita si no tiene tallas (si tiene, queda sin rollo). */
-const sinFilaDeRollo = (colores, codigo) => {
-  if (!codigo || !colores.some((c) => c.rollo === codigo)) return colores;
-  const quedan = colores.filter((c) => c.rollo !== codigo || !sinTallas(c)).map((c) => (c.rollo === codigo ? { ...c, rollo: '' } : c));
-  return quedan.length ? quedan : [colorVacio()];
+/** Las hojas viejas tenían una fila de prendas por rollo: las de una misma tela y color se juntan en una. */
+const unirPorTela = (filas) => {
+  const unidas = [];
+  for (const { rollo, ...c } of filas) {
+    const otra = rollo && unidas.find((u) => u.deRollo && u.tela === c.tela && u.color === c.color);
+    if (!otra) {
+      unidas.push({ ...c, deRollo: Boolean(rollo) });
+      continue;
+    }
+    for (const [t, n] of Object.entries(c.tallas ?? {})) otra.tallas = { ...otra.tallas, [t]: (Number(otra.tallas[t]) || 0) + (Number(n) || 0) };
+    otra.observacion = [...new Set([otra.observacion, c.observacion].filter(Boolean))].join('; ').slice(0, 300);
+  }
+  return unidas.map(({ deRollo, ...c }) => c);
 };
 // Lo anotado de un rollo en el formulario: metros usados, "se gastó todo" o (sin metros) cuántos quedaron.
 const usoVacio = { usados: '', gastoTodo: false, quedan: '' };
@@ -79,22 +99,40 @@ const leerMetros = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** Estado inicial del formulario (vacío, a partir de una orden guardada o de una orden de trabajo). */
 /** Tallas de la ficha técnica de la orden de trabajo (las de Diseño, o las de siempre si no trae). */
 function tallasDeFicha(ot) {
   const lista = (Array.isArray(ot?.tallas) ? ot.tallas : [])
-    .map((t) => ({ talla: String(t.talla ?? '').trim().toUpperCase(), proporcion: String(t.proporcion ?? ''), real: String(t.real ?? '') }))
+    .map((t) => ({ talla: String(t.talla ?? '').trim().toUpperCase(), proporcion: String(t.proporcion ?? ''), real: String(t.real ?? ''), total: aTexto(t.totalReal) }))
     .filter((t) => t.talla);
-  return lista.length ? lista : TALLAS_FICHA.map((talla) => ({ talla, proporcion: '', real: '' }));
+  return lista.length ? lista : TALLAS_FICHA.map((talla) => ({ talla, proporcion: '', real: '', total: '' }));
 }
+
+/** Largos de trazo que trae la ficha ("3,65 m"), sin repetir: [{ largo, telas }]. El primero es el trazo 1, y así. */
+function largosDeFicha(ot) {
+  const largos = [];
+  for (const t of Array.isArray(ot?.telas) ? ot.telas : []) {
+    const m = String(t?.largoTrazo ?? '').trim().match(/^([\d.,]+)\s*(m|mt|mts|metros)?\.?$/i);
+    const largo = m ? leerNumero(m[1]) : null;
+    if (!(largo > 0 && largo <= 100)) continue;
+    const igual = largos.find((x) => x.largo === largo);
+    if (igual) igual.telas.push(t.tela);
+    else largos.push({ largo, telas: [t.tela] });
+  }
+  return largos.slice(0, MAX_TRAZOS);
+}
+
+/** Estado inicial del formulario (vacío, a partir de una orden guardada o de una orden de trabajo). */
 
 function estadoInicial(inicial, hoy, ordenTrabajo = null) {
   // Trazos de la orden (las guardadas traen los suyos; una nueva empieza con 3).
-  const numTrazos = Math.max(TRAZOS_INICIALES, inicial?.trazos?.length ?? 0);
+  const largos = inicial ? [] : largosDeFicha(ordenTrabajo);
+  const numTrazos = Math.max(TRAZOS_INICIALES, inicial?.trazos?.length ?? 0, largos.length);
   const ot = ordenTrabajo ?? inicial?.ordenTrabajo ?? null;
   return {
-    // Fila REAL de las tallas de la ficha técnica (solo en la hoja de una orden de trabajo).
+    // Proporción real y total de prendas por talla (solo en la hoja de una orden de trabajo). Vacíos:
+    // salió lo que decía la ficha.
     tallasReal: ot ? Object.fromEntries(tallasDeFicha(ot).map((t) => [t.talla, t.real])) : {},
+    tallasTotal: ot ? Object.fromEntries(tallasDeFicha(ot).map((t) => [t.talla, t.total])) : {},
     fecha: inicial?.fecha ?? hoy,
     referencia: inicial?.referencia ?? '',
     // La hoja de cierre de una orden de trabajo lleva la OP de esa orden.
@@ -110,16 +148,17 @@ function estadoInicial(inicial, hoy, ordenTrabajo = null) {
     autorizadoPor: inicial?.autorizadoPor ?? '',
     cortadorIds: (inicial?.cortadores ?? []).map((c) => c.id),
     colores: inicial?.colores?.length
-      ? inicial.colores.map((c) => ({
+      ? unirPorTela(inicial.colores).map((c) => ({
           tela: c.tela ?? '',
           color: c.color,
-          rollo: c.rollo ?? '',
           observacion: c.observacion ?? '',
           tallas: Object.fromEntries(TALLAS_CORTE.map((t) => [t, aTexto(c.tallas?.[t])])),
         }))
       : [colorVacio()],
     trazos: Array.from({ length: numTrazos }, (_, i) => ({
-      largo: aTexto(inicial?.trazos?.[i]?.largo),
+      largo: aTexto(inicial?.trazos?.[i]?.largo ?? largos[i]?.largo),
+      // Llegó de la ficha y nadie lo ha cambiado: si ese trazo no se tiende, no se guarda.
+      deFicha: Boolean(largos[i]),
       espigas: inicial?.trazos?.[i]?.espigas ?? '',
     })),
     tendidos: inicial?.tendidos?.length
@@ -133,6 +172,9 @@ function estadoInicial(inicial, hoy, ordenTrabajo = null) {
           capas: Array.from({ length: numTrazos }, (_, i) => aTexto(t.capas?.[i])),
           retazo: aTexto(t.retazo),
           sesgo: aTexto(t.sesgo),
+          extendidosReal: aTexto(t.extendidosReal),
+          sobranReal: (t.diferenciaReal ?? null) !== null && t.diferenciaReal <= 0 ? aTexto(Math.abs(t.diferenciaReal)) : '',
+          faltanReal: t.diferenciaReal > 0 ? aTexto(t.diferenciaReal) : '',
         }))
       : [tendidoVacio(numTrazos)],
   };
@@ -140,8 +182,8 @@ function estadoInicial(inicial, hoy, ordenTrabajo = null) {
 
 /**
  * Formulario de la orden de corte, organizado como la hoja de papel:
- * 1) encabezado, 2) prendas por color y talla, 3) trazos, 4) tendido de cada tela.
- * Los totales, metros extendidos y sobrantes/faltantes se calculan solos.
+ * 1) encabezado, 2) prendas por tela, color y talla, 3) trazos, 4) tendido de cada tela.
+ * Los totales, metros extendidos y sobrantes/faltantes se calculan solos (y se pueden escribir a mano).
  */
 export default function OrdenCorteForm({
   inicial = null,
@@ -202,19 +244,16 @@ export default function OrdenCorteForm({
     const t = telasDeRef(ref).find((x) => x.color === (color ?? ''));
     return Boolean(t) && sinStock(t);
   };
-  const SIN_STOCK = ' — No hay stock en bodega';
 
   /**
    * Cambia las telas de la orden. Al agregar una tela se agrega al tendido una fila por cada color
-   * de esa tela; al quitarla se quitan sus filas del tendido (preguntando si tenían datos) y las
-   * prendas de esa tela quedan sin tela.
+   * de esa tela y una en las prendas; al quitarla se quitan sus filas del tendido (preguntando si
+   * tenían datos) y las prendas de esa tela que ya tenían tallas quedan sin tela.
    */
   const ponerTelas = (nuevas) => {
     const quitadas = d.telas.filter((t) => !nuevas.includes(t));
     const agregadas = nuevas.filter((t) => !d.telas.includes(t));
-    const conDatos = d.tendidos.some(
-      (t) => quitadas.includes(t.tela) && (t.rollos.length || t.metros || t.retazo || t.sesgo || t.capas.some((c) => String(c).trim())),
-    );
+    const conDatos = d.tendidos.some((t) => quitadas.includes(t.tela) && conDatosTendido(t));
     if (conDatos && !window.confirm(`Se quitan del tendido las filas de ${quitadas.join(', ')} (con sus rollos y capas). ¿Seguir?`)) return false;
     setD((x) => {
       // Filas del tendido: se quitan las de telas quitadas y las vacías sin tela; se agregan las nuevas.
@@ -224,30 +263,68 @@ export default function OrdenCorteForm({
       );
       const tendidos = [...quedan, ...nuevasFilas];
       const unica = nuevas.length === 1 ? nuevas[0] : '';
+      let colores = x.colores
+        .filter((c) => !quitadas.includes(c.tela) || !sinTallas(c))
+        .map((c) => (quitadas.includes(c.tela) ? { ...c, tela: unica, color: '' } : !c.tela && unica ? { ...c, tela: unica } : c));
+      // Cada tela nueva llega con su fila en las prendas (con su color, si solo tiene uno).
+      for (const ref of agregadas) colores = conFilaDeTela(colores, ref, coloresDe(ref).length === 1 ? coloresDe(ref)[0] : '');
       return {
         ...x,
         telas: nuevas,
         tendidos: tendidos.length ? tendidos : [tendidoVacio(x.trazos.length)],
-        colores: x.colores.map((c) =>
-          quitadas.includes(c.tela) ? { ...c, tela: unica, color: '' } : !c.tela && unica ? { ...c, tela: unica } : c,
-        ),
+        colores: colores.length ? colores : [colorVacio()],
       };
     });
     return true;
   };
 
-  // Hoja de una orden de trabajo: arranca con las telas de su ficha técnica (las del catálogo) y con
-  // los rollos que se escanearon en Extendido, cada uno en la fila de su tela y color del tendido.
-  const telasFicha = useRef(false);
+  // Telas de la ficha técnica con la del inventario que les corresponde.
+  const telasOt = useMemo(() => telasDeFicha(ot?.telas, opciones.catalogo ?? []), [ot?.telas, opciones.catalogo]);
+  // La del inventario que ya se sabe para una de la ficha: la que coincide o, si se parecía a varias, la escogida.
+  const telaDeFicha = (f, telas = d.telas) => f.enInventario ?? f.opciones.find((o) => telas.includes(o.referencia)) ?? null;
+  // La referencia la pone la hoja (la primera tela de la ficha) mientras no la escojan a mano.
+  const referenciaAMano = useRef(Boolean(inicial));
+  /**
+   * Pone en la hoja telas de la ficha que están en el inventario (`halladas`): cada una llega con su fila en
+   * las prendas y en el tendido, en el color de la ficha. Si la ficha no dice el color, se ponen los de los
+   * rollos que ya se escanearon (`rollos`) o, si no hay, los que tienen tela en bodega.
+   */
+  const conTelasDeFicha = (x, halladas, rollos) => {
+    let { tendidos, colores } = x;
+    for (const { referencia, color } of halladas) {
+      const deRollos = rollos.map(infoRollo).filter((r) => r?.tela === referencia).map((r) => r.color ?? '');
+      const enBodega = telasDeRef(referencia).filter((t) => !sinStock(t)).map((t) => t.color);
+      const suyos = color ? [color] : deRollos.length ? deRollos : enBodega.length ? enBodega : coloresDe(referencia);
+      for (const c of new Set(suyos)) {
+        if (!tendidos.some((t) => t.tela === referencia && t.color === c)) tendidos = [...tendidos, { ...tendidoVacio(x.trazos.length), tela: referencia, color: c }];
+      }
+      colores = conFilaDeTela(colores, referencia, color || (suyos.length === 1 ? suyos[0] : ''));
+    }
+    if (halladas.length) tendidos = tendidos.filter((t) => t.tela || conDatosTendido(t));
+    const telas = [...new Set([...x.telas, ...halladas.map((t) => t.referencia)])];
+    // La referencia es la primera tela de la ficha, aunque se escoja después que las otras.
+    const primera = telasOt[0] && telaDeFicha(telasOt[0], telas);
+    const referencia = (!referenciaAMano.current && primera?.referencia) || x.referencia || telas[0] || '';
+    return { ...x, telas, tendidos, colores, referencia };
+  };
+  /** Las de la ficha que ya se saben: las que coinciden y, de las que se parecen a varias, la del rollo escaneado. */
+  const telasSeguras = (rollos) => {
+    const deRollos = new Set(rollos.map(infoRollo).filter(Boolean).map((r) => r.tela));
+    return telasOt.map((f) => {
+      const suyas = f.opciones.filter((o) => deRollos.has(o.referencia));
+      return f.enInventario ?? (suyas.length === 1 ? suyas[0] : null);
+    }).filter(Boolean);
+  };
+
+  // Hoja de una orden de trabajo: arranca con las telas de su ficha técnica y con los rollos que se
+  // escanearon en Extendido, cada uno en la fila de su tela y color del tendido.
+  const llegoFicha = useRef(false);
   const [rollosTraidos, setRollosTraidos] = useState(0);
   useEffect(() => {
-    if (telasFicha.current) return;
-    telasFicha.current = true;
+    if (llegoFicha.current) return;
+    llegoFicha.current = true;
     const pendientes = inicial ? rollosExtendido : ordenTrabajo?.rollosExtendido ?? [];
-    if (!inicial && ordenTrabajo?.telas?.length) {
-      ponerTelas(ordenTrabajo.telas);
-      setD((x) => ({ ...x, referencia: x.referencia || ordenTrabajo.telas[0] }));
-    }
+    if (!inicial && ordenTrabajo) setD((x) => conTelasDeFicha(x, telasSeguras(pendientes), pendientes));
     if (pendientes.length) {
       setD((x) => meterRollos(x, pendientes));
       setRollosTraidos(pendientes.length);
@@ -256,7 +333,7 @@ export default function OrdenCorteForm({
   }, []);
   /**
    * Pone en el tendido los rollos dados ([{ tipo, id }]) que aún no estén: en la fila de su tela y
-   * color (si no hay, se crea). Con `colores`, las prendas por color arrancan con esas telas y colores.
+   * color (si no hay, se crea). La tela también queda en las prendas, una sola vez aunque tenga varios rollos.
    */
   const meterRollos = (x, lista) => {
     let { tendidos, telas, colores: filasColor } = x;
@@ -266,12 +343,11 @@ export default function OrdenCorteForm({
       if (!info || ya.has(`${r.tipo}-${r.id}`)) continue;
       ya.add(`${r.tipo}-${r.id}`);
       if (!telas.includes(info.tela)) telas = [...telas, info.tela];
-      // Prendas por color: una fila por rollo, con su color y su código.
-      filasColor = conFilaDeRollo(filasColor, info.tela, info.color ?? '', info.codigo);
+      filasColor = conFilaDeTela(filasColor, info.tela, info.color ?? '');
       let i = tendidos.findIndex((t) => mismaTela(info, t));
       if (i < 0) {
         const fila = { ...tendidoVacio(x.trazos.length), tela: info.tela, color: info.color ?? '' };
-        const vacia = tendidos.findIndex((t) => !t.tela && !t.rollos.length && !t.metros);
+        const vacia = tendidos.findIndex((t) => !t.tela && !conDatosTendido(t));
         tendidos = vacia >= 0 ? tendidos.map((t, j) => (j === vacia ? fila : t)) : [...tendidos, fila];
         i = vacia >= 0 ? vacia : tendidos.length - 1;
       }
@@ -338,16 +414,24 @@ export default function OrdenCorteForm({
       errorRollo: '',
       metros: metrosDeRollos(rollos, t.metros),
     });
-    setD((x) => ({ ...x, colores: conFilaDeRollo(x.colores, info.tela, info.color ?? '', info.codigo) }));
+    setD((x) => ({ ...x, colores: conFilaDeTela(x.colores, info.tela, info.color ?? '') }));
     return true;
   };
   const quitarRollo = (i, k) => {
     const t = d.tendidos[i];
-    const codigo = infoRollo(t.rollos[k])?.codigo;
     const rollos = t.rollos.filter((_, j) => j !== k);
     cambiarFila('tendidos', i, { rollos, errorRollo: '', metros: rollos.length ? metrosDeRollos(rollos, t.metros) : t.metros });
-    setD((x) => ({ ...x, colores: sinFilaDeRollo(x.colores, codigo) }));
+    // Si era el único rollo de una tela que no pide la ficha, su fila de prendas (sin llenar) también se quita.
+    const quedan = rollos.length > 0 || d.tendidos.some((o, j) => j !== i && o.tela === t.tela && o.color === t.color && o.rollos.length);
+    if (quedan || telasOt.some((f) => telaDeFicha(f)?.referencia === t.tela)) return;
+    setD((x) => {
+      const colores = x.colores.filter((c) => c.tela !== t.tela || (c.color || '') !== (t.color || '') || !sinTallas(c) || c.observacion);
+      return { ...x, colores: colores.length ? colores : [colorVacio()] };
+    });
   };
+  // Rollos con QR de una tela y color: "R-00012, R-00013".
+  const codigosDe = (c) =>
+    d.tendidos.filter((t) => t.tela && t.tela === c.tela && (t.color || '') === (c.color || '')).flatMap((t) => t.rollos.map((r) => infoRollo(r)?.codigo ?? r.id));
   /**
    * Escaneo del QR en "Datos de la orden": registra el rollo en la orden. Su tela (referencia) se
    * agrega sola a las telas de la orden (y como referencia si aún no hay), y el rollo pasa a la fila
@@ -420,7 +504,7 @@ export default function OrdenCorteForm({
       if (i < 0) {
         // Sin fila para esa tela y color: se usa una fila vacía sin tela o se agrega una nueva.
         const fila = { ...tendidoVacio(x.trazos.length), tela: info.tela, color: info.color ?? '' };
-        const vacia = tendidos.findIndex((t) => !t.tela && !t.rollos.length && !t.metros);
+        const vacia = tendidos.findIndex((t) => !t.tela && !conDatosTendido(t));
         tendidos = vacia >= 0 ? tendidos.map((t, j) => (j === vacia ? fila : t)) : [...tendidos, fila];
         i = vacia >= 0 ? vacia : tendidos.length - 1;
       }
@@ -429,7 +513,7 @@ export default function OrdenCorteForm({
         j === i ? { ...t, rollos, nuevoRollo: '', errorRollo: '', metros: metrosDeRollos(rollos, t.metros) } : t,
       );
       // El paso 3 (prendas por color y talla) también queda con la tela y el color del rollo.
-      return { ...x, referencia: x.referencia || info.tela, tendidos, colores: conFilaDeRollo(x.colores, info.tela, info.color ?? '', info.codigo) };
+      return { ...x, referencia: x.referencia || info.tela, tendidos, colores: conFilaDeTela(x.colores, info.tela, info.color ?? '') };
     });
     const metros = info.metros === null || info.metros === undefined ? 'sin metros' : `${formatoNumero(info.metros)} m`;
     setEscaneo({ texto: '', error: '', ok: `${info.codigo} registrado: ${nombreTela(info.tela, info.color)} · ${metros}` });
@@ -480,8 +564,23 @@ export default function OrdenCorteForm({
     sinAnotar: usoRollos.filter((x) => x.uso.abierto).length,
   };
 
-  const totales = totalesPorTalla(d.colores);
-  const resumen = resumenTendido(d.tendidos, d.trazos);
+  // En la hoja de una orden de trabajo, la misma prenda en varias telas (la principal y el forro) cuenta una vez.
+  const totales = ot ? prendasPorTalla(d.colores) : totalesPorTalla(d.colores);
+  // Tallas de la orden: proporción de la ficha, la real y el total de prendas, con lo que se va escribiendo.
+  const tallasFicha = ot ? tallasDeFicha(ot) : [];
+  const escritasAparte = Object.keys({ ...d.tallasReal, ...d.tallasTotal }).filter(
+    (t) => !tallasFicha.some((f) => f.talla === t) && (lleno(d.tallasReal[t]) || lleno(d.tallasTotal[t])),
+  );
+  const tallasHoja = tallasDeHoja(
+    [...tallasFicha, ...escritasAparte.map((talla) => ({ talla, proporcion: '' }))].map((t) => ({
+      ...t,
+      real: d.tallasReal[t.talla],
+      totalReal: d.tallasTotal[t.talla],
+    })),
+    d.colores,
+  );
+  const tendidos = d.tendidos.map((t) => ({ ...t, diferenciaReal: diferenciaEscrita(t) }));
+  const resumen = resumenTendido(tendidos, d.trazos);
   const columnas = d.trazos.length;
   // Agregar un trazo: una columna más en Trazos y una columna "Capas" más en cada tela del tendido.
   const agregarTrazo = () =>
@@ -549,7 +648,11 @@ export default function OrdenCorteForm({
       return;
     }
     const formData = new FormData();
-    formData.append('datos', JSON.stringify({ ...d, cortadorIds: d.cortadorIds.filter(Boolean), ordenTrabajoId: ot?.id ?? null }));
+    // Un largo que llegó de la ficha y no se tendió no cuenta como trazo.
+    const tendido = (k) => d.tendidos.some((t) => Number(t.capas[k]) > 0);
+    const hayCapas = d.trazos.some((_, k) => tendido(k));
+    const trazos = d.trazos.map((t, k) => (hayCapas && t.deFicha && !tendido(k) ? { ...t, largo: '' } : t));
+    formData.append('datos', JSON.stringify({ ...d, trazos, tendidos, cortadorIds: d.cortadorIds.filter(Boolean), ordenTrabajoId: ot?.id ?? null }));
     iniciar(async () => {
       const r = await guardar(formData);
       // La hoja nueva de una orden de trabajo vuelve a la orden de trabajo (ahí se finaliza).
@@ -585,7 +688,7 @@ export default function OrdenCorteForm({
           </h2>
           <p style={{ margin: 0 }}>
             Esta es la hoja de cierre de la orden de trabajo. El <strong>tiempo</strong> y el <strong>personal</strong> salen
-            solos de Trazo, Extendido, Corte y Tiqueteo.
+            solos de sus subprocesos.
             {ordenTrabajo && (
               <> Hasta ahora: <strong>{formatoDuracion(ordenTrabajo.tiempoSegundos)}</strong>
                 {ordenTrabajo.personas?.length > 0 && <> · {ordenTrabajo.personas.map((p) => p.nombre).join(', ')}</>}.</>
@@ -635,24 +738,24 @@ export default function OrdenCorteForm({
           <div className="campo">
             <label htmlFor="referencia">Referencia *</label>
             {/* La referencia es la de la tela (su nombre en mayúscula, ej. JACQUARD), como en el resto de la app. */}
-            <select
+            <Buscador
               id="referencia"
-              value={d.referencia}
+              valor={d.referencia}
               required
-              onChange={(e) => {
-                const ref = e.target.value;
+              placeholder="Escribe o escoge la referencia…"
+              opciones={[...new Set([...(d.referencia ? [d.referencia] : []), ...opciones.telas])]
+                .sort((a, b) => a.localeCompare(b))
+                .map((ref) => ({ valor: ref, texto: ref }))}
+              alEscoger={(ref) => {
                 // La referencia (para el ID de la orden) también queda como tela de la orden.
                 if (ref && !d.telas.includes(ref) && !ponerTelas([ref, ...d.telas])) return;
+                referenciaAMano.current = true;
                 setD((x) => ({ ...x, referencia: ref }));
               }}
-            >
-              <option value="">Selecciona la referencia…</option>
-              {[...new Set([...(d.referencia && !opciones.telas.includes(d.referencia) ? [d.referencia] : []), ...opciones.telas])].map(
-                (ref) => (
-                  <option key={ref} value={ref}>{ref}</option>
-                ),
-              )}
-            </select>
+            />
+            {!inicial && d.referencia && telasOt.some((f) => telaDeFicha(f)?.referencia === d.referencia) && (
+              <div className="nota">Llegó de la ficha técnica.</div>
+            )}
           </div>
           <div className="campo">
             {/* La OP la asigna el sistema al guardar (número consecutivo). */}
@@ -687,19 +790,13 @@ export default function OrdenCorteForm({
                     onClick={() => ponerTelas(d.telas.filter((x) => x !== t))}>✕</button>
                 </span>
               ))}
-              <select
+              <Buscador
                 id="agregarTela"
-                className="celda-select"
-                value=""
-                onChange={(e) => e.target.value && ponerTelas([...d.telas, e.target.value])}
-              >
-                <option value="">{d.telas.length ? '+ Agregar otra tela' : 'Escoge una tela…'}</option>
-                {opciones.telas
-                  .filter((t) => !d.telas.includes(t))
-                  .map((t) => (
-                    <option key={t} value={t}>{t}{sinStockRef(t) ? ' — No hay stock en bodega' : ''}</option>
-                  ))}
-              </select>
+                siempreVacio
+                placeholder={d.telas.length ? '+ Agregar otra tela (escribe el nombre)' : 'Escribe o escoge una tela…'}
+                opciones={opciones.telas.filter((t) => !d.telas.includes(t)).map((t) => ({ valor: t, texto: t, nota: sinStockRef(t) ? 'No hay stock en bodega' : '' }))}
+                alEscoger={(t) => ponerTelas([...d.telas, t])}
+              />
             </div>
             <div className="nota">Una o más telas. En las prendas y en el tendido solo se escogen estas telas y sus colores.</div>
           </div>
@@ -710,6 +807,65 @@ export default function OrdenCorteForm({
               onChange={(e) => cambiar('descripcion', e.target.value)} />
           </div>
         </div>
+        {telasOt.length > 0 && (
+          <div className="telas-ficha">
+            <h3>Telas de la ficha técnica</h3>
+            <div className="tabla-hoja">
+              <table>
+                <thead>
+                  <tr>
+                    <th>En la ficha</th>
+                    <th>En el inventario</th>
+                    <th>Ancho</th>
+                    <th>Largo de trazo</th>
+                    <th>Promedio teórico</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {telasOt.map((t, i) => {
+                    const suya = telaDeFicha(t);
+                    return (
+                      <tr key={i}>
+                        <td><strong>{nombreTela(t.tela, t.color)}</strong></td>
+                        <td>
+                          {t.sigue ? (
+                            <span className="nota">Es parte del nombre de la de arriba</span>
+                          ) : suya ? (
+                            <>
+                              {nombreTela(suya.referencia, suya.color)}
+                              {!d.telas.includes(suya.referencia) && <div className="nota">No está en esta hoja</div>}
+                            </>
+                          ) : t.opciones.length ? (
+                            <>
+                              <span className="texto-aviso">¿Cuál es? Toca la que se usa:</span>
+                              <div className="opciones-tela">
+                                {t.opciones.map((o) => (
+                                  <button key={o.referencia} type="button" className="secundario pequeno"
+                                    onClick={() => setD((x) => conTelasDeFicha(x, [o], x.tendidos.flatMap((f) => f.rollos)))}>
+                                    {nombreTela(o.referencia, o.color)}
+                                    {sinStockColor(o.referencia, o.color) && <small>No hay stock en bodega</small>}
+                                  </button>
+                                ))}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <span className="texto-aviso">No está con ese nombre</span>
+                              <div className="nota">Si es una tela del inventario, agrégala arriba en «Telas de la orden».</div>
+                            </>
+                          )}
+                        </td>
+                        <td>{t.ancho || '—'}</td>
+                        <td>{t.largoTrazo || '—'}</td>
+                        <td>{t.promedioTeorico || '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
         {/* Ingreso de la tela por QR: el rollo del inventario se registra con su tela, color y metros. */}
         <div className="escaneo-orden">
           <div className="campo" style={{ maxWidth: '22rem' }}>
@@ -863,7 +1019,10 @@ export default function OrdenCorteForm({
 
       {/* 2. Prendas por color y talla */}
       <div className="tarjeta">
-        <h2 className="paso"><span>3</span> Prendas a cortar por color y talla</h2>
+        <h2 className="paso"><span>3</span> Prendas a cortar por tela y talla</h2>
+        <p className="nota" style={{ marginTop: 0 }}>
+          Una fila por cada <strong>tela y color</strong>, no por rollo: si la tela tiene varios rollos con su QR, se anota una sola vez.
+        </p>
         <div className="tabla-hoja">
           <table>
             <thead>
@@ -892,17 +1051,20 @@ export default function OrdenCorteForm({
                   </td>
                   <td>
                     {/* Solo los colores guardados para esa tela en Telas. */}
-                    <select className="celda-select" value={c.color} aria-label={`Color de la fila ${i + 1}`} disabled={!c.tela}
-                      onChange={(e) => cambiarFila('colores', i, { color: e.target.value })}>
-                      <option value="">{c.tela ? 'Color…' : '—'}</option>
-                      {[...coloresDe(c.tela), ...(c.color && !coloresDe(c.tela).includes(c.color) ? [c.color] : [])].map((col) => (
-                        <option key={col || '(sin color)'} value={col}>{col || '(sin color)'}{sinStockColor(c.tela, col) ? SIN_STOCK : ''}</option>
-                      ))}
-                    </select>
-                    {c.tela && c.color && !c.rollo && sinStockColor(c.tela, c.color) && !conRollosEnHoja(c.tela) && (
+                    <Buscador className="celda-select" valor={c.color} aria-label={`Color de la fila ${i + 1}`} disabled={!c.tela}
+                      placeholder={c.tela ? 'Color…' : '—'} vacio="Esa tela no tiene ese color"
+                      opciones={[...new Set([...coloresDe(c.tela), ...(c.color ? [c.color] : [])])].map((col) => ({
+                        valor: col,
+                        texto: col || '(sin color)',
+                        nota: sinStockColor(c.tela, col) ? 'No hay stock en bodega' : '',
+                      }))}
+                      alEscoger={(color) => cambiarFila('colores', i, { color })} />
+                    {c.tela && c.color && !codigosDe(c).length && sinStockColor(c.tela, c.color) && !conRollosEnHoja(c.tela) && (
                       <span className="aviso-stock">⚠ No hay stock en bodega</span>
                     )}
-                    {c.rollo && <div className="nota">Rollo {c.rollo}</div>}
+                    {codigosDe(c).length > 0 && (
+                      <div className="nota">{codigosDe(c).length === 1 ? 'Rollo' : `${codigosDe(c).length} rollos:`} {codigosDe(c).join(', ')}</div>
+                    )}
                   </td>
                   {TALLAS_CORTE.map((t) => (
                     <td key={t}>
@@ -925,7 +1087,12 @@ export default function OrdenCorteForm({
             {d.colores.length > 1 && (
               <tfoot>
                 <tr>
-                  <th colSpan={2}>Total</th>
+                  <th colSpan={2}>
+                    {ot ? 'Total de prendas' : 'Total'}
+                    {ot && new Set(d.colores.filter((c) => !sinTallas(c)).map((c) => c.tela)).size > 1 && (
+                      <div className="nota">La misma prenda en varias telas se cuenta una vez</div>
+                    )}
+                  </th>
                   {TALLAS_CORTE.map((t) => <th key={t} className="num">{totales.porTalla[t] || ''}</th>)}
                   <th className="num">{formatoNumero(totales.total)}</th>
                   <th colSpan={2}></th>
@@ -937,41 +1104,65 @@ export default function OrdenCorteForm({
         <button type="button" className="secundario pequeno" onClick={() => cambiar('colores', [...d.colores, colorVacio(d.telas.length === 1 ? d.telas[0] : '')])}>
           + Agregar color
         </button>
-        <span className="nota" style={{ marginLeft: '.75rem' }}>Total de prendas: <strong>{formatoNumero(totales.total)}</strong></span>
+        {!ot && <span className="nota" style={{ marginLeft: '.75rem' }}>Total de prendas: <strong>{formatoNumero(totales.total)}</strong></span>}
 
-        {/* Fila REAL de las tallas de la ficha técnica: la escribe el encargado de cortes y pasa sola a la ficha. */}
+        {/* Lo real de cada talla: lo escribe el encargado de cortes y pasa solo a la ficha técnica. */}
         {ot && (
           <>
-            <h3 style={{ marginBottom: '.3rem' }}>Proporción real por talla</h3>
+            <h3 style={{ marginBottom: '.3rem' }}>Proporción y total de prendas por talla</h3>
             <p className="nota" style={{ marginTop: 0 }}>
-              La proporción es la que puso Diseño en la ficha técnica. Escribe abajo la <strong>real</strong>: queda en la ficha de la OP {ot.op}.
+              Si <strong>no escribes</strong> nada es porque salió lo que está en gris: la proporción de la ficha y su total. Escribe solo lo que
+              salió distinto; queda en la ficha de la OP {ot.op}.
             </p>
             <div className="tabla-hoja">
-              <table>
+              <table className="tabla-tallas">
                 <thead>
                   <tr>
                     <th>Tallas</th>
-                    {tallasDeFicha(ot).map((t) => <th key={t.talla} className="num">{t.talla}</th>)}
+                    {tallasHoja.filas.map((t) => <th key={t.talla} className="num">{t.talla}</th>)}
+                    <th className="num">Total</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
                     <th>Proporción</th>
-                    {tallasDeFicha(ot).map((t) => <td key={t.talla} className="num">{t.proporcion || '—'}</td>)}
+                    {tallasHoja.filas.map((t) => <td key={t.talla} className="num">{t.proporcion || '—'}</td>)}
+                    <td></td>
                   </tr>
                   <tr>
-                    <th>Real</th>
-                    {tallasDeFicha(ot).map((t) => (
+                    <th>Proporción real</th>
+                    {tallasHoja.filas.map((t) => (
                       <td key={t.talla}>
-                        <input className="celda-num" maxLength={20} inputMode="decimal" value={d.tallasReal?.[t.talla] ?? ''}
-                          aria-label={`Real de la talla ${t.talla}`}
+                        <input className="celda-num con-cuenta" maxLength={20} inputMode="text" autoComplete="off" value={d.tallasReal[t.talla] ?? ''}
+                          placeholder={t.proporcion}
+                          aria-label={`Proporción real de la talla ${t.talla}`}
                           onChange={(e) => cambiar('tallasReal', { ...d.tallasReal, [t.talla]: e.target.value })} />
                       </td>
                     ))}
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th>Total de prendas</th>
+                    {tallasHoja.filas.map((t) => (
+                      <td key={t.talla}>
+                        <CampoNumero entero className="celda-num con-cuenta" min="0" value={d.tallasTotal[t.talla] ?? ''}
+                          placeholder={t.sugerido === null ? '' : escribirNumero(t.sugerido)}
+                          aria-label={`Total de prendas de la talla ${t.talla}`}
+                          alCambiar={(v) => cambiar('tallasTotal', { ...d.tallasTotal, [t.talla]: v })} />
+                      </td>
+                    ))}
+                    <td className="num"><strong>{tallasHoja.total === null ? '—' : formatoNumero(tallasHoja.total)}</strong></td>
                   </tr>
                 </tbody>
               </table>
             </div>
+            <p className="nota">
+              {tallasHoja.origen === 'PRENDAS'
+                ? 'El total en gris es el de la tabla de arriba (prendas por tela y talla).'
+                : tallasHoja.origen === 'PROPORCION'
+                  ? 'El total en gris es el de la proporción.'
+                  : tallasHoja.filas.some((t) => t.total === null) && 'La proporción de esta ficha no dice cuántas prendas son (1/2, 1, 2…): escribe el total de cada talla, o llena la tabla de arriba.'}
+            </p>
           </>
         )}
       </div>
@@ -1000,13 +1191,18 @@ export default function OrdenCorteForm({
                   <td key={k}>
                     <CampoNumero className="celda-num" min="0.01" value={d.trazos[k].largo}
                       aria-label={`Largo del trazo ${k + 1} en metros`} placeholder="m"
-                      alCambiar={(v) => cambiarFila('trazos', k, { largo: v })} />
+                      alCambiar={(v) => cambiarFila('trazos', k, { largo: v, deFicha: false })} />
                   </td>
                 ))}
               </tr>
             </tbody>
           </table>
         </div>
+        {d.trazos.some((t) => t.deFicha) && (
+          <p className="nota">
+            De la ficha técnica: {largosDeFicha(ot).map((x) => `${escribirNumero(x.largo)} m (${x.telas.join(', ')})`).join(' · ')}. Cámbialo si el trazo quedó distinto.
+          </p>
+        )}
         {botonesTrazo}
       </div>
 
@@ -1017,10 +1213,10 @@ export default function OrdenCorteForm({
           Una fila por cada tela: primero escoge la <strong>tela</strong> (solo salen las telas de la orden); luego en <strong>Rollos</strong> agrega uno
           por uno sus rollos (escribe o escanea el QR, ej. R-00012) y sus metros <strong>se van sumando</strong> solos en Metros; después
           llena el resto (color, capas de cada trazo, retazo y, si hubo, sesgos). Abajo anotas <strong>cuánto se usó de cada rollo</strong>.
-          <strong> Metros extendidos</strong> = capas × largo del trazo. <strong>Sobrante/faltante</strong> = extendidos + retazo + sesgos − metros
-          (negativo: sobró tela; positivo: faltó).
+          <strong> Metros extendidos</strong> (capas × largo del trazo) y <strong>sobrante/faltante</strong> (extendidos + retazo + sesgos − metros)
+          se calculan solos y salen en gris; si lo real fue distinto, <strong>escríbelo encima</strong>.
         </p>
-        <div className="tabla-hoja">
+        <div className="tabla-hoja tabla-tendido">
           <table>
             <thead>
               <tr>
@@ -1031,7 +1227,7 @@ export default function OrdenCorteForm({
                 {Array.from({ length: columnas }, (_, k) => (
                   <th key={k} className="num">
                     Capas T{k + 1}
-                    {d.trazos[k].largo && <div className="nota">{d.trazos[k].largo} m</div>}
+                    {d.trazos[k].largo && <div className="nota">{escribirNumero(d.trazos[k].largo)} m</div>}
                   </th>
                 ))}
                 <th className="num">Retazo</th>
@@ -1042,21 +1238,36 @@ export default function OrdenCorteForm({
               </tr>
             </thead>
             <tbody>
-              {d.tendidos.map((t, i) => {
+              {tendidos.map((t, i) => {
                 const dif = sobranteFaltante(t, d.trazos);
+                // Lo que da la cuenta, para mostrarlo en gris mientras no lo escriban a mano.
+                const cuenta = lleno(t.metros) ? diferenciaCalculada(t, d.trazos) : null;
+                const extendidos = metrosExtendidos(t.capas, d.trazos);
                 const conRollos = t.rollos.length > 0;
                 const sugeridos = rollosParaTela(t);
                 return (
                   <tr key={i}>
                     <td>
-                      <select
+                      <Buscador
                         className="celda-select"
-                        value={t.tela ? `${t.tela}|${t.color}` : ''}
+                        valor={t.tela ? `${t.tela}|${t.color}` : ''}
                         disabled={!d.telas.length}
                         aria-label={`Tela ${i + 1}`}
-                        onChange={(e) => {
+                        placeholder={d.telas.length ? 'Escribe o escoge…' : 'Escoge las telas arriba'}
+                        opciones={[
+                          ...telasDeOrden,
+                          // La tela que ya tenía la fila (orden vieja), aunque no esté en la lista.
+                          ...(t.tela && !telasDeOrden.some((x) => x.referencia === t.tela && x.color === t.color)
+                            ? [{ referencia: t.tela, color: t.color }]
+                            : []),
+                        ].map((x) => ({
+                          valor: `${x.referencia}|${x.color}`,
+                          texto: nombreTela(x.referencia, x.color),
+                          nota: sinStockColor(x.referencia, x.color) ? 'No hay stock en bodega' : '',
+                        }))}
+                        alEscoger={(valor) => {
                           // Tela = referencia + color. Si se cambia, se quitan los rollos que eran de otra tela.
-                          const [tela = '', color = ''] = e.target.value.split('|');
+                          const [tela = '', color = ''] = valor.split('|');
                           const rollos = t.rollos.filter((x) => {
                             const info = infoRollo(x);
                             return info && mismaTela(info, { tela, color });
@@ -1069,20 +1280,7 @@ export default function OrdenCorteForm({
                             metros: rollos.length ? metrosDeRollos(rollos, t.metros) : rollos.length < t.rollos.length ? '' : t.metros,
                           });
                         }}
-                      >
-                        <option value="">{d.telas.length ? 'Selecciona…' : 'Escoge las telas arriba'}</option>
-                        {[
-                          ...telasDeOrden,
-                          // La tela que ya tenía la fila (orden vieja), aunque no esté en la lista.
-                          ...(t.tela && !telasDeOrden.some((x) => x.referencia === t.tela && x.color === t.color)
-                            ? [{ referencia: t.tela, color: t.color }]
-                            : []),
-                        ].map((x) => (
-                          <option key={`${x.referencia}|${x.color}`} value={`${x.referencia}|${x.color}`}>
-                            {nombreTela(x.referencia, x.color)}{sinStockColor(x.referencia, x.color) ? SIN_STOCK : ''}
-                          </option>
-                        ))}
-                      </select>
+                      />
                       {t.tela && !t.rollos.length && sinStockColor(t.tela, t.color) && (
                         <span className="aviso-stock">⚠ No hay stock en bodega</span>
                       )}
@@ -1173,10 +1371,33 @@ export default function OrdenCorteForm({
                       <CampoNumero className="celda-num" min="0" value={t.sesgo ?? ''}
                         aria-label={`Sesgos de la tela ${i + 1} (opcional)`} alCambiar={(v) => cambiarFila('tendidos', i, { sesgo: v })} />
                     </td>
-                    <td className="num"><strong>{formatoNumero(metrosExtendidos(t.capas, d.trazos))}</strong></td>
-                    <td className={`num ${dif > 0 ? 'texto-error' : ''}`}>
-                      {dif === null ? '—' : <strong>{formatoNumero(dif)}</strong>}
-                      {dif !== null && <div className="nota">{textoDiferencia(dif, formatoNumero)}</div>}
+                    <td>
+                      <CampoNumero className="celda-num ancha con-cuenta" min="0" value={t.extendidosReal} placeholder={escribirNumero(extendidos)}
+                        aria-label={`Metros extendidos reales de la tela ${i + 1}`}
+                        alCambiar={(v) => cambiarFila('tendidos', i, { extendidosReal: v })} />
+                      <div className="nota">{lleno(t.extendidosReal) ? `a mano · la cuenta da ${formatoNumero(extendidos)}` : 'calculado'}</div>
+                    </td>
+                    <td className="celda-diferencia">
+                      {/* Escribir en una borra la otra: o sobró o faltó. */}
+                      <label>
+                        Sobran
+                        <CampoNumero className="celda-num con-cuenta" min="0" value={t.sobranReal}
+                          placeholder={t.diferenciaReal === null && cuenta < 0 ? escribirNumero(-cuenta) : ''}
+                          aria-label={`Metros que sobran de la tela ${i + 1}`}
+                          alCambiar={(v) => cambiarFila('tendidos', i, { sobranReal: v, faltanReal: '' })} />
+                      </label>
+                      <label className="texto-error">
+                        Faltan
+                        <CampoNumero className="celda-num con-cuenta" min="0" value={t.faltanReal}
+                          placeholder={t.diferenciaReal === null && cuenta > 0 ? escribirNumero(cuenta) : ''}
+                          aria-label={`Metros que faltan de la tela ${i + 1}`}
+                          alCambiar={(v) => cambiarFila('tendidos', i, { faltanReal: v, sobranReal: '' })} />
+                      </label>
+                      {t.diferenciaReal !== null ? (
+                        <div className="nota">a mano{cuenta === null ? '' : ` · la cuenta da: ${textoDiferencia(cuenta, formatoNumero).toLowerCase()}`}</div>
+                      ) : (
+                        dif !== null && <div className="nota">{dif === 0 ? 'Exacto' : 'calculado'}</div>
+                      )}
                     </td>
                     <td>
                       <button type="button" className="peligro pequeno" title="Quitar tela" onClick={() => quitarFila('tendidos', i)}>✕</button>

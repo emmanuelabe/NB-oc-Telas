@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requerirRol } from '@/lib/auth';
 import { textoTiempo, MINUTOS } from '@/modules/reportes/comun';
 import { formatoNumero } from '@/lib/formato';
-import { SUBPROCESOS, NOMBRE_SUBPROCESO, duracionCorta } from '@/lib/trabajo';
+import { NOMBRE_SUBPROCESO, duracionCorta } from '@/lib/trabajo';
 import { atajosPeriodo, leerPeriodo } from '@/modules/reportes/llegadas';
 import { reporteTiemposCorte } from '@/modules/reportes/tiempos-corte';
 
@@ -21,7 +21,7 @@ export default async function TiemposCortePage({ searchParams }) {
   await requerirRol('ADMIN', 'CORTE');
   const sp = await searchParams;
   const periodo = leerPeriodo(sp);
-  const { cortadores, ordenes, promedio, totales } = await reporteTiemposCorte(periodo);
+  const { tipos, cortadores, ordenes, promedio, totales } = await reporteTiemposCorte(periodo);
   const consultaDe = (desde, hasta) => new URLSearchParams({ desde, hasta }).toString();
   const consulta = consultaDe(periodo.desde, periodo.hasta);
 
@@ -79,13 +79,13 @@ export default async function TiemposCortePage({ searchParams }) {
             <table className="tabla-apilable">
               <thead>
                 <tr>
-                  {SUBPROCESOS.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
+                  {tipos.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
                   <th scope="col" className="num">Total por prenda</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  {SUBPROCESOS.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enMinutos(promedio.porTipo[t])}</td>)}
+                  {tipos.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enMinutos(promedio.porTipo[t])}</td>)}
                   <td data-label="Total por prenda" className="num"><strong>{enMinutos(promedio.total)}</strong></td>
                 </tr>
               </tbody>
@@ -110,7 +110,7 @@ export default async function TiemposCortePage({ searchParams }) {
               <thead>
                 <tr>
                   <th scope="col">Persona</th>
-                  {SUBPROCESOS.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
+                  {tipos.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
                   <th scope="col" className="num">Total</th>
                   <th scope="col" className="num">Días</th>
                   <th scope="col" className="num">Promedio por día</th>
@@ -121,7 +121,7 @@ export default async function TiemposCortePage({ searchParams }) {
                 {cortadores.map((c) => (
                   <tr key={c.id}>
                     <td data-label="Persona"><Link href={`/corte/tiempos/persona?${new URLSearchParams({ id: String(c.id), desde: periodo.desde, hasta: periodo.hasta })}`}>{c.nombre}</Link><br /><span className="ayuda">{c.cargo}</span></td>
-                    {SUBPROCESOS.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enHoras(c[t])}</td>)}
+                    {tipos.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enHoras(c[t])}</td>)}
                     <td data-label="Total" className="num"><strong>{enHoras(c.total)}</strong></td>
                     <td data-label="Días" className="num">{c.dias}</td>
                     <td data-label="Promedio por día" className="num">{enHoras(c.promedioDia)}</td>
@@ -147,7 +147,7 @@ export default async function TiemposCortePage({ searchParams }) {
               <thead>
                 <tr>
                   <th scope="col">OP</th>
-                  {SUBPROCESOS.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
+                  {tipos.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
                   <th scope="col" className="num">Horas-persona</th>
                   <th scope="col" className="num">De principio a fin</th>
                   <th scope="col" className="num">Prendas</th>
@@ -161,7 +161,7 @@ export default async function TiemposCortePage({ searchParams }) {
                       <Link href={`/corte/trabajo/${o.id}`}>{o.op} · {o.referencia}</Link>
                       <br /><span className="ayuda">{o.estado}</span>
                     </td>
-                    {SUBPROCESOS.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enHoras(o[t])}</td>)}
+                    {tipos.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enHoras(o[t])}</td>)}
                     <td data-label="Horas-persona" className="num">{enHoras(o.horasPersona)}</td>
                     <td data-label="De principio a fin" className="num">{enHoras(o.principioAFin)}</td>
                     <td data-label="Prendas" className="num">

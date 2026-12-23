@@ -21,10 +21,11 @@ const enteroOpc = (mensaje) =>
 const colorSchema = z.object({
   // Tela (una de las telas de la orden) y uno de sus colores guardados en Telas.
   tela: texto(150, 'La tela es muy larga').pipe(z.string().min(1, 'Escoge la tela')),
-  color: texto(80, 'El color es muy largo').pipe(z.string().min(1, 'Escoge el color')),
+  // (vacío solo si esa tela no tiene color: se revisa contra el catálogo al guardar).
+  color: texto(80, 'El color es muy largo'),
   tallas: z.object(Object.fromEntries(TALLAS_CORTE.map((t) => [t, enteroOpc(`Cantidad no válida en talla ${t}`)]))),
   observacion: textoOpc(300, 'La observación es muy larga'),
-  // Código del rollo escaneado del que salió la fila (ej. R-00029), si salió de uno.
+  // Código del rollo de la fila: solo en hojas viejas (ahora la fila es de la tela, con todos sus rollos).
   rollo: textoOpc(20, 'El código del rollo es muy largo'),
 });
 
@@ -60,6 +61,9 @@ const tendidoSchema = z.object({
   retazo: numOpc('Retazo no válido'),
   // Sesgos (opcional): metros de tela que se usaron en sesgos.
   sesgo: numOpc('Sesgos no válidos'),
+  // Escritos a mano (vacíos = los que calcula la app). La diferencia va negativa si sobró y positiva si faltó.
+  extendidosReal: numOpc('Metros extendidos no válidos', 99999999),
+  diferenciaReal: z.preprocess(vacioANull, z.number({ invalid_type_error: 'Sobrante o faltante no válido' }).min(-99999999, 'Sobrante no válido').max(99999999, 'Faltante no válido').nullable()),
 });
 
 export const ordenCorteSchema = z
@@ -106,7 +110,15 @@ export const ordenCorteSchema = z
         (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}),
         z.record(z.string().max(20), z.preprocess((x) => String(x ?? '').trim(), z.string().max(20, 'La fila REAL de una talla es muy larga'))),
       )
-      .refine((r) => Object.keys(r).length <= 20, 'Demasiadas tallas en la fila REAL')
+      .refine((r) => Object.keys(r).length <= 30, 'Demasiadas tallas en la fila REAL')
+      .default({}),
+    // Total de prendas que salieron de cada talla (vacío = el de la tabla de prendas o el de la proporción).
+    tallasTotal: z
+      .preprocess(
+        (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}),
+        z.record(z.string().max(20), enteroOpc('Total de prendas de una talla no válido')),
+      )
+      .refine((r) => Object.keys(r).length <= 30, 'Demasiadas tallas en el total de prendas')
       .default({}),
     // Cortadores de la orden (pueden ser varios).
     cortadorIds: z.preprocess(
