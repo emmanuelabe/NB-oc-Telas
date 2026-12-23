@@ -8,7 +8,7 @@
 //   imprime, pero no sale en pendientes.
 // - Diseño cambió el Excel:
 //   · si la orden está PENDIENTE, EN_PROCESO o HISTORICA se actualiza con lo nuevo; una HISTORICA vuelve a
-//     PENDIENTE (si Diseño la volvió a tocar es porque se va a cortar);
+//     PENDIENTE solo si le cambió algún dato, no si apenas la abrió o la guardó (decisión de Emmanuel);
 //   · manda el Excel: sus tallas reemplazan las que se hayan editado en la página (decisión de Emmanuel);
 //   · si ya está EN_PROCESO, además se avisa a Corte qué cambió. Los tiempos, los rollos y la hoja de corte
 //     no se tocan;
@@ -219,8 +219,9 @@ async function importarUnaVez(db, { archivo, modificado, hash, leido, historico 
   }
 
   const enProceso = existente.estado === 'EN_PROCESO';
-  // Una histórica que Diseño volvió a tocar pasa a pendientes (no si solo se releyó a la fuerza).
-  const estado = existente.estado === 'HISTORICA' && !historico && existente.archivoHash !== hash ? 'PENDIENTE' : existente.estado;
+  // Una histórica a la que Diseño le cambió algún dato pasa a pendientes (abrirla o guardarla igual no basta,
+  // aunque cambie la huella del archivo; tampoco si solo se releyó a la fuerza).
+  const estado = existente.estado === 'HISTORICA' && !historico && existente.archivoHash !== hash && cambios.length ? 'PENDIENTE' : existente.estado;
   // Con la orden en proceso se avisa a Corte; si no cambió nada de la ficha, un aviso que ya estaba se deja igual.
   const aviso = !enProceso ? { cambioDisenoEn: null } : cambios.length ? { cambioDisenoEn: new Date() } : {};
   try {
@@ -229,7 +230,7 @@ async function importarUnaVez(db, { archivo, modificado, hash, leido, historico 
     if (e?.code === 'P2002') return { accion: 'error', error: `Ya hay otra orden u hoja de corte con la OP ${d.op} y la referencia ${d.referencia}` };
     throw e;
   }
-  return { accion: cambios.length || estado !== existente.estado ? 'actualizada' : 'igual', id: existente.id, estado };
+  return { accion: cambios.length ? 'actualizada' : 'igual', id: existente.id, estado };
 }
 
 /** Lo que ya hay importado de la carpeta: Map(archivo → { modificado: ms, hash }). */
