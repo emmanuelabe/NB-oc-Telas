@@ -9,7 +9,8 @@ import { fichaParaImprimir, datosEditorTallas } from '@/lib/ficha';
 import { obtenerOrdenTrabajo, cambiosDeFicha, ocupacionPersonal, tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
 import { obtenerOrdenCorte, entradasDeHoja } from '@/modules/ordenes-corte/service';
 import { listarCortadores } from '@/modules/cortadores/service';
-import { iniciarOrdenTrabajoAction, anularOrdenTrabajoAction, mandarAPendientesAction } from '@/modules/ordenes-trabajo/actions';
+import { anularOrdenTrabajoAction, mandarAPendientesAction } from '@/modules/ordenes-trabajo/actions';
+import BotonIniciar from '../BotonIniciar';
 import { ResumenVivo } from '../TiempoVivo';
 import Subproceso from './Subproceso';
 import AgregarSubproceso from './AgregarSubproceso';
@@ -122,10 +123,7 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
             Al iniciarla sale de pendientes y se abre el
             Trazo. Después del Trazo se abren Extendido, Corte y Tiqueteo.
           </p>
-          <form action={iniciarOrdenTrabajoAction}>
-            <input type="hidden" name="id" value={o.id} />
-            <button type="submit" className="grande">▶ Iniciar orden de trabajo</button>
-          </form>
+          <BotonIniciar orden={{ id: o.id, op: o.op, referencia: o.referencia }} className="grande">▶ Iniciar orden de trabajo</BotonIniciar>
         </div>
       )}
 

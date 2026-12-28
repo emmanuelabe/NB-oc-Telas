@@ -13,8 +13,8 @@ import {
   resumenTiempos,
 } from '@/lib/trabajo';
 import { tableroTrabajo } from '@/modules/ordenes-trabajo/service';
-import { iniciarOrdenTrabajoAction } from '@/modules/ordenes-trabajo/actions';
 import TiempoVivo from './TiempoVivo';
+import BotonIniciar from './BotonIniciar';
 import { existenciasTelas } from '@/modules/inventario/service';
 import { telaParaOrden, resumenStock, TEXTO_STOCK } from '@/lib/stock-tela';
 
@@ -151,10 +151,7 @@ export default async function TableroTrabajoPage({ searchParams }) {
                   <td className="celda-accion">
                     <div className="acciones-fila">
                       <Link href={`/corte/trabajo/${o.id}`} className="boton secundario pequeno">Ver ficha</Link>
-                      <form action={iniciarOrdenTrabajoAction}>
-                        <input type="hidden" name="id" value={o.id} />
-                        <button type="submit" className="pequeno">▶ Iniciar</button>
-                      </form>
+                      <BotonIniciar orden={{ id: o.id, op: o.op, referencia: o.referencia }} className="pequeno">▶ Iniciar</BotonIniciar>
                     </div>
                   </td>
                 </tr>
