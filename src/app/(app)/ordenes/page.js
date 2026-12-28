@@ -136,7 +136,12 @@ export default async function OrdenesPage({ searchParams }) {
                   <td data-label="Fecha entrada" className="sin-corte">{o.fechaProgramada ?? '—'}</td>
                   <td data-label="Proveedor">{o.proveedor.nombre}</td>
                   <td data-label="Telas">{o.detalles.map((d) => d.referencia).join(', ')}</td>
-                  <td data-label="Valor total" className="num">{formatoMoneda(o.valorTotal)}</td>
+                  <td data-label="Valor total" className="num">
+                    {formatoMoneda(o.valorTotal)}
+                    {o.valorAPagar !== null && ['RECIBIDA', 'RECIBIDA_PARCIAL'].includes(o.estado) && o.valorAPagar !== o.valorTotal && (
+                      <span className="a-pagar">A pagar {formatoMoneda(o.valorAPagar)}</span>
+                    )}
+                  </td>
                   <td data-label="Estado"><EtiquetaEstado estado={o.estado} movimiento={o.ultimoMovimiento} /></td>
                   <td className="celda-ver"><Link href={`/ordenes/${o.id}`}>Ver</Link></td>
                 </tr>

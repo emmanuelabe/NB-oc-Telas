@@ -429,6 +429,8 @@ model OrdenCompra {
   estado        EstadoOrden          @default(PENDIENTE)
   observaciones String?
   valorTotal    Decimal              @map("valor_total") @db.Decimal(14, 2) // digitado a mano
+  facturaNumero String?              @map("factura_numero") @db.VarChar(60)
+  facturaValor  Decimal?             @map("factura_valor") @db.Decimal(14, 2) // lo que dice la factura (dato guardado; el precio se calcula con lo recibido)
   proveedor     Proveedor            @relation(fields: [proveedorId], references: [id])
   detalles      OrdenCompraDetalle[]
   recepcion     Recepcion?

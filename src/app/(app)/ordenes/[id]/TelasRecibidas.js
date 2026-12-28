@@ -20,7 +20,7 @@ export default function TelasRecibidas({ telas, respuestas, alResponder }) {
   return (
     <div className="devolucion" style={{ marginBottom: '1rem' }}>
       <h3>¿Qué pasó con cada tela?</h3>
-      <p className="nota" style={{ marginTop: 0 }}>Solo se pagan y entran al inventario las telas que se quedan.</p>
+      <p className="nota" style={{ marginTop: 0 }}>Solo se pagan y entran al inventario las telas que se quedan, por los metros que llegaron.</p>
       {telas.map((t, i) => {
         const { decision = '', motivo = '' } = respuestas[t.id] ?? {};
         const { llegados } = metrosRollos(t.rollos);
@@ -76,7 +76,7 @@ export default function TelasRecibidas({ telas, respuestas, alResponder }) {
             {decision && (
               <div className="nota">
                 Se paga: <strong>{formatoMoneda(lineas[i].valor)}</strong>
-                {lineas[i].incompleta && ` (llegó incompleta: solo los ${formatoNumero(lineas[i].metros)} m que se quedan)`}
+                {lineas[i].seQueda && ` (${formatoNumero(lineas[i].metros)} m recibidos)`}
               </div>
             )}
           </div>

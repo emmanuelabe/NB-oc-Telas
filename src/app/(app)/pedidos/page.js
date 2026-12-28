@@ -80,7 +80,7 @@ function FilaPedido({ pedido, estado, pagina }) {
       <td data-label="Metros" className="num">{formatoNumero(metros)} m</td>
       <td data-label="Valor" className="num">
         {formatoMoneda(pedido.valorTotal)}
-        {estado === 'RECIBIDA_PARCIAL' && pedido.valorAPagar !== null && (
+        {(estado === 'RECIBIDA' || estado === 'RECIBIDA_PARCIAL') && pedido.valorAPagar !== null && pedido.valorAPagar !== pedido.valorTotal && (
           <span className="a-pagar">A pagar {formatoMoneda(pedido.valorAPagar)}</span>
         )}
       </td>
