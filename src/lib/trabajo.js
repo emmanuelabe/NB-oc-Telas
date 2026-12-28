@@ -5,16 +5,30 @@
 // - Cada persona que trabaja en un subproceso tiene "tramos": desde que empieza hasta que para.
 // - Tiempo del subproceso = el tiempo en que hubo AL MENOS una persona trabajando (si dos personas
 //   trabajan a la vez, esa hora cuenta una vez). Horas-persona = la suma de los tramos de todos.
-// - Suma de los 4 = tiempo de Trazo + Extendido + Corte + Tiqueteo.
+// - Suma de los subprocesos = tiempo de Trazo + Extendido + Corte + Tiqueteo (y Corte cenefa, si la orden lo lleva).
 // - De principio a fin = desde que empezó el primer tramo hasta que terminó el último.
 
-/** Subprocesos en su orden. Trazo va primero; los otros tres se abren cuando Trazo termina. */
-export const SUBPROCESOS = ['TRAZO', 'EXTENDIDO', 'CORTE', 'TIQUETEO'];
+/** Subprocesos en su orden. Trazo va primero; los demás se abren cuando Trazo termina. */
+export const SUBPROCESOS = ['TRAZO', 'EXTENDIDO', 'CORTE', 'CORTE_CENEFA', 'TIQUETEO'];
+
+/** Los que no llevan todas las órdenes: los agrega el administrador de cortes si la referencia los necesita. */
+export const SUBPROCESOS_OPCIONALES = ['CORTE_CENEFA'];
+/** Los de todas las órdenes de trabajo. */
+export const SUBPROCESOS_FIJOS = SUBPROCESOS.filter((t) => !SUBPROCESOS_OPCIONALES.includes(t));
+
+/** Subprocesos que lleva una orden (o varias juntas), en su orden: los de siempre y los que le agregaron. */
+export const subprocesosDe = (subprocesos = []) =>
+  SUBPROCESOS.filter((t) => SUBPROCESOS_FIJOS.includes(t) || subprocesos.some((s) => s.tipo === t));
+
+/** "Trazo, Extendido, Corte y Tiqueteo" */
+export const nombresSubprocesos = (tipos) =>
+  new Intl.ListFormat('es', { type: 'conjunction' }).format(tipos.map((t) => NOMBRE_SUBPROCESO[t]));
 
 export const NOMBRE_SUBPROCESO = {
   TRAZO: 'Trazo',
   EXTENDIDO: 'Extendido',
   CORTE: 'Corte',
+  CORTE_CENEFA: 'Corte cenefa',
   TIQUETEO: 'Tiqueteo',
 };
 
@@ -23,6 +37,7 @@ export const QUE_HACE = {
   TRAZO: 'Traza los moldes de la referencia que manda Diseño',
   EXTENDIDO: 'Extiende las telas que pide la referencia',
   CORTE: 'Corta a medida los trazos',
+  CORTE_CENEFA: 'Corta las cenefas de la referencia',
   TIQUETEO: 'Enumera las piezas de cada prenda para no mezclarlas',
 };
 
@@ -106,7 +121,7 @@ export const trazoTerminado = (subprocesos = []) => Boolean(subprocesos.find((s)
 
 /**
  * ¿Se puede iniciar (o continuar) este subproceso? Solo con la orden en proceso; Trazo siempre va
- * primero y los otros tres esperan a que Trazo termine.
+ * primero y los demás esperan a que Trazo termine.
  */
 export function puedeTrabajar(estadoOrden, tipo, subprocesos = []) {
   if (estadoOrden !== 'EN_PROCESO') return { ok: false, motivo: 'La orden de trabajo no está en proceso' };
@@ -159,12 +174,12 @@ export function resumenTiempos(subprocesos = [], ahora = Date.now()) {
 
 /**
  * Tiempos de la orden para el reporte: una fila por subproceso con quiénes lo hicieron (y cuánto
- * trabajó cada uno), cuándo empezó y terminó y cuánto duró; más el total (suma de los 4) y de
+ * trabajó cada uno), cuándo empezó y terminó y cuánto duró; más el total (la suma de todos) y de
  * principio a fin. -> { filas: [{ tipo, nombre, personas, inicio, fin, segundos }], suma, principioAFin, horasPersona }
  */
 export function tiemposDeLaOrden(subprocesos = [], ahora = Date.now()) {
   const r = resumenTiempos(subprocesos, ahora);
-  const filas = SUBPROCESOS.map((tipo) => {
+  const filas = subprocesosDe(subprocesos).map((tipo) => {
     const sub = subprocesos.find((s) => s.tipo === tipo) ?? { tipo, tramos: [] };
     const tramos = sub.tramos ?? [];
     const inicios = tramos.map((t) => ms(t.inicio));

@@ -5,7 +5,6 @@ import { formatoFechaHora } from '@/lib/formato';
 import { formatoDuracion } from '@/lib/corte';
 import { textoSalida } from '@/lib/jornada';
 import {
-  SUBPROCESOS,
   NOMBRE_SUBPROCESO,
   ESTADOS_SUBPROCESO,
   estadoSubproceso,
@@ -95,8 +94,8 @@ export default async function TableroTrabajoPage({ searchParams }) {
               {o.cambioDisenoEn && <span className="etiqueta ficha-cambiada">Diseño cambió la ficha</span>}
               {o.descripcion && <div className="nota recorte">{o.descripcion}</div>}
               <ul className="pasos-trabajo">
-                {SUBPROCESOS.map((tipo) => {
-                  const s = o.subprocesos.find((x) => x.tipo === tipo);
+                {o.subprocesos.map((s) => {
+                  const { tipo } = s;
                   const estado = estadoSubproceso(s, o.subprocesos);
                   const activos = personasActivas(s);
                   return (

@@ -22,12 +22,13 @@ const insumoSchema = z.object({
   porTalla: celda(300).optional(),
 });
 
-// Fila de la tabla de tallas: la proporción la pone Diseño; "real" la escribe Corte en la hoja de
-// corte (en la ficha solo se conserva). Las unidades cortadas salen de la hoja de corte.
+// Fila de la tabla de tallas: la proporción la pone Diseño; "real" y "totalReal" (prendas que salieron)
+// los escribe Corte en la hoja de corte (en la ficha solo se conservan).
 const tallaSchema = z.object({
   talla: celda(20),
   proporcion: celda(60), // con proporción por color es más larga: "BEIGE 40 / NEGRO 20"
   real: celda(20).optional(),
+  totalReal: z.number().int().min(0).nullable().optional(),
 });
 
 // Precio, fecha de entrada y factura de cada tela: solo los ve y los cambia el administrador.

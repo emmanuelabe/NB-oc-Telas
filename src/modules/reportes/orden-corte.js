@@ -2,20 +2,20 @@
 // orden, el tiempo del corte y quiénes cortaron, las prendas por color y talla, los trazos y el
 // tendido, y los rollos usados. Trae lo mismo que la hoja impresa desde la página de la orden.
 // Si es la hoja de cierre de una orden de trabajo, trae además cuánto duró cada subproceso (Trazo,
-// Extendido, Corte y Tiqueteo), quiénes lo hicieron, el tiempo total y de principio a fin.
+// Extendido, Corte, Tiqueteo…), quiénes lo hicieron, el tiempo total y de principio a fin.
 import { formatoNumero, formatoFechaHora } from '@/lib/formato';
 import {
   TALLAS_CORTE,
   totalColor,
-  totalesPorTalla,
-  metrosExtendidos,
+  extendidosDe,
   sobranteFaltante,
   resumenTendido,
   textoDiferencia,
   formatoDuracion,
   segundosTemporizador,
 } from '@/lib/corte';
-import { rollosUsados, resumenUso, trazosUsados, TEXTO_ESTADO_ROLLO } from '@/modules/ordenes-corte/reporte';
+import { prendasPorTalla, tallasDeHoja } from '@/lib/tallas';
+import { rollosUsados, resumenUso, trazosUsados, codigosDeTela, TEXTO_ESTADO_ROLLO } from '@/modules/ordenes-corte/reporte';
 import { lineas, paraArchivo, METROS, ENTERO, NUMERO, GRIS, ROJO, VERDE, AMBAR } from './comun';
 import { nuevoLibro, agregarHoja, bufferDeLibro } from './excel';
 import { encabezadoPdf, tablaPdf, subtituloPdf, generarPdf, color } from './pdf';
@@ -54,7 +54,10 @@ function listaPersonas(personas) {
 function partesOrden(o, salidas, tiempos = null) {
   const rollos = rollosUsados(o, salidas);
   const { porAnotar, cerradas, usoTotal } = resumenUso(rollos, salidas);
-  const totales = totalesPorTalla(o.colores);
+  const hoja = tallasDeHoja(o.ordenTrabajo?.tallas ?? null, o.colores);
+  // Total de la tabla de prendas (en la hoja de una orden de trabajo, sin contar dos veces la misma prenda).
+  const totales = o.ordenTrabajo ? prendasPorTalla(o.colores) : { porTalla: hoja.porTalla, total: hoja.total ?? 0 };
+  const cuantos = tiempos ? tiempos.filas.length : 0;
   const resumen = resumenTendido(o.tendidos, o.trazos);
   const trazos = trazosUsados(o);
   // Los sesgos son opcionales: su columna sale solo si se anotaron.
@@ -65,7 +68,7 @@ function partesOrden(o, salidas, tiempos = null) {
     tiempo: tiempos
       ? formatoDuracion(tiempos.suma)
       : `${formatoDuracion(segundosTemporizador(o.tiempoSegundos, o.cronometroDesde))}${o.cronometroDesde ? ' (corriendo)' : ''}`,
-    etiquetaTiempo: tiempos ? 'Tiempo total de la orden de trabajo (suma de los 4 subprocesos)' : 'Tiempo del corte',
+    etiquetaTiempo: tiempos ? 'Tiempo total de la orden de trabajo (suma de sus subprocesos)' : 'Tiempo del corte',
     etiquetaPersonas: tiempos ? 'Personal de los subprocesos' : 'Personas que cortaron',
     cortadores: o.cortadores,
     lotes: o.lotesDiferentes ? `Lotes diferentes · Autorizó: ${o.autorizadoPor}` : 'Lotes iguales.',
@@ -73,7 +76,7 @@ function partesOrden(o, salidas, tiempos = null) {
       `Registrada por ${o.creadoPor ?? '—'} el ${formatoFechaHora(o.creadoEn)}` +
       (o.actualizadoEn - o.creadoEn > 1000 ? ` · última modificación ${formatoFechaHora(o.actualizadoEn)}` : ''),
     resumenTxt: [
-      `Prendas: ${formatoNumero(totales.total)}`,
+      `Prendas: ${hoja.total === null ? '—' : formatoNumero(hoja.total)}`,
       `Metros de tela: ${formatoNumero(resumen.metros)}`,
       `Extendidos: ${m(resumen.extendidos)}`,
       o.tendidos.length ? textoDiferencia(resumen.diferencia, formatoNumero) : '',
@@ -108,7 +111,7 @@ function partesOrden(o, salidas, tiempos = null) {
         valor: o.cortadores.length ? o.cortadores.map((c) => (c.cargo ? `${c.nombre} · ${c.cargo}` : c.nombre)).join('\n') : 'No se anotaron cortadores',
       },
       { dato: 'Lotes de la tela', valor: info.lotes },
-      { dato: 'Prendas', valor: formatoNumero(totales.total) },
+      { dato: 'Prendas', valor: hoja.total === null ? '—' : formatoNumero(hoja.total) },
       { dato: 'Metros de tela', valor: m(resumen.metros) },
       { dato: 'Metros extendidos', valor: m(resumen.extendidos) },
       { dato: 'Sobrantes / faltantes', valor: o.tendidos.length ? textoDiferencia(resumen.diferencia, formatoNumero) : '—' },
@@ -126,7 +129,7 @@ function partesOrden(o, salidas, tiempos = null) {
     descripcion: 'Prendas por color y talla',
     columnas: [
       { clave: 'tela', titulo: 'Tela', ancho: 13, valor: (f) => f.tela || '—' },
-      { clave: 'color', titulo: 'Color', ancho: 11, valor: (f) => lineas(f.color || '—', f.rollo && `Rollo ${f.rollo}`) },
+      { clave: 'color', titulo: 'Color', ancho: 11, valor: (f) => lineas(f.color || '—', codigosDeTela(o, f)) },
       ...TALLAS_CORTE.map((t) => ({ clave: `talla-${t}`, titulo: t, ancho: t.length > 4 ? 6.5 : 5, formato: ENTERO, valor: (f) => n(f.tallas[t]) })),
       { clave: 'total', titulo: 'Total', ancho: 6.5, formato: ENTERO, valor: (f) => totalColor(f.tallas) },
       { clave: 'observacion', titulo: 'Observaciones', ancho: 15 },
@@ -134,6 +137,24 @@ function partesOrden(o, salidas, tiempos = null) {
     filas: o.colores,
     totales: { ...Object.fromEntries(TALLAS_CORTE.map((t) => [`talla-${t}`, totales.porTalla[t] || null])), total: totales.total },
     vacio: 'Sin colores registrados.',
+  };
+
+  // Hoja de una orden de trabajo: proporción de la ficha, la real y las prendas que salieron por talla.
+  const tallas = o.ordenTrabajo && hoja.filas.length > 0 && {
+    nombre: 'Tallas',
+    titulo: 'Proporción y total de prendas por talla',
+    descripcion: 'Tallas: proporción de la ficha, proporción real y total de prendas',
+    columnas: [
+      { clave: 'nombre', titulo: 'Tallas', ancho: 18, valor: (f) => lineas(f.nombre) },
+      ...hoja.filas.map((t, k) => ({ clave: `t-${k}`, titulo: t.talla, ancho: 9, derecha: true, valor: (f) => f.valores[k] })),
+      { clave: 'total', titulo: 'Total', ancho: 9, derecha: true },
+    ],
+    filas: [
+      { nombre: 'Proporción', valores: hoja.filas.map((t) => t.proporcion || '—'), total: '' },
+      { nombre: 'Proporción real', valores: hoja.filas.map((t) => t.realFinal || '—'), total: '' },
+      { nombre: 'Total de prendas', valores: hoja.filas.map((t) => (t.total === null ? '—' : formatoNumero(t.total))), total: hoja.total === null ? '—' : formatoNumero(hoja.total) },
+    ],
+    filtro: false,
   };
 
   const tendido = {
@@ -154,7 +175,7 @@ function partesOrden(o, salidas, tiempos = null) {
       })),
       { clave: 'retazo', titulo: 'Retazo', ancho: 6.5, formato: NUMERO, valor: (f) => n(f.retazo) },
       ...(conSesgo ? [{ clave: 'sesgo', titulo: 'Sesgos', ancho: 6.5, formato: NUMERO, valor: (f) => n(f.sesgo) }] : []),
-      { clave: 'extendidos', titulo: 'Total mts extendidos', ancho: 10, formato: METROS, valor: (f) => metrosExtendidos(f.capas, o.trazos) },
+      { clave: 'extendidos', titulo: 'Total mts extendidos', ancho: 10, formato: METROS, valor: (f) => extendidosDe(f, o.trazos) },
       {
         clave: 'diferencia',
         titulo: 'Sobrantes / faltantes',
@@ -211,19 +232,19 @@ function partesOrden(o, salidas, tiempos = null) {
     filas: tiempos.filas,
     totales: {
       nombre: 'Total',
-      personas: `Suma de los 4 subprocesos · de principio a fin ${formatoDuracion(tiempos.principioAFin)}`,
+      personas: `Suma de los ${cuantos} subprocesos · de principio a fin ${formatoDuracion(tiempos.principioAFin)}`,
       tiempo: formatoDuracion(tiempos.suma),
     },
     filtro: false,
   };
 
-  const partes = [orden, tiemposOt, prendas, tendido, usados]
+  const partes = [orden, tiemposOt, prendas, tallas, tendido, usados]
     .filter(Boolean)
     .map((p, i, lista) => ({ ...p, contenidoTxt: `Hoja ${i + 1} de ${lista.length} · ${p.descripcion}` }));
   return { info, partes };
 }
 
-/** Libro de Excel de la orden (Buffer): hojas Orden, (Tiempos), Prendas, Tendido y Rollos usados. */
+/** Libro de Excel de la orden (Buffer): hojas Orden, (Tiempos), Prendas, (Tallas), Tendido y Rollos usados. */
 export async function excelOrdenCorte(o, salidas, tiempos = null) {
   const { info, partes } = partesOrden(o, salidas, tiempos);
   const { libro, logo } = await nuevoLibro(NOMBRE_REPORTE, `Orden de corte ${o.codigo}`);
@@ -247,7 +268,7 @@ const dato = (etiqueta, valor, extra = {}) => ({
 export async function pdfOrdenCorte(o, salidas, tiempos = null) {
   const { info, partes } = partesOrden(o, salidas, tiempos);
   const parte = Object.fromEntries(partes.map((p) => [p.nombre, p]));
-  const { Prendas: prendas, Tendido: tendido, 'Rollos usados': usados, Tiempos: tiemposOt } = parte;
+  const { Prendas: prendas, Tallas: tallas, Tendido: tendido, 'Rollos usados': usados, Tiempos: tiemposOt } = parte;
   const caja = {
     hLineWidth: () => 0.75,
     vLineWidth: (i, nodo) => (i === 0 || i === nodo.table.widths.length ? 0.75 : 0),
@@ -279,7 +300,7 @@ export async function pdfOrdenCorte(o, salidas, tiempos = null) {
           [
             {
               stack: [
-                { text: (tiempos ? 'Tiempo total (suma de los 4)' : 'Tiempo del corte').toUpperCase(), fontSize: 7, color: color(GRIS) },
+                { text: (tiempos ? `Tiempo total (suma de los ${tiempos.filas.length})` : 'Tiempo del corte').toUpperCase(), fontSize: 7, color: color(GRIS) },
                 { text: info.tiempo, bold: true, fontSize: 17, margin: [0, 2, 0, 0] },
                 tiempos ? { text: `De principio a fin: ${formatoDuracion(tiempos.principioAFin)}`, fontSize: 8.5, margin: [0, 2, 0, 0] } : null,
               ].filter(Boolean),
@@ -306,10 +327,12 @@ export async function pdfOrdenCorte(o, salidas, tiempos = null) {
     tiemposOt ? tablaPdf(tiemposOt) : null,
     subtituloPdf('Prendas por color y talla'),
     tablaPdf(prendas),
-    subtituloPdf('Trazos y tendido'),
+    tallas ? { ...subtituloPdf(tallas.titulo), headlineLevel: 1 } : null,
+    tallas ? tablaPdf(tallas) : null,
+    { ...subtituloPdf('Trazos y tendido'), headlineLevel: 1 },
     tablaPdf(tendido),
     { text: info.resumenTxt.join('      '), fontSize: 9, bold: true, margin: [0, 7, 0, 0] },
-    subtituloPdf('Rollos usados'),
+    { ...subtituloPdf('Rollos usados'), headlineLevel: 1 },
     usados.filas.length ? tablaPdf(usados) : { text: usados.vacio, fontSize: 9, color: color(GRIS) },
     info.usoTxt ? { text: info.usoTxt, fontSize: 8.5, margin: [0, 6, 0, 0] } : null,
     subtituloPdf('Observaciones'),

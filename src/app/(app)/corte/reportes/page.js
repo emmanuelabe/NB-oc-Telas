@@ -16,14 +16,14 @@ const enConsumo = (m) => (m ? `${new Intl.NumberFormat('es-CO', { maximumFractio
 const plural = (n, uno, varios) => `${formatoNumero(n)} ${n === 1 ? uno : varios}`;
 
 /**
- * Reportes de cortes: los 4 subprocesos, los trabajadores, los trazos y cada OP, filtrados por fechas,
+ * Reportes de cortes: los subprocesos, los trabajadores, los trazos y cada OP, filtrados por fechas,
  * subproceso, trabajador, OP/referencia y estado, agrupado por día, semana o mes. Para sacar costos.
  */
 export default async function ReportesCortesPage({ searchParams }) {
   await requerirRol('ADMIN', 'CORTE');
   const filtros = leerFiltros(await searchParams);
   const datos = await reporteCortes(filtros);
-  const { cortadoresLista, totales, grupos, subprocesos, trabajadores, ordenes, personasOrden, autorizaciones, telasOrden, tallasUsadas } = datos;
+  const { tipos, cortadoresLista, totales, grupos, subprocesos, trabajadores, ordenes, personasOrden, autorizaciones, telasOrden, tallasUsadas } = datos;
   const conHoja = ordenes.filter((o) => o.tieneHoja);
   const { periodo, agrupar } = filtros;
   const consulta = consultaFiltros(filtros);
@@ -63,7 +63,7 @@ export default async function ReportesCortesPage({ searchParams }) {
           <div className="campo">
             <label htmlFor="r-sub">Subproceso</label>
             <select id="r-sub" name="subproceso" defaultValue={filtros.subproceso}>
-              <option value="">Los 4</option>
+              <option value="">Todos</option>
               {SUBPROCESOS.map((t) => <option key={t} value={t}>{NOMBRE_SUBPROCESO[t]}</option>)}
             </select>
           </div>
@@ -138,7 +138,7 @@ export default async function ReportesCortesPage({ searchParams }) {
               <thead>
                 <tr>
                   <th scope="col">{nombreGrupo}</th>
-                  {SUBPROCESOS.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
+                  {tipos.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
                   <th scope="col" className="num">Total</th>
                   <th scope="col" className="num">OP</th>
                   <th scope="col" className="num">Personas</th>
@@ -153,7 +153,7 @@ export default async function ReportesCortesPage({ searchParams }) {
                 {grupos.map((g) => (
                   <tr key={g.clave}>
                     <td data-label={nombreGrupo}>{g.nombre}</td>
-                    {SUBPROCESOS.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enHoras(g[t])}</td>)}
+                    {tipos.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enHoras(g[t])}</td>)}
                     <td data-label="Total" className="num"><strong>{enHoras(g.total)}</strong></td>
                     <td data-label="OP" className="num">{g.ordenes}</td>
                     <td data-label="Personas" className="num">{g.personas}</td>
@@ -223,7 +223,7 @@ export default async function ReportesCortesPage({ searchParams }) {
               <thead>
                 <tr>
                   <th scope="col">Persona</th>
-                  {SUBPROCESOS.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
+                  {tipos.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
                   <th scope="col" className="num">Total</th>
                   <th scope="col" className="num">Días</th>
                   <th scope="col" className="num">Promedio por día</th>
@@ -238,7 +238,7 @@ export default async function ReportesCortesPage({ searchParams }) {
                       <Link href={`/corte/tiempos/persona?${new URLSearchParams({ id: String(c.id), desde: periodo.desde, hasta: periodo.hasta })}`}>{c.nombre}</Link>
                       <br /><span className="ayuda">{c.cargo}</span>
                     </td>
-                    {SUBPROCESOS.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enHoras(c[t])}</td>)}
+                    {tipos.map((t) => <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">{enHoras(c[t])}</td>)}
                     <td data-label="Total" className="num"><strong>{enHoras(c.total)}</strong></td>
                     <td data-label="Días" className="num">{c.dias}</td>
                     <td data-label="Promedio por día" className="num">{enHoras(c.promedioDia)}</td>
@@ -265,7 +265,7 @@ export default async function ReportesCortesPage({ searchParams }) {
               <thead>
                 <tr>
                   <th scope="col">OP</th>
-                  {SUBPROCESOS.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
+                  {tipos.map((t) => <th key={t} scope="col" className="num">{NOMBRE_SUBPROCESO[t]}</th>)}
                   <th scope="col" className="num">Horas-persona</th>
                   <th scope="col" className="num">Trazos</th>
                   <th scope="col" className="num">Prendas</th>
@@ -291,7 +291,7 @@ export default async function ReportesCortesPage({ searchParams }) {
                           </details>
                         )}
                       </td>
-                      {SUBPROCESOS.map((t) => (
+                      {tipos.map((t) => (
                         <td key={t} data-label={NOMBRE_SUBPROCESO[t]} className="num">
                           {enHoras(o[t])}
                           {o[`p_${t}`] > 0 && <><br /><span className="ayuda">{plural(o[`p_${t}`], 'persona', 'personas')}</span></>}

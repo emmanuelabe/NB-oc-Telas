@@ -7,16 +7,18 @@ import {
   NOMBRE_SUBPROCESO,
   QUE_HACE,
   ESTADOS_SUBPROCESO,
+  SUBPROCESOS_OPCIONALES,
   CIERRES_TRAMO,
   estadoSubproceso,
   personasDe,
+  nombresSubprocesos,
   alertaSubproceso,
 } from '@/lib/trabajo';
 import { subprocesoAction, corregirTramoAction } from '@/modules/ordenes-trabajo/actions';
 import TiempoVivo, { useAhora } from '../TiempoVivo';
 
 // Cargo que se sugiere primero en cada subproceso.
-const CARGO_SUGERIDO = { TRAZO: 'Trazador', EXTENDIDO: 'Extendedor', CORTE: 'Cortador', TIQUETEO: 'Tiquetero' };
+const CARGO_SUGERIDO = { TRAZO: 'Trazador', EXTENDIDO: 'Extendedor', CORTE: 'Cortador', CORTE_CENEFA: 'Cortador', TIQUETEO: 'Tiquetero' };
 
 // "2026-12-11T14:30:00.000Z" -> "2026-12-11T09:30" (hora de Colombia, para los campos de fecha y hora).
 const aHoraLocal = (iso) => (iso ? new Date(new Date(iso).getTime() - 5 * 3600 * 1000).toISOString().slice(0, 16) : '');
@@ -72,7 +74,7 @@ function CorregirTramo({ tramo, alTerminar }) {
 }
 
 /**
- * Un subproceso de la orden de trabajo (Trazo, Extendido, Corte o Tiqueteo): su tiempo, quién lo hace
+ * Un subproceso de la orden de trabajo (Trazo, Extendido, Corte, Tiqueteo…): su tiempo, quién lo hace
  * y los botones para iniciar, pausar, sumar personas y terminar.
  */
 export default function Subproceso({ ordenId, estadoOrden, sub, subprocesos, cortadores, ocupacion, ahoraServidor, puedeCorregir = false, children }) {
@@ -93,6 +95,8 @@ export default function Subproceso({ ordenId, estadoOrden, sub, subprocesos, cor
   const alerta = estadoOrden === 'EN_PROCESO' ? alertaSubproceso(sub, ahora) : null;
   const personas = personasDe(sub, ahora);
   const nombre = NOMBRE_SUBPROCESO[sub.tipo];
+  // Corte cenefa se puede quitar mientras nadie haya trabajado en él.
+  const sePuedeSacar = estadoOrden === 'EN_PROCESO' && SUBPROCESOS_OPCIONALES.includes(sub.tipo) && !sub.iniciadoEn && !sub.tramos.length;
 
   // Personas que se pueden escoger: las activas, primero las del cargo de este subproceso.
   const sugerido = CARGO_SUGERIDO[sub.tipo];
@@ -202,7 +206,7 @@ export default function Subproceso({ ordenId, estadoOrden, sub, subprocesos, cor
               <button type="button" className="terminar" disabled={enviando}
                 onClick={() =>
                   hacer('terminar', {}, sub.tipo === 'TRAZO'
-                    ? '¿Terminar el Trazo? Se para su tiempo y se abren Extendido, Corte y Tiqueteo.'
+                    ? `¿Terminar el Trazo? Se para su tiempo y se abren ${nombresSubprocesos(subprocesos.map((s) => s.tipo).filter((t) => t !== 'TRAZO'))}.`
                     : `¿Terminar ${nombre}? Se para el tiempo de todos.`)
                 }>✓ Terminar {nombre}</button>
             )}
@@ -214,6 +218,13 @@ export default function Subproceso({ ordenId, estadoOrden, sub, subprocesos, cor
       {estado === 'TERMINADO' && estadoOrden === 'EN_PROCESO' && (
         <button type="button" className="secundario pequeno" disabled={enviando}
           onClick={() => hacer('reabrir', {}, `¿Volver a abrir ${nombre}? Úsalo solo si se terminó por error.`)}>Reabrir {nombre}</button>
+      )}
+
+      {sePuedeSacar && (
+        <div className="sacar-subproceso">
+          <button type="button" className="secundario pequeno" disabled={enviando}
+            onClick={() => hacer('sacar', {}, `¿Quitar ${nombre} de esta orden?`)}>Quitar {nombre} de esta orden</button>
+        </div>
       )}
 
       {/* Lo propio de cada subproceso (en Extendido, los rollos que se escanean). */}

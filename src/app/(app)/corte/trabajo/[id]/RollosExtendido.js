@@ -195,7 +195,7 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
       {mensaje && <p className={mensaje.tipo === 'ok' ? 'nota' : 'texto-error nota'} role="status">{mensaje.tipo === 'ok' ? '✓ ' : ''}{mensaje.texto}</p>}
       {rollos.length > 0 ? (
         <div className="tabla-hoja">
-          <table>
+          <table className="tabla-apilable">
             <thead>
               <tr>
                 <th>Rollo</th>
@@ -209,8 +209,8 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
             <tbody>
               {rollos.map((r) => (
                 <tr key={r.id}>
-                  <td><strong>{r.rollo.codigo}</strong></td>
-                  <td>
+                  <td data-label="Rollo" className="celda-nombre"><strong>{r.rollo.codigo}</strong></td>
+                  <td data-label="Tela">
                     {r.rollo.tela}{r.rollo.color ? ` · ${r.rollo.color}` : ''}
                     {r.autorizacion && (
                       <span className="nota tela-autorizada">
@@ -218,9 +218,9 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
                       </span>
                     )}
                   </td>
-                  <td className="num">{metros(r.metrosAntes)}</td>
-                  <td>{formatoFechaHora(r.sacadoEn)}</td>
-                  <td>
+                  <td data-label="Tenía" className="num">{metros(r.metrosAntes)}</td>
+                  <td data-label="Escaneado">{formatoFechaHora(r.sacadoEn)}</td>
+                  <td data-label="Estado">
                     {r.cerradoEn
                       ? r.gastoTodo
                         ? 'Se gastó todo'
@@ -230,7 +230,7 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
                         : 'En corte (se anota al cerrar)'}
                   </td>
                   {puedeEscanear && (
-                    <td>
+                    <td className="celda-quitar">
                       {!r.enHoja && !r.cerradoEn && (
                         <button type="button" className="secundario pequeno" disabled={enviando} onClick={() => quitar(r)}>Quitar</button>
                       )}

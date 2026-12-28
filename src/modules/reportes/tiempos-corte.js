@@ -1,13 +1,13 @@
 // Reporte de tiempos de corte: junta los tiempos que la sala ya registra en las órdenes de trabajo
-// (tramos de cada persona en Trazo, Extendido, Corte y Tiqueteo) y los muestra de tres formas:
+// (tramos de cada persona en Trazo, Extendido, Corte, Tiqueteo…) y los muestra de tres formas:
 // - Por cortador: horas trabajadas en el periodo, por subproceso.
 // - Por OP: cuánto tomó cada orden de trabajo y cuántos minutos-persona costó cada prenda.
 // - Promedio por prenda: minutos-persona por prenda de cada subproceso (solo órdenes finalizadas).
 // El periodo se escoge por la fecha (hora de Colombia) en que empezó cada tramo.
 import { prisma } from '@/lib/prisma';
 import { formatoFechaHora } from '@/lib/formato';
-import { SUBPROCESOS, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, CIERRES_TRAMO, segundosPersona, resumenTiempos } from '@/lib/trabajo';
-import { totalesPorTalla } from '@/lib/corte';
+import { SUBPROCESOS, subprocesosDe, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, CIERRES_TRAMO, segundosPersona, resumenTiempos } from '@/lib/trabajo';
+import { tallasDeHoja } from '@/lib/tallas';
 import { redondear } from '@/lib/reglas';
 import { lineas, paraArchivo, METROS, ENTERO, HORAS, MINUTOS } from './comun';
 import { semanaDelAno } from './llegadas';
@@ -25,8 +25,8 @@ const minutos = (segundos) => redondear((segundos || 0) / 60);
 
 /** Prendas de una orden: las cortadas en su hoja de corte; si no tiene hoja, las de la ficha. */
 function prendasDe(orden) {
-  if (orden.ordenCorte?.colores?.length) {
-    const total = totalesPorTalla(orden.ordenCorte.colores).total;
+  if (orden.ordenCorte) {
+    const { total } = tallasDeHoja(orden.tallas, orden.ordenCorte.colores);
     if (total > 0) return { prendas: total, origen: 'Cortadas' };
   }
   const deFicha = (Array.isArray(orden.tallas) ? orden.tallas : []).reduce((s, t) => s + (Number(t?.unidades) || 0), 0);
@@ -87,7 +87,7 @@ export async function reporteTiemposCorte(periodo, ahora = Date.now()) {
           tallas: true,
           finalizadaEn: true,
           subprocesos: { select: { tipo: true, tramos: { select: { inicio: true, fin: true } } } },
-          ordenCorte: { select: { colores: { select: { tallas: true } } } },
+          ordenCorte: { select: { colores: { select: { tela: true, tallas: true } } } },
         },
       })
     : [];
@@ -111,6 +111,7 @@ export async function reporteTiemposCorte(periodo, ahora = Date.now()) {
       principioAFin: horas(r.principioAFin),
       minPrenda: prendas > 0 ? minutos(r.horasPersona / prendas) : null,
       _personaPorTipo: personaPorTipo,
+      _lleva: subprocesosDe(o.subprocesos),
       _segPersona: r.horasPersona,
     };
     for (const tipo of SUBPROCESOS) fila[tipo] = horas(r.porSubproceso[tipo]);
@@ -120,15 +121,16 @@ export async function reporteTiemposCorte(periodo, ahora = Date.now()) {
   // Promedio por prenda: solo órdenes finalizadas que tengan prendas (las demás aún no están completas).
   const completas = ordenes.filter((o) => o.finalizada && o.prendas > 0);
   const prendasCompletas = completas.reduce((s, o) => s + o.prendas, 0);
+  // Corte cenefa se promedia solo con las órdenes que lo llevan.
+  const promedioDe = (tipo) => {
+    const suyas = completas.filter((o) => o._lleva.includes(tipo));
+    const prendas = suyas.reduce((s, o) => s + o.prendas, 0);
+    return prendas ? minutos(suyas.reduce((s, o) => s + o._personaPorTipo[tipo], 0) / prendas) : null;
+  };
   const promedio = {
     ordenes: completas.length,
     prendas: prendasCompletas,
-    porTipo: Object.fromEntries(
-      SUBPROCESOS.map((tipo) => [
-        tipo,
-        prendasCompletas ? minutos(completas.reduce((s, o) => s + o._personaPorTipo[tipo], 0) / prendasCompletas) : null,
-      ]),
-    ),
+    porTipo: Object.fromEntries(SUBPROCESOS.map((tipo) => [tipo, promedioDe(tipo)])),
     total: prendasCompletas ? minutos(completas.reduce((s, o) => s + o._segPersona, 0) / prendasCompletas) : null,
   };
 
@@ -139,7 +141,9 @@ export async function reporteTiemposCorte(periodo, ahora = Date.now()) {
     finalizadas: ordenes.filter((o) => o.finalizada).length,
     prendas: ordenes.reduce((s, o) => s + o.prendas, 0),
   };
-  return { periodo, cortadores, ordenes: ordenes.map(({ _personaPorTipo, _segPersona, ...o }) => o), promedio, totales };
+  // Columnas de los subprocesos: los de siempre, y Corte cenefa solo si alguna orden del periodo lo llevó.
+  const tipos = subprocesosDe(lista.flatMap((o) => o.subprocesos));
+  return { periodo, tipos, cortadores, ordenes: ordenes.map(({ _personaPorTipo, _lleva, _segPersona, ...o }) => o), promedio, totales };
 }
 
 // ---------- Descargas: Excel y PDF ----------
@@ -147,18 +151,18 @@ export async function reporteTiemposCorte(periodo, ahora = Date.now()) {
 const NOMBRE_REPORTE = 'Reporte de tiempos de corte';
 const VACIO = 'No hubo tiempos registrados en este periodo.';
 
-function partesTiempos({ periodo, cortadores, ordenes, promedio, totales }) {
+function partesTiempos({ periodo, tipos, cortadores, ordenes, promedio, totales }) {
   const datosTxt = `Periodo: ${periodo.titulo.charAt(0).toLowerCase()}${periodo.titulo.slice(1)}`;
   const notaTxt = [
     'Horas-persona = suma de lo que trabajó cada persona',
     `Generado el ${formatoFechaHora(new Date())}`,
   ].join('  ·  ');
-  const colsTipo = SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: `${NOMBRE_SUBPROCESO[tipo]}`, ancho: 9, formato: HORAS }));
+  const colsTipo = tipos.map((tipo) => ({ clave: tipo, titulo: `${NOMBRE_SUBPROCESO[tipo]}`, ancho: 9, formato: HORAS }));
   const sumaCol = (lista, clave) => redondear(lista.reduce((s, x) => s + (x[clave] ?? 0), 0));
 
   const filaPromedio = {
     concepto: `Minutos-persona por prenda (${promedio.ordenes} órdenes finalizadas, ${promedio.prendas} prendas)`,
-    ...Object.fromEntries(SUBPROCESOS.map((t) => [t, promedio.porTipo[t] ?? ''])),
+    ...Object.fromEntries(tipos.map((t) => [t, promedio.porTipo[t] ?? ''])),
     total: promedio.total ?? '',
   };
 
@@ -176,7 +180,7 @@ function partesTiempos({ periodo, cortadores, ordenes, promedio, totales }) {
         { clave: 'ordenes', titulo: 'OP trabajadas', ancho: 8, formato: ENTERO },
       ],
       filas: cortadores,
-      totales: { ...Object.fromEntries(SUBPROCESOS.map((t) => [t, sumaCol(cortadores, t)])), total: totales.horas },
+      totales: { ...Object.fromEntries(tipos.map((t) => [t, sumaCol(cortadores, t)])), total: totales.horas },
     },
     {
       nombre: 'Por OP',
@@ -192,7 +196,7 @@ function partesTiempos({ periodo, cortadores, ordenes, promedio, totales }) {
       ],
       filas: ordenes,
       totales: {
-        ...Object.fromEntries(SUBPROCESOS.map((t) => [t, sumaCol(ordenes, t)])),
+        ...Object.fromEntries(tipos.map((t) => [t, sumaCol(ordenes, t)])),
         horasPersona: sumaCol(ordenes, 'horasPersona'),
         prendas: String(totales.prendas),
       },
@@ -203,7 +207,7 @@ function partesTiempos({ periodo, cortadores, ordenes, promedio, totales }) {
       contenidoTxt: 'Hoja 3 de 3 · Minutos-persona que toma cada prenda, por subproceso',
       columnas: [
         { clave: 'concepto', titulo: 'Concepto', ancho: 30 },
-        ...SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: NOMBRE_SUBPROCESO[tipo], ancho: 9, formato: MINUTOS })),
+        ...tipos.map((tipo) => ({ clave: tipo, titulo: NOMBRE_SUBPROCESO[tipo], ancho: 9, formato: MINUTOS })),
         { clave: 'total', titulo: 'Total', ancho: 9, formato: MINUTOS },
       ],
       filas: promedio.ordenes ? [filaPromedio] : [],
@@ -358,7 +362,7 @@ export async function reportePersona(cortadorId, periodo, { op = '' } = {}, ahor
     ordenes: new Set(tramos.map((t) => t.ordenId)).size,
   };
   total.promedioDia = total.dias ? redondear(total.total / total.dias) : 0;
-  return { cortador, periodo, op: buscaOp, semanas, dias, ordenes, registros, total };
+  return { cortador, periodo, tipos: subprocesosDe(tramos), op: buscaOp, semanas, dias, ordenes, registros, total };
 }
 
 /** OP en las que ha trabajado una persona (para sugerirlas en el buscador), las más recientes primero. */
@@ -372,13 +376,13 @@ export async function opsDePersona(cortadorId) {
   return filas;
 }
 
-function partesPersona({ cortador, periodo, op, semanas, dias, ordenes, registros, total }) {
+function partesPersona({ cortador, periodo, tipos, op, semanas, dias, ordenes, registros, total }) {
   const datosTxt = op
     ? `Persona: ${cortador.nombre} (${cortador.cargo}) · OP buscada: ${op} (todas las fechas)`
     : `Persona: ${cortador.nombre} (${cortador.cargo}) · Periodo: ${periodo.titulo.charAt(0).toLowerCase()}${periodo.titulo.slice(1)}`;
   const notaTxt = [`Generado el ${formatoFechaHora(new Date())}`].join('  ·  ');
-  const colsTipo = SUBPROCESOS.map((tipo) => ({ clave: tipo, titulo: `${NOMBRE_SUBPROCESO[tipo]}`, ancho: 8, formato: HORAS }));
-  const totalTipos = { ...Object.fromEntries(SUBPROCESOS.map((t) => [t, total[t]])), total: total.total };
+  const colsTipo = tipos.map((tipo) => ({ clave: tipo, titulo: `${NOMBRE_SUBPROCESO[tipo]}`, ancho: 8, formato: HORAS }));
+  const totalTipos = { ...Object.fromEntries(tipos.map((t) => [t, total[t]])), total: total.total };
   const partes = [
     {
       nombre: 'Por semana',

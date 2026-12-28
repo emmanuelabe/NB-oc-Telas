@@ -2,30 +2,13 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { requerirRol } from '@/lib/auth';
 import { fechaHoy } from '@/lib/formato';
-import { personasDe, SUBPROCESOS, resumenTiempos } from '@/lib/trabajo';
+import { personasDe, resumenTiempos, sinPrecios } from '@/lib/trabajo';
 import { opcionesOrdenCorte } from '@/modules/ordenes-corte/service';
 import { ordenParaCierre } from '@/modules/ordenes-trabajo/service';
 import { crearOrdenCorteAction } from '@/modules/ordenes-corte/actions';
 import OrdenCorteForm from '../OrdenCorteForm';
 
 export const metadata = { title: 'Hoja de corte · Nauty Blue' };
-
-// "Jacquard rosado" y "JACQUARD" se comparan sin tildes ni mayúsculas.
-const normal = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase();
-
-/** Telas de la ficha técnica que están en el catálogo (por su nombre). */
-function telasDelCatalogo(telasFicha, catalogo) {
-  const porNombre = new Map(catalogo.map((t) => [normal(t), t]));
-  const encontradas = [];
-  for (const fila of telasFicha) {
-    const nombre = normal(fila.tela);
-    if (!nombre) continue;
-    // Exacta, o la del catálogo cuyo nombre está al principio (ej. "JACQUARD ROSADO" -> JACQUARD).
-    const tela = porNombre.get(nombre) ?? catalogo.find((t) => nombre.startsWith(`${normal(t)} `));
-    if (tela && !encontradas.includes(tela)) encontradas.push(tela);
-  }
-  return encontradas;
-}
 
 export default async function NuevaOrdenCortePage({ searchParams }) {
   await requerirRol('ADMIN', 'CORTE');
@@ -57,14 +40,15 @@ export default async function NuevaOrdenCortePage({ searchParams }) {
         id: ot.id,
         op: ot.op,
         referencia: ot.referencia,
-        telas: telasDelCatalogo(ot.telas, opciones.telas),
+        // Telas de la ficha técnica: la hoja las busca en el inventario y las pone solas.
+        telas: sinPrecios(ot).telas,
         descripcion: ot.descripcion,
-        // Tallas de la ficha técnica: el encargado escribe su fila REAL en la hoja.
+        // Tallas de la ficha técnica: el encargado escribe lo real en la hoja.
         tallas: ot.tallas,
         colores: [...new Set(ot.telas.map((t) => String(t.color ?? '').trim()).filter(Boolean))],
         // Rollos escaneados en Extendido: llegan solos al tendido de la hoja.
         rollosExtendido: ot.rollos.filter((x) => !x.enHoja).map((x) => ({ tipo: x.rollo.tipo, id: x.rollo.id })),
-        personas: SUBPROCESOS.flatMap((tipo) => personasDe(ot.subprocesos.find((s) => s.tipo === tipo)))
+        personas: ot.subprocesos.flatMap((s) => personasDe(s))
           .filter((p, i, l) => l.findIndex((x) => x.id === p.id) === i),
         tiempoSegundos: resumenTiempos(ot.subprocesos).suma,
       }

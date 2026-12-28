@@ -96,7 +96,7 @@ export default async function BuscarFichasPage({ searchParams }) {
                   </td>
                   <td data-label="Unidades cortadas" className="num">{f.unidades ?? '—'}</td>
                   <td data-label="Tiempo total" className="num">{f.segundos > 0 ? formatoDuracion(f.segundos) : '—'}</td>
-                  <td data-label="">
+                  <td data-label="" className="celda-acciones-ficha">
                     <div className="acciones-fila">
                       <Link href={`/corte/trabajo/${f.id}/ficha`} className="boton pequeno">🖨 Ficha</Link>
                       <Link href={`/corte/trabajo/${f.id}`} className="boton secundario pequeno">Orden</Link>

@@ -5,8 +5,7 @@ import { formatoNumero, formatoFechaHora } from '@/lib/formato';
 import {
   TALLAS_CORTE,
   totalColor,
-  totalesPorTalla,
-  metrosExtendidos,
+  extendidosDe,
   sobranteFaltante,
   resumenTendido,
   textoDiferencia,
@@ -16,7 +15,8 @@ import {
 import { obtenerOrdenCorte } from '@/modules/ordenes-corte/service';
 import { tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
 import { salidasDeOrden } from '@/modules/salidas-rollo/service';
-import { rollosUsados, resumenUso, trazosUsados } from '@/modules/ordenes-corte/reporte';
+import { prendasPorTalla, tallasDeHoja } from '@/lib/tallas';
+import { rollosUsados, resumenUso, trazosUsados, codigosDeTela } from '@/modules/ordenes-corte/reporte';
 import { eliminarOrdenCorteAction, temporizadorAction } from '@/modules/ordenes-corte/actions';
 import TemporizadorOrden from './TemporizadorOrden';
 import BotonesHoja from './BotonesHoja';
@@ -47,7 +47,9 @@ export default async function OrdenCortePage({ params, searchParams }) {
   const rollos = rollosUsados(o, salidas);
   const { porAnotar, cerradas, usoTotal } = resumenUso(rollos, salidas);
 
-  const totales = totalesPorTalla(o.colores);
+  const hoja = tallasDeHoja(o.ordenTrabajo?.tallas ?? null, o.colores);
+  // Total de la tabla de prendas (en la hoja de una orden de trabajo, sin contar dos veces la misma prenda).
+  const totales = o.ordenTrabajo ? prendasPorTalla(o.colores) : { porTalla: hoja.porTalla, total: hoja.total ?? 0 };
   const resumen = resumenTendido(o.tendidos, o.trazos);
   // Columnas de trazos que se usan.
   const trazos = trazosUsados(o);
@@ -121,7 +123,7 @@ export default async function OrdenCortePage({ params, searchParams }) {
         {/* Cuánto se demoró el corte (cronómetro) y quiénes cortaron. */}
         <div className="resumen-corte">
           <div>
-            <span>{o.ordenTrabajo ? 'Tiempo total de la orden de trabajo (suma de los 4)' : 'Tiempo del corte'}</span>
+            <span>{o.ordenTrabajo ? 'Tiempo total de la orden de trabajo (suma de sus subprocesos)' : 'Tiempo del corte'}</span>
             {o.ordenTrabajo ? (
               <strong className="no-imprimir resumen-tiempo">{formatoDuracion(tiempos ? tiempos.suma : o.tiempoSegundos)}</strong>
             ) : (
@@ -188,7 +190,7 @@ export default async function OrdenCortePage({ params, searchParams }) {
                 </tbody>
                 <tfoot>
                   <tr>
-                    <td colSpan={4}><strong>Tiempo total (suma de los 4 subprocesos)</strong></td>
+                    <td colSpan={4}><strong>Tiempo total (suma de los {tiempos.filas.length} subprocesos)</strong></td>
                     <td className="num"><strong>{formatoDuracion(tiempos.suma)}</strong></td>
                   </tr>
                   <tr>
@@ -231,7 +233,7 @@ export default async function OrdenCortePage({ params, searchParams }) {
                   <td>{c.tela || '—'}</td>
                   <td>
                     <strong>{c.color || '—'}</strong>
-                    {c.rollo && <div className="nota">Rollo {c.rollo}</div>}
+                    {codigosDeTela(o, c) && <div className="nota">{codigosDeTela(o, c)}</div>}
                   </td>
                   {TALLAS_CORTE.map((t) => <td key={t} className="num">{n(c.tallas[t])}</td>)}
                   <td className="num"><strong>{formatoNumero(totalColor(c.tallas))}</strong></td>
@@ -251,6 +253,40 @@ export default async function OrdenCortePage({ params, searchParams }) {
             )}
           </table>
         </div>
+
+        {o.ordenTrabajo && hoja.filas.length > 0 && (
+          <>
+            <h3>Proporción y total de prendas por talla</h3>
+            <div className="tabla-hoja">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tallas</th>
+                    {hoja.filas.map((t) => <th key={t.talla} className="num">{t.talla}</th>)}
+                    <th className="num">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th>Proporción</th>
+                    {hoja.filas.map((t) => <td key={t.talla} className="num">{t.proporcion || '—'}</td>)}
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th>Proporción real</th>
+                    {hoja.filas.map((t) => <td key={t.talla} className="num">{t.realFinal || '—'}</td>)}
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th>Total de prendas</th>
+                    {hoja.filas.map((t) => <td key={t.talla} className="num"><strong>{t.total === null ? '—' : formatoNumero(t.total)}</strong></td>)}
+                    <td className="num"><strong>{hoja.total === null ? '—' : formatoNumero(hoja.total)}</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
 
         <h3>Trazos y tendido</h3>
         <div className="tabla-hoja">
@@ -298,7 +334,7 @@ export default async function OrdenCortePage({ params, searchParams }) {
                     {trazos.map((_, k) => <td key={k} className="num">{n(t.capas[k])}</td>)}
                     <td className="num">{n(t.retazo)}</td>
                     {conSesgo && <td className="num">{n(t.sesgo)}</td>}
-                    <td className="num"><strong>{formatoNumero(metrosExtendidos(t.capas, o.trazos))}</strong></td>
+                    <td className="num"><strong>{formatoNumero(extendidosDe(t, o.trazos))}</strong></td>
                     <td className={`num ${dif > 0 ? 'texto-error' : ''}`}>
                       <strong>{n(dif)}</strong>
                       <div className="nota">{textoDiferencia(dif, formatoNumero)}</div>
@@ -327,7 +363,7 @@ export default async function OrdenCortePage({ params, searchParams }) {
         </div>
 
         <div className="resumen-metros" style={{ margin: '1rem 0' }}>
-          <span>Prendas: <strong>{formatoNumero(totales.total)}</strong></span>
+          <span>Prendas: <strong>{hoja.total === null ? '—' : formatoNumero(hoja.total)}</strong></span>
           <span>Metros de tela: <strong>{formatoNumero(resumen.metros)}</strong></span>
           <span>Extendidos: <strong>{formatoNumero(resumen.extendidos)} m</strong></span>
           {o.tendidos.length > 0 && (

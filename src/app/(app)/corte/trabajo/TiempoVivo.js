@@ -27,7 +27,7 @@ export default function TiempoVivo({ tramos = [], modo = 'union', ahoraServidor 
   return <span className={`tiempo-vivo${corriendo ? ' corriendo' : ''}`}>{formatoDuracion(s)}</span>;
 }
 
-/** Los tiempos totales de una orden (suma de los 4, de principio a fin y horas-persona), en vivo. */
+/** Los tiempos totales de una orden (suma de los subprocesos, de principio a fin y horas-persona), en vivo. */
 export function ResumenVivo({ subprocesos, ahoraServidor }) {
   const corriendo = subprocesos.some((s) => s.tramos.some((t) => !t.fin));
   const ahora = useAhora(corriendo) ?? ahoraServidor ?? Date.now();
@@ -35,7 +35,7 @@ export function ResumenVivo({ subprocesos, ahoraServidor }) {
   return (
     <div className="resumen-trabajo">
       <div>
-        <span>Tiempo total (suma de los 4)</span>
+        <span>Tiempo total (suma de los {subprocesos.length})</span>
         <strong className={corriendo ? 'corriendo' : undefined}>{formatoDuracion(r.suma)}</strong>
       </div>
       <div>

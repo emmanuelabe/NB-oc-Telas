@@ -32,8 +32,10 @@ function leer(formData) {
   datos.colores = (datos.colores ?? []).filter(
     (c) => lleno(c.color) || lleno(c.observacion) || TALLAS_CORTE.some((t) => lleno(c.tallas?.[t])),
   );
+  // Una fila del tendido que solo tiene la tela (llegó de la ficha y no se tendió) también está vacía.
   datos.tendidos = (datos.tendidos ?? []).filter(
-    (t) => (t.rollos ?? []).length > 0 || lleno(t.tela) || lleno(t.color) || lleno(t.metros) || (t.capas ?? []).some(lleno) || lleno(t.retazo) || lleno(t.sesgo),
+    (t) =>
+      (t.rollos ?? []).length > 0 || (t.capas ?? []).some(lleno) || [t.metros, t.retazo, t.sesgo, t.extendidosReal, t.diferenciaReal].some(lleno),
   );
   return datos;
 }

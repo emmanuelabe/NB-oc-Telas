@@ -3,12 +3,23 @@
 import { createHash } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { aFechaDB, deFechaDB } from '@/lib/formato';
-import { TALLAS_CORTE, codigoOrdenCorte, leerCodigoRollo, totalesPorTalla } from '@/lib/corte';
+import { TALLAS_CORTE, codigoOrdenCorte, leerCodigoRollo } from '@/lib/corte';
+import { tallasDeHoja } from '@/lib/tallas';
 import { claveTalla, diferenciasFicha } from '@/lib/cambios-ficha';
 import { salidasDeTrabajo, sacarRolloParaTrabajo, devolverRolloDeTrabajo, rollosSinHoja } from '@/modules/salidas-rollo/service';
 import { TALLAS_IMPRESION } from '@/lib/ficha';
 import { limiteTramo, pasoLaSalida, textoSalida } from '@/lib/jornada';
-import { SUBPROCESOS, NOMBRE_SUBPROCESO, CAMPOS_PRECIO, puedeTrabajar, trazoTerminado, resumenTiempos, tiemposDeLaOrden } from '@/lib/trabajo';
+import {
+  SUBPROCESOS_FIJOS,
+  SUBPROCESOS_OPCIONALES,
+  NOMBRE_SUBPROCESO,
+  CAMPOS_PRECIO,
+  subprocesosDe,
+  puedeTrabajar,
+  trazoTerminado,
+  resumenTiempos,
+  tiemposDeLaOrden,
+} from '@/lib/trabajo';
 
 const CORTADOR = { select: { id: true, nombre: true, cargo: true } };
 const INCLUIR = {
@@ -34,7 +45,7 @@ const iso = (d) => (d ? d.toISOString() : null);
 
 /** Orden de la base de datos -> datos para las pantallas (fechas como texto ISO). */
 function aPlano(o) {
-  const subprocesos = SUBPROCESOS.map((tipo) => {
+  const subprocesos = subprocesosDe(o.subprocesos).map((tipo) => {
     const s = o.subprocesos.find((x) => x.tipo === tipo);
     return {
       id: s?.id ?? null,
@@ -286,7 +297,8 @@ export async function buscarFichas({ busqueda = '', estado = '' } = {}) {
         estado: true,
         finalizadaEn: true,
         telas: true,
-        ordenCorte: { select: { id: true, op: true, referencia: true, colores: { select: { tallas: true } } } },
+        tallas: true,
+        ordenCorte: { select: { id: true, op: true, referencia: true, colores: { select: { tela: true, tallas: true } } } },
         subprocesos: { select: { tipo: true, tramos: { select: { inicio: true, fin: true } } } },
       },
     }),
@@ -303,7 +315,7 @@ export async function buscarFichas({ busqueda = '', estado = '' } = {}) {
       finalizadaEn: iso(o.finalizadaEn),
       telas: (Array.isArray(o.telas) ? o.telas : []).map((t) => t.tela).filter(Boolean),
       hoja: o.ordenCorte ? { id: o.ordenCorte.id, codigo: codigoOrdenCorte(o.ordenCorte.op, o.ordenCorte.referencia) } : null,
-      unidades: o.ordenCorte ? totalesPorTalla(o.ordenCorte.colores).total : null,
+      unidades: o.ordenCorte ? tallasDeHoja(o.tallas, o.ordenCorte.colores).total : null,
       segundos: resumenTiempos(o.subprocesos).suma,
     })),
   };
@@ -377,8 +389,8 @@ export async function crearOrdenTrabajo(usuarioId, datos) {
         ...datosFicha(datos),
         origen: 'MANUAL',
         creadoPorId: usuarioId,
-        // Los 4 subprocesos quedan creados desde el principio, sin iniciar.
-        subprocesos: { create: SUBPROCESOS.map((tipo) => ({ tipo })) },
+        // Los subprocesos de siempre quedan creados desde el principio, sin iniciar.
+        subprocesos: { create: SUBPROCESOS_FIJOS.map((tipo) => ({ tipo })) },
       },
       select: { id: true },
     });
@@ -431,7 +443,7 @@ export async function actualizarOrdenTrabajo(id, datos, { conPrecios = false, us
 
 /**
  * Cambia la proporción de las tallas de la ficha en cualquier momento antes de finalizar. Sin proporción, la
- * talla no va. No toca la fila REAL ni las unidades cortadas. cambios: [{ talla, antes, proporcion }]; `antes`
+ * talla no va. No toca lo que Corte escribió en la hoja (la fila REAL y el total de prendas). cambios: [{ talla, antes, proporcion }]; `antes`
  * es lo que se veía al editar: si ya es otra cosa, no se guarda encima.
  */
 export async function editarTallasOrden(id, cambios, usuarioId) {
@@ -452,7 +464,7 @@ export async function editarTallasOrden(id, cambios, usuarioId) {
     }
     // Una talla fuera de las de siempre que quedó vacía sale de la ficha; las demás conservan su columna.
     const vaciadas = new Set(cambios.filter((c) => !c.proporcion).map((c) => claveTalla(c.talla)));
-    tallas = tallas.filter((t) => t.real || TALLAS_IMPRESION.includes(claveTalla(t.talla)) || !vaciadas.has(claveTalla(t.talla)));
+    tallas = tallas.filter((t) => t.real || Number.isInteger(t.totalReal) || TALLAS_IMPRESION.includes(claveTalla(t.talla)) || !vaciadas.has(claveTalla(t.talla)));
     const lugar = (t) => (TALLAS_CORTE.indexOf(claveTalla(t.talla)) + 1 || TALLAS_CORTE.length + 1);
     tallas.sort((a, b) => lugar(a) - lugar(b));
     await tx.ordenTrabajo.update({ where: { id }, data: { tallas } });
@@ -499,12 +511,42 @@ async function subprocesoPara(ordenId, tipo, tx = prisma) {
   });
   if (!orden) return { error: 'La orden de trabajo no existe' };
   let sub = orden.subprocesos.find((s) => s.tipo === tipo);
+  // Uno opcional solo existe si el administrador de cortes se lo agregó a la orden.
+  if (!sub && SUBPROCESOS_OPCIONALES.includes(tipo)) return { error: `Esta orden no lleva ${NOMBRE_SUBPROCESO[tipo]}: primero agréguenlo` };
   if (!sub) sub = await tx.subprocesoOrden.create({ data: { ordenTrabajoId: ordenId, tipo }, select: { id: true, tipo: true, iniciadoEn: true, terminadoEn: true } });
   return { orden, sub };
 }
 
 // La base puede estar en la nube: se da margen a la transacción.
 const OPCIONES_TX = { maxWait: 10_000, timeout: 30_000 };
+
+/** Agrega a la orden un subproceso que no llevan todas (Corte cenefa), porque la referencia lo necesita. */
+export async function agregarSubproceso(ordenId, tipo) {
+  if (!SUBPROCESOS_OPCIONALES.includes(tipo)) return { ok: false, error: 'Ese subproceso ya lo llevan todas las órdenes' };
+  return prisma.$transaction(async (tx) => {
+    const orden = await apartarOrden(tx, ordenId);
+    if (!orden) return { ok: false, error: 'La orden de trabajo no existe' };
+    if (orden.estado !== 'EN_PROCESO') return { ok: false, error: 'Solo se agrega a una orden en proceso' };
+    await tx.subprocesoOrden.upsert({ where: { ordenTrabajoId_tipo: { ordenTrabajoId: ordenId, tipo } }, update: {}, create: { ordenTrabajoId: ordenId, tipo } });
+    return { ok: true };
+  }, OPCIONES_TX);
+}
+
+/** Quita de la orden un subproceso que se agregó por error, mientras nadie haya trabajado en él. */
+export async function quitarSubproceso(ordenId, tipo) {
+  if (!SUBPROCESOS_OPCIONALES.includes(tipo)) return { ok: false, error: `${NOMBRE_SUBPROCESO[tipo]} lo llevan todas las órdenes: no se puede quitar` };
+  return prisma.$transaction(async (tx) => {
+    const orden = await apartarOrden(tx, ordenId);
+    if (!orden) return { ok: false, error: 'La orden de trabajo no existe' };
+    if (orden.estado !== 'EN_PROCESO') return { ok: false, error: 'Solo se quita de una orden en proceso' };
+    // Iniciarlo mientras tanto lo deja con tiempo: ahí ya no se borra.
+    const r = await tx.subprocesoOrden.deleteMany({ where: { ordenTrabajoId: ordenId, tipo, iniciadoEn: null, tramos: { none: {} } } });
+    if (!r.count && (await tx.subprocesoOrden.count({ where: { ordenTrabajoId: ordenId, tipo } }))) {
+      return { ok: false, error: `${NOMBRE_SUBPROCESO[tipo]} ya tiene tiempo contado: no se puede quitar` };
+    }
+    return { ok: true };
+  }, OPCIONES_TX);
+}
 
 /**
  * Iniciar, continuar o sumar personas a un subproceso. Cada persona empieza su tramo ahora. Una
@@ -561,7 +603,7 @@ export async function pausarSubproceso(ordenId, tipo) {
   return { ok: true };
 }
 
-/** Termina el subproceso. Solo si se inició (hay tiempo contado); Trazo terminado abre los otros tres. */
+/** Termina el subproceso. Solo si se inició (hay tiempo contado); Trazo terminado abre los demás. */
 export async function terminarSubproceso(ordenId, tipo) {
   await cerrarTramosVencidos();
   return prisma.$transaction(async (tx) => {
@@ -644,7 +686,7 @@ export async function corregirTramo(tramoId, { inicio, fin, motivo }, usuarioId)
 
 /**
  * Lo que la hoja de corte toma de su orden de trabajo: la OP, el personal que trabajó en los
- * subprocesos y el tiempo (suma de los 4 subprocesos). -> null si la orden no existe.
+ * subprocesos y el tiempo (la suma de todos los subprocesos). -> null si la orden no existe.
  */
 export async function datosParaHoja(ordenTrabajoId, db = prisma) {
   const o = await db.ordenTrabajo.findUnique({
@@ -697,14 +739,14 @@ async function sincronizarHoja(tx, ordenCorteId, datos) {
 }
 
 /**
- * Finaliza la orden de trabajo: los 4 subprocesos terminados, su hoja de corte guardada y todos los
+ * Finaliza la orden de trabajo: todos sus subprocesos terminados, su hoja de corte guardada y todos los
  * rollos con lo usado anotado (para que el inventario quede al día).
  */
 export async function finalizarOrdenTrabajo(id, usuarioId) {
   const o = await prisma.ordenTrabajo.findUnique({ where: { id }, include: INCLUIR });
   if (!o) return { ok: false, error: 'La orden de trabajo no existe' };
   if (o.estado !== 'EN_PROCESO') return { ok: false, error: 'La orden de trabajo no está en proceso' };
-  const faltan = SUBPROCESOS.filter((tipo) => !o.subprocesos.find((s) => s.tipo === tipo)?.terminadoEn).map((t) => NOMBRE_SUBPROCESO[t]);
+  const faltan = subprocesosDe(o.subprocesos).filter((tipo) => !o.subprocesos.find((s) => s.tipo === tipo)?.terminadoEn).map((t) => NOMBRE_SUBPROCESO[t]);
   if (faltan.length) return { ok: false, error: `Falta terminar: ${faltan.join(', ')}` };
   if (!o.ordenCorte) return { ok: false, error: 'Falta llenar la hoja de corte de cierre' };
   const sinHoja = (await rollosSinHoja(id)).length;

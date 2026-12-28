@@ -41,6 +41,17 @@ export function rollosUsados(o, salidas) {
   return filas;
 }
 
+/**
+ * Rollos de una fila de la tabla de prendas: "Rollos R-00012, R-00013", los que se tendieron de su tela y
+ * color. Las hojas viejas tenían una fila por rollo: ahí sale solo el suyo.
+ */
+export function codigosDeTela(o, fila) {
+  const codigos = fila.rollo
+    ? [fila.rollo]
+    : o.tendidos.filter((t) => t.tela === fila.tela && (t.color || '') === (fila.color || '')).flatMap((t) => t.rollos.map((r) => r.codigo));
+  return codigos.length ? `${codigos.length === 1 ? 'Rollo' : 'Rollos'} ${codigos.join(', ')}` : '';
+}
+
 /** Cómo se dice el estado de cada rollo. */
 export const TEXTO_ESTADO_ROLLO = {
   bodega: 'Volvió a bodega',

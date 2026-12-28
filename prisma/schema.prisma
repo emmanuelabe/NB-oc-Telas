@@ -173,6 +173,8 @@ model OrdenCorteTendido {
   capas        Json       // [77, 63, 41, null, …] una por trazo
   retazo       Decimal?   @db.Decimal(8, 2)
   sesgo        Decimal?   @db.Decimal(8, 2) // ya no se usa (se quitó de la hoja)
+  extendidosReal Decimal? @map("extendidos_real") @db.Decimal(10, 2) // escritos a mano; vacío = capas × trazo
+  diferenciaReal Decimal? @map("diferencia_real") @db.Decimal(10, 2) // a mano: negativo sobra, positivo falta; vacío = calculado
   rollos       OrdenCorteTendidoRollo[] // rollos del inventario de esta tela (sus metros se suman)
 
   @@map("ordenes_corte_tendidos")
@@ -213,6 +215,7 @@ enum TipoSubproceso {
   TRAZO
   EXTENDIDO
   CORTE
+  CORTE_CENEFA // solo en las órdenes que lo necesitan (lo agrega el administrador de cortes)
   TIQUETEO
 }
 
@@ -231,7 +234,7 @@ model OrdenTrabajo {
   especificaciones  String?            // cómo se arma la prenda
   // Tablas de la ficha (JSON):
   // insumos:  [{ insumo, medida, cantidad, medidas: { MINI: '30 cm', XXS: '32 cm', … } }]
-  // tallas:   [{ talla, proporcion, unidades }]
+  // tallas:   [{ talla, proporcion, real, totalReal }] (real y totalReal los escribe Corte en la hoja de corte)
   // telas:    [{ tela, color, ancho, largoTrazo, promedioTeorico, promedioReal }]
   // imagenes: [{ url, titulo }] (muestras de tela y dibujos de frente y espalda)
   insumos           Json               @default("[]")

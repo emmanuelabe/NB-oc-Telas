@@ -8,6 +8,8 @@
 //   cada trazo. Metros extendidos = suma de (capas × largo del trazo).
 // - Sobrantes/faltantes = extendidos + retazo + sesgos − metros de la tela (los sesgos son opcionales).
 //   Negativo: sobró tela. Positivo: faltó tela.
+// - Los metros extendidos y el sobrante/faltante también se pueden escribir a mano (extendidosReal y
+//   diferenciaReal): lo escrito vale más que la cuenta.
 
 /** Tallas de la hoja, en el orden en que aparecen. */
 export const TALLAS_CORTE = ['MINI', 'XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXS-XS', 'S-M'];
@@ -38,20 +40,32 @@ export function metrosExtendidos(capas = [], trazos = []) {
   return r2(total);
 }
 
-/** Sobrante (negativo) o faltante (positivo) de una tela. */
+const escrito = (v) => v !== null && v !== undefined && String(v).trim() !== '';
+
+/** Metros extendidos de una fila del tendido: los que escribieron a mano o, si no, capas × trazo. */
+export const extendidosDe = (tendido, trazos = []) =>
+  escrito(tendido.extendidosReal) ? r2(num(tendido.extendidosReal)) : metrosExtendidos(tendido.capas ?? [], trazos);
+
+/** Sobrante o faltante según la cuenta (sin mirar lo escrito a mano): extendidos + retazo + sesgos − metros. */
+export const diferenciaCalculada = (tendido, trazos = []) =>
+  r2(extendidosDe(tendido, trazos) + num(tendido.retazo) + num(tendido.sesgo) - num(tendido.metros));
+
+/** Sobrante (negativo) o faltante (positivo) de una tela: el escrito a mano o, si no, el calculado. */
 export function sobranteFaltante(tendido, trazos = []) {
-  if (tendido.metros === '' || tendido.metros === null || tendido.metros === undefined) return null;
-  return r2(metrosExtendidos(tendido.capas, trazos) + num(tendido.retazo) + num(tendido.sesgo) - num(tendido.metros));
+  if (escrito(tendido.diferenciaReal)) return r2(num(tendido.diferenciaReal));
+  return escrito(tendido.metros) ? diferenciaCalculada(tendido, trazos) : null;
 }
 
 /** Resumen de todo el tendido: metros de tela, extendidos, retazo, sesgos y diferencia. */
 export function resumenTendido(tendidos = [], trazos = []) {
   const suma = (f) => r2(tendidos.reduce((s, t) => s + f(t), 0));
-  const metros = suma((t) => num(t.metros));
-  const extendidos = suma((t) => metrosExtendidos(t.capas, trazos));
-  const retazo = suma((t) => num(t.retazo));
-  const sesgo = suma((t) => num(t.sesgo));
-  return { metros, extendidos, retazo, sesgo, diferencia: r2(extendidos + retazo + sesgo - metros) };
+  return {
+    metros: suma((t) => num(t.metros)),
+    extendidos: suma((t) => extendidosDe(t, trazos)),
+    retazo: suma((t) => num(t.retazo)),
+    sesgo: suma((t) => num(t.sesgo)),
+    diferencia: suma((t) => sobranteFaltante(t, trazos) ?? diferenciaCalculada(t, trazos)),
+  };
 }
 
 /**
@@ -59,14 +73,9 @@ export function resumenTendido(tendidos = [], trazos = []) {
  * extendidos y su sobrante/faltante, hasta llegar al total de la orden.
  */
 export function acumulados(tendidos = [], trazos = []) {
-  let metros = 0;
-  let extendidos = 0;
-  let retazo = 0;
-  return tendidos.map((t) => {
-    metros += num(t.metros);
-    extendidos += metrosExtendidos(t.capas, trazos);
-    retazo += num(t.retazo) + num(t.sesgo);
-    return { metros: r2(metros), extendidos: r2(extendidos), diferencia: r2(extendidos + retazo - metros) };
+  return tendidos.map((_, i) => {
+    const { metros, extendidos, diferencia } = resumenTendido(tendidos.slice(0, i + 1), trazos);
+    return { metros, extendidos, diferencia };
   });
 }
 

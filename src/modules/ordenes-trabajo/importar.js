@@ -8,7 +8,7 @@
 //   imprime, pero no sale en pendientes.
 // - Diseño cambió el Excel:
 //   · si la orden está PENDIENTE, EN_PROCESO o HISTORICA se actualiza con lo nuevo; una HISTORICA vuelve a
-//     PENDIENTE (si Diseño la volvió a tocar es porque se va a cortar);
+//     PENDIENTE solo si le cambió algún dato, no si apenas la abrió o la guardó (decisión de Emmanuel);
 //   · manda el Excel: sus tallas reemplazan las que se hayan editado en la página (decisión de Emmanuel);
 //   · si ya está EN_PROCESO, además se avisa a Corte qué cambió. Los tiempos, los rollos y la hoja de corte
 //     no se tocan;
@@ -22,7 +22,7 @@
 //   real) se conserva al actualizar.
 // - Cada cambio queda en el historial de la ficha (cambios_ficha), con lo que había antes.
 import { aFechaDB } from '@/lib/formato';
-import { SUBPROCESOS, CAMPOS_PRECIO } from '@/lib/trabajo';
+import { SUBPROCESOS_FIJOS, CAMPOS_PRECIO } from '@/lib/trabajo';
 import { diferenciasFicha } from '@/lib/cambios-ficha';
 import { opDelNombre } from '@/lib/ficha-excel';
 
@@ -67,17 +67,23 @@ async function guardarCambio(db, existente, data, registro = null) {
   }, { maxWait: 10_000, timeout: 30_000 });
 }
 
+/** Lo que Corte escribió de una talla en la hoja de corte: la proporción real y el total de prendas. */
+const deCorte = (t) => ({
+  ...(t?.real ? { real: t.real } : {}),
+  ...(Number.isInteger(t?.totalReal) ? { totalReal: t.totalReal } : {}),
+});
+
 /** Datos de la ficha para la base, conservando lo que se llenó en la página. */
 function datosPara(d, anterior = null) {
   const tallasAntes = Array.isArray(anterior?.tallas) ? anterior.tallas : [];
   const telasAntes = Array.isArray(anterior?.telas) ? anterior.telas : [];
   const tallas = d.tallas.map((t) => {
     const previa = tallasAntes.find((x) => normal(x.talla) === normal(t.talla));
-    return previa?.real ? { ...t, real: previa.real } : t;
+    return { ...t, ...deCorte(previa) };
   });
-  // Una talla que Diseño quitó pero ya tiene la cantidad REAL de Corte se queda (sin proporción).
+  // Una talla que Diseño quitó pero ya tiene lo REAL de Corte se queda (sin proporción).
   for (const t of tallasAntes) {
-    if (t.real && !tallas.some((x) => normal(x.talla) === normal(t.talla))) tallas.push({ ...t, proporcion: '' });
+    if (Object.keys(deCorte(t)).length && !tallas.some((x) => normal(x.talla) === normal(t.talla))) tallas.push({ ...t, proporcion: '' });
   }
   // Si la misma tela sale varias veces (una por color), cada fila se empareja con la suya, en orden.
   const sinUsar = [...telasAntes];
@@ -165,7 +171,7 @@ async function importarUnaVez(db, { archivo, modificado, hash, leido, historico 
           advertencias,
           origen: 'EXCEL',
           estado: historico ? 'HISTORICA' : 'PENDIENTE',
-          subprocesos: { create: SUBPROCESOS.map((tipo) => ({ tipo })) },
+          subprocesos: { create: SUBPROCESOS_FIJOS.map((tipo) => ({ tipo })) },
         },
         select: { id: true, estado: true },
       });
@@ -219,8 +225,9 @@ async function importarUnaVez(db, { archivo, modificado, hash, leido, historico 
   }
 
   const enProceso = existente.estado === 'EN_PROCESO';
-  // Una histórica que Diseño volvió a tocar pasa a pendientes (no si solo se releyó a la fuerza).
-  const estado = existente.estado === 'HISTORICA' && !historico && existente.archivoHash !== hash ? 'PENDIENTE' : existente.estado;
+  // Una histórica a la que Diseño le cambió algún dato pasa a pendientes (abrirla o guardarla igual no basta,
+  // aunque cambie la huella del archivo; tampoco si solo se releyó a la fuerza).
+  const estado = existente.estado === 'HISTORICA' && !historico && existente.archivoHash !== hash && cambios.length ? 'PENDIENTE' : existente.estado;
   // Con la orden en proceso se avisa a Corte; si no cambió nada de la ficha, un aviso que ya estaba se deja igual.
   const aviso = !enProceso ? { cambioDisenoEn: null } : cambios.length ? { cambioDisenoEn: new Date() } : {};
   try {
@@ -229,7 +236,7 @@ async function importarUnaVez(db, { archivo, modificado, hash, leido, historico 
     if (e?.code === 'P2002') return { accion: 'error', error: `Ya hay otra orden u hoja de corte con la OP ${d.op} y la referencia ${d.referencia}` };
     throw e;
   }
-  return { accion: cambios.length || estado !== existente.estado ? 'actualizada' : 'igual', id: existente.id, estado };
+  return { accion: cambios.length ? 'actualizada' : 'igual', id: existente.id, estado };
 }
 
 /** Lo que ya hay importado de la carpeta: Map(archivo → { modificado: ms, hash }). */
