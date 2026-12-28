@@ -33,6 +33,7 @@ export default async function RecepcionPage({ searchParams }) {
                 <th>N° OC</th>
                 <th>Proveedor</th>
                 <th>Fecha de compra</th>
+                <th>Fecha de llegada</th>
                 <th>Telas pedidas</th>
                 <th className="num">Metros pedidos</th>
                 <th></th>
@@ -45,6 +46,7 @@ export default async function RecepcionPage({ searchParams }) {
                     <td data-label="N° OC" className="celda-titulo"><strong>{p.numero}</strong></td>
                     <td data-label="Proveedor">{p.proveedor}</td>
                     <td data-label="Fecha de compra">{p.fecha}</td>
+                    <td data-label="Fecha de llegada">{p.fechaEsperada ?? '—'}</td>
                     <td data-label="Telas pedidas">
                       {p.detalles.map((d) => (
                         <div key={d.id} className="tela-pedida">

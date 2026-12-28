@@ -14,7 +14,7 @@ export const metadata = { title: 'Pedidos · Nauty Blue' };
 
 /** Texto de cada apartado: título, nota corta del contador y descripción. */
 const APARTADOS = {
-  PENDIENTE: { titulo: 'Pendientes', nota: 'Aún no llegan', descripcion: 'Aún no llegan. Solo se pueden anular.' },
+  PENDIENTE: { titulo: 'Pendientes', nota: 'Aún no llegan', descripcion: 'Aún no llegan. Se pueden corregir o anular.' },
   POR_VERIFICAR: {
     titulo: 'Por verificar',
     nota: 'Falta decidir',
@@ -73,7 +73,7 @@ function FilaPedido({ pedido, estado, pagina }) {
       </td>
       <td data-label="Compra" className="fecha">{fechaCorta(pedido.fecha)}</td>
       {estado === 'PENDIENTE' ? (
-        <td data-label="Entrada" className="fecha fecha-destacada">{fechaCorta(pedido.fechaProgramada)}</td>
+        <td data-label="Llegada" className="fecha fecha-destacada">{fechaCorta(pedido.fechaEsperada)}</td>
       ) : (
         <td data-label="Llegada" className="fecha">{llegada}</td>
       )}
@@ -104,9 +104,9 @@ function ProximasLlegadas({ llegadas }) {
   return (
     <aside className="llegadas" aria-labelledby="titulo-llegadas">
       <h2 id="titulo-llegadas">Próximas llegadas</h2>
-      <p>Según la fecha de entrada de cada orden.</p>
+      <p>Según la fecha de llegada de cada orden.</p>
       {llegadas.length === 0 ? (
-        <p className="llegadas-pie">Ninguna orden pendiente tiene fecha de entrada.</p>
+        <p className="llegadas-pie">Ninguna orden pendiente tiene fecha de llegada.</p>
       ) : (
         <ol>
           {llegadas.map((l) => {
@@ -120,7 +120,6 @@ function ProximasLlegadas({ llegadas }) {
                   </span>
                   <span>
                     <span className="codigo">{l.numero}</span>
-                    {l.atrasada && <span className="etiqueta atrasada">Atrasada</span>}
                     <span className="sub">{l.proveedor}</span>
                     <span className="sub">
                       {l.telas} {l.telas === 1 ? 'tela' : 'telas'} · {formatoNumero(l.metros)} m
@@ -170,7 +169,7 @@ export default async function PedidosPage({ searchParams }) {
                 <th scope="col">Orden</th>
                 <th scope="col">Telas</th>
                 <th scope="col">Compra</th>
-                <th scope="col">{estado === 'PENDIENTE' ? 'Entrada' : 'Llegada'}</th>
+                <th scope="col">Llegada</th>
                 <th scope="col" className="num">Metros</th>
                 <th scope="col" className="num">Valor</th>
                 {estado !== 'PENDIENTE' && <th scope="col">Última acción</th>}

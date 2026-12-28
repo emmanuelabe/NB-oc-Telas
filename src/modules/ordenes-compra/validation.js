@@ -24,6 +24,15 @@ export const cambioEstadoSchema = z.object({
     .default({}),
 });
 
+const metrosYPrecio = {
+  metraje: numeroRequerido('Escribe el metraje').pipe(
+    z.number().positive('El metraje debe ser mayor que 0').max(10_000_000),
+  ),
+  precioUnitario: numeroRequerido('Escribe el precio').pipe(
+    z.number().nonnegative('El precio no puede ser negativo').max(1_000_000_000),
+  ),
+};
+
 const lineaSchema = z.object({
   referencia: z
     .string({ required_error: 'La referencia es obligatoria' })
@@ -34,12 +43,7 @@ const lineaSchema = z.object({
   nombre: z.string().trim().max(150, 'El nombre es muy largo').optional().default(''),
   // Color (opcional): la tela se identifica por referencia + color.
   color: z.preprocess((v) => normalizarColor(v), z.string().max(60, 'El color es muy largo').nullable()),
-  metraje: numeroRequerido('Escribe el metraje').pipe(
-    z.number().positive('El metraje debe ser mayor que 0').max(10_000_000),
-  ),
-  precioUnitario: numeroRequerido('Escribe el precio').pipe(
-    z.number().nonnegative('El precio no puede ser negativo').max(1_000_000_000),
-  ),
+  ...metrosYPrecio,
   // Opcionales: composición (ej. 95% algodón 5% elastano) y ancho en metros (ej. 1,50).
   composicion: textoOpcional(z.string().max(200, 'La composición es muy larga')),
   ancho: z.preprocess(
@@ -90,6 +94,17 @@ export const ordenSchema = z
       vistas.add(clave);
     });
   });
+
+/** Editar una orden pendiente: solo datos pequeños. El proveedor y las telas no se cambian. */
+export const edicionSchema = z.object({
+  // Día en que debe llegar (opcional): vacío = sin fecha.
+  fechaProgramada: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() ? v.trim() : null),
+    z.string().refine(esFechaValida, 'La fecha de llegada no es válida').nullable(),
+  ),
+  observaciones: z.string().trim().max(1000).optional().default(''),
+  lineas: z.array(z.object({ id: z.number().int().positive(), ...metrosYPrecio })).min(1),
+});
 
 /** Mensajes legibles: "Tela 2: Escribe el metraje". */
 export function mensajesOrden(error) {

@@ -1,7 +1,7 @@
 // Lógica y acceso a datos de las órdenes de compra.
 import { prisma } from '@/lib/prisma';
 import { guardarImagen, eliminarImagen } from '@/lib/uploads';
-import { aFechaDB, deFechaDB, ESTADOS_ORDEN, ESTADOS_FINALES, TRANSICIONES_MANUALES, MOTIVOS_DEVOLUCION, refConColor, fechaHoy, formatoNumero } from '@/lib/formato';
+import { aFechaDB, deFechaDB, ESTADOS_ORDEN, ESTADOS_FINALES, TRANSICIONES_MANUALES, MOTIVOS_DEVOLUCION, refConColor, formatoNumero, formatoMoneda } from '@/lib/formato';
 import { calcularSubtotal, calcularPago, redondear, formatearNumeroOC, subtotalAPagar, metrosRollos, definirPedido, DECISIONES_TELA } from '@/lib/reglas';
 
 export const POR_PAGINA = 20;
@@ -56,6 +56,21 @@ function valorRecibido(orden, d) {
   });
 }
 
+/**
+ * Fecha en que debía llegar (la que se escribe al editar la orden). En los pedidos de antes esa columna
+ * guardaba el día en que quedaron recibidos: si es ese mismo día no se muestra como fecha esperada.
+ */
+function fechaEsperada(orden) {
+  const programada = orden.fechaProgramada ? deFechaDB(orden.fechaProgramada) : null;
+  if (orden.estado === 'PENDIENTE') return programada;
+  const definido = orden.cambiosEstado?.[0]?.fecha;
+  const diasRecibido = [
+    orden.recepcion && deFechaDB(orden.recepcion.fechaLlegada),
+    definido && new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(definido),
+  ];
+  return diasRecibido.includes(programada) ? null : programada;
+}
+
 /** Convierte la orden de la BD a un objeto simple (sin Decimal ni Date). */
 function aOrdenPlana(orden) {
   const lineas = orden.detalles.map((d) => ({
@@ -69,7 +84,7 @@ function aOrdenPlana(orden) {
     id: orden.id,
     numero: orden.numero,
     fecha: deFechaDB(orden.fecha),
-    fechaProgramada: orden.fechaProgramada ? deFechaDB(orden.fechaProgramada) : null,
+    fechaEsperada: fechaEsperada(orden),
     estado: orden.estado,
     observaciones: orden.observaciones,
     valorTotal: Number(orden.valorTotal),
@@ -107,14 +122,14 @@ function rangoFechas(desde, hasta) {
   return { ...(inicio && { gte: inicio }), ...(fin && { lte: fin }) };
 }
 
-/** Búsqueda por referencia de tela, proveedor, fecha de la orden y/o fecha programada, paginada. */
+/** Búsqueda por referencia de tela, proveedor, fecha de la orden y/o fecha de llegada, paginada. */
 export async function listarOrdenes({
   numero = '',
   referencia = '',
   desde = '',
   hasta = '',
-  progDesde = '',
-  progHasta = '',
+  llegaDesde = '',
+  llegaHasta = '',
   proveedorId = null,
   pagina = 1,
 } = {}) {
@@ -133,8 +148,9 @@ export async function listarOrdenes({
   }
   const fecha = rangoFechas(desde, hasta);
   if (fecha) where.fecha = fecha;
-  const fechaProgramada = rangoFechas(progDesde, progHasta);
-  if (fechaProgramada) where.fechaProgramada = fechaProgramada;
+  // El día en que llegó o, si aún no llega, el día en que debe llegar.
+  const llegada = rangoFechas(llegaDesde, llegaHasta);
+  if (llegada) where.OR = [{ recepcion: { is: { fechaLlegada: llegada } } }, { recepcion: { is: null }, fechaProgramada: llegada }];
   if (proveedorId) where.proveedorId = proveedorId;
 
   const [total, ordenes] = await prisma.$transaction([
@@ -245,7 +261,7 @@ export async function crearOrden(datos, fotos) {
           consecutivo,
           proveedorId: datos.proveedorId,
           fecha: aFechaDB(datos.fecha),
-          // La fecha de entrada no se escribe: se pone sola al quedar recibido el pedido.
+          // El día en que debe llegar se anota después, al editar la orden.
           fechaProgramada: null,
           observaciones: datos.observaciones || null,
           // Valor total = suma de (metraje × precio por metro). Se calcula aquí, no se confía en el navegador.
@@ -261,6 +277,59 @@ export async function crearOrden(datos, fotos) {
     await Promise.all(Object.values(fotosGuardadas).map(eliminarImagen));
     throw error;
   }
+}
+
+/**
+ * Corrige los datos pequeños de una orden que todavía no ha llegado (fecha de llegada, observaciones,
+ * metros y precio) y deja en el historial qué cambió y quién lo hizo. El proveedor y las telas no cambian.
+ * @param datos  datos ya validados con edicionSchema
+ */
+export async function editarOrden(id, datos, usuarioId) {
+  return prisma.$transaction(async (tx) => {
+    // Se bloquea la orden para que nadie la verifique o la anule mientras se corrige.
+    await tx.$queryRaw`SELECT id FROM ordenes_compra WHERE id = ${id} FOR UPDATE`;
+    const antes = await tx.ordenCompra.findUnique({
+      where: { id },
+      include: { recepcion: { select: { id: true } }, detalles: { orderBy: { id: 'asc' }, include: { tela: true } } },
+    });
+    if (!antes) return { ok: false, errores: ['La orden no existe'] };
+    if (antes.estado !== 'PENDIENTE' || antes.recepcion) {
+      return { ok: false, errores: ['Esta orden ya no está pendiente, así que no se puede editar.'] };
+    }
+    if (datos.fechaProgramada && datos.fechaProgramada < deFechaDB(antes.fecha)) {
+      return { ok: false, errores: ['La fecha de llegada no puede ser anterior a la fecha de la orden'] };
+    }
+    const nuevas = new Map(datos.lineas.map((l) => [l.id, l]));
+    if (nuevas.size !== antes.detalles.length || !antes.detalles.every((d) => nuevas.has(d.id))) {
+      return { ok: false, errores: ['Las telas no coinciden con la orden. Recarga la página.'] };
+    }
+
+    const cambios = [];
+    const anotar = (que, viejo, nuevo) => {
+      if ((viejo ?? '') !== (nuevo ?? '')) cambios.push(`${que}: ${viejo || 'vacío'} → ${nuevo || 'vacío'}`);
+    };
+    anotar('Debe llegar', antes.fechaProgramada && deFechaDB(antes.fechaProgramada), datos.fechaProgramada);
+    anotar('Observaciones', antes.observaciones, datos.observaciones);
+    for (const d of antes.detalles) {
+      const { metraje, precioUnitario } = nuevas.get(d.id);
+      const nombre = refConColor(d.tela.referencia, d.tela.color);
+      anotar(`${nombre}, metros`, `${formatoNumero(d.metraje)} m`, `${formatoNumero(metraje)} m`);
+      anotar(`${nombre}, precio por metro`, formatoMoneda(d.precioUnitario), formatoMoneda(precioUnitario));
+      await tx.ordenCompraDetalle.update({ where: { id: d.id }, data: { metraje, precioUnitario } });
+    }
+    if (!cambios.length) return { ok: false, errores: ['No has cambiado nada en la orden.'] };
+
+    await tx.ordenCompra.update({
+      where: { id },
+      data: {
+        fechaProgramada: aFechaDB(datos.fechaProgramada) ?? null,
+        observaciones: datos.observaciones || null,
+        valorTotal: redondear(datos.lineas.reduce((s, l) => s + calcularSubtotal(l.metraje, l.precioUnitario), 0)),
+      },
+    });
+    await tx.edicionOrdenCompra.create({ data: { ordenCompraId: id, usuarioId, cambios: cambios.join('\n') } });
+    return { ok: true };
+  });
 }
 
 /**
@@ -310,12 +379,7 @@ export async function cambiarEstadoOrden({ id, estado, justificacion, telas = {}
       justificacion = `${justificacion}\n${definido.resumen}`;
     }
 
-    // Fecha de entrada: se pone sola el día en que el pedido queda recibido.
-    const recibido = estado === 'RECIBIDA' || estado === 'RECIBIDA_PARCIAL';
-    await tx.ordenCompra.update({
-      where: { id },
-      data: { estado, ...(recibido ? { fechaProgramada: aFechaDB(fechaHoy()) } : {}) },
-    });
+    await tx.ordenCompra.update({ where: { id }, data: { estado } });
     await tx.cambioEstadoOrden.create({
       data: { ordenCompraId: id, usuarioId, estadoAnterior: orden.estado, estadoNuevo: estado, justificacion },
     });
@@ -423,6 +487,16 @@ export async function listarCambiosEstado(ordenCompraId) {
   }));
 }
 
+/** Correcciones hechas a una orden (más reciente primero). */
+export async function listarEdiciones(ordenCompraId) {
+  const ediciones = await prisma.edicionOrdenCompra.findMany({
+    where: { ordenCompraId },
+    orderBy: { id: 'desc' },
+    include: { usuario: { select: { nombre: true } } },
+  });
+  return ediciones.map((e) => ({ id: e.id, fecha: e.fecha.toISOString(), usuario: e.usuario.nombre, cambios: e.cambios }));
+}
+
 /** Apartados de la página "Pedidos", en el orden en que se muestran. */
 // Apartados de la sección Pedidos. (Los pedidos "Por verificar" no tienen apartado aquí;
 // se ven en Órdenes de compra y en Recepción.)
@@ -441,7 +515,8 @@ export async function contarPedidosPorEstado() {
 export async function listarPedidosDeEstado(estado, { pagina = 1 } = {}) {
   const ordenes = await prisma.ordenCompra.findMany({
     where: { estado },
-    orderBy: { id: 'desc' },
+    // Los pendientes con fecha de llegada van primero, del que llega antes al que llega después.
+    orderBy: estado === 'PENDIENTE' ? [{ fechaProgramada: { sort: 'asc', nulls: 'last' } }, { id: 'desc' }] : { id: 'desc' },
     skip: (pagina - 1) * PEDIDOS_POR_PAGINA,
     take: PEDIDOS_POR_PAGINA,
     include: {
@@ -471,7 +546,7 @@ export async function listarPedidosDeEstado(estado, { pagina = 1 } = {}) {
     numero: o.numero,
     proveedor: o.proveedor.nombre,
     fecha: deFechaDB(o.fecha),
-    fechaProgramada: o.fechaProgramada ? deFechaDB(o.fechaProgramada) : null,
+    fechaEsperada: fechaEsperada(o),
     valorTotal: Number(o.valorTotal),
     telas: o.detalles.map((d) => ({
       referencia: refConColor(d.tela.referencia, d.tela.color),
@@ -484,8 +559,8 @@ export async function listarPedidosDeEstado(estado, { pagina = 1 } = {}) {
 }
 
 /**
- * Pedidos pendientes con fecha de entrada, de la más cercana a la más lejana (para el cuadro
- * "Próximas llegadas" de Pedidos). Incluye los atrasados (fecha de entrada ya pasada).
+ * Pedidos pendientes con fecha de llegada, de la más cercana a la más lejana (para el cuadro
+ * "Próximas llegadas" de Pedidos).
  */
 export async function listarProximasLlegadas({ cantidad = 6 } = {}) {
   const ordenes = await prisma.ordenCompra.findMany({
@@ -500,17 +575,12 @@ export async function listarProximasLlegadas({ cantidad = 6 } = {}) {
       detalles: { select: { metraje: true } },
     },
   });
-  const hoy = fechaHoy();
-  return ordenes.map((o) => {
-    const fecha = deFechaDB(o.fechaProgramada);
-    return {
-      id: o.id,
-      numero: o.numero,
-      proveedor: o.proveedor.nombre,
-      fecha,
-      atrasada: fecha < hoy,
-      telas: o.detalles.length,
-      metros: o.detalles.reduce((s, d) => s + Number(d.metraje), 0),
-    };
-  });
+  return ordenes.map((o) => ({
+    id: o.id,
+    numero: o.numero,
+    proveedor: o.proveedor.nombre,
+    fecha: deFechaDB(o.fechaProgramada),
+    telas: o.detalles.length,
+    metros: o.detalles.reduce((s, d) => s + Number(d.metraje), 0),
+  }));
 }
