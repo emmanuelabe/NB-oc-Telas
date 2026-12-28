@@ -51,6 +51,7 @@ model Usuario {
   activo       Boolean @default(true)
   recepciones  Recepcion[]
   cambiosEstado CambioEstadoOrden[]
+  edicionesOrden EdicionOrdenCompra[]
   escaneos     EscaneoRollo[]
   impresiones  ImpresionEtiquetas[]
   rollosSinOc  RolloSinOc[]
@@ -425,7 +426,7 @@ model OrdenCompra {
   consecutivo   Int                  // consecutivo propio del proveedor
   proveedorId   Int                  @map("proveedor_id")
   fecha           DateTime             @db.Date // fecha en que se hace la orden
-  fechaProgramada DateTime?            @map("fecha_programada") @db.Date // fecha de entrada (para cuándo se espera)
+  fechaProgramada DateTime?            @map("fecha_programada") @db.Date // día en que debe llegar (opcional); cuándo llegó está en recepcion
   estado        EstadoOrden          @default(PENDIENTE)
   observaciones String?
   valorTotal    Decimal              @map("valor_total") @db.Decimal(14, 2) // digitado a mano
@@ -435,6 +436,7 @@ model OrdenCompra {
   detalles      OrdenCompraDetalle[]
   recepcion     Recepcion?
   cambiosEstado CambioEstadoOrden[]
+  ediciones     EdicionOrdenCompra[]
 
   @@unique([proveedorId, consecutivo])
   @@index([fecha])
@@ -514,6 +516,20 @@ model RecepcionRollo {
 
   @@unique([recepcionDetalleId, numero])
   @@map("recepciones_rollos")
+}
+
+// Correcciones a una orden pendiente (las hace el administrador): qué cambió, quién y cuándo.
+model EdicionOrdenCompra {
+  id            Int         @id @default(autoincrement())
+  ordenCompraId Int         @map("orden_compra_id")
+  usuarioId     Int         @map("usuario_id")
+  cambios       String      // un cambio por línea, ej.: "JACQUARD Rosado, metros: 30 m → 300 m"
+  fecha         DateTime    @default(now())
+  orden         OrdenCompra @relation(fields: [ordenCompraId], references: [id], onDelete: Cascade)
+  usuario       Usuario     @relation(fields: [usuarioId], references: [id])
+
+  @@index([ordenCompraId])
+  @@map("ediciones_orden_compra")
 }
 
 // ===== Historial de cambios de estado de la orden =====

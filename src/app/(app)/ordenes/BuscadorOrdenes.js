@@ -6,7 +6,7 @@ import Link from 'next/link';
 const TIPOS_BUSQUEDA = {
   numero: 'Número de OC',
   compra: 'Fecha de compra (cuando se hizo la orden)',
-  llegada: 'Fecha de entrada',
+  llegada: 'Fecha de llegada (cuando llegó o debe llegar)',
   referencia: 'Referencia o color de tela',
   proveedor: 'Proveedor',
 };

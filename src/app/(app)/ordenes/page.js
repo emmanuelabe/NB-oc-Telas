@@ -45,11 +45,11 @@ export default async function OrdenesPage({ searchParams }) {
     listarOrdenes({
       numero: busqueda.numero,
       referencia: busqueda.referencia,
-      // Fecha de compra = fecha de la orden; fecha de entrada = fecha programada (columna fecha_programada).
+      // Fecha de compra = fecha de la orden; fecha de llegada = cuando llegó o, si no ha llegado, cuando debe llegar.
       desde: busqueda.tipo === 'compra' ? busqueda.desde : '',
       hasta: busqueda.tipo === 'compra' ? busqueda.hasta : '',
-      progDesde: busqueda.tipo === 'llegada' ? busqueda.desde : '',
-      progHasta: busqueda.tipo === 'llegada' ? busqueda.hasta : '',
+      llegaDesde: busqueda.tipo === 'llegada' ? busqueda.desde : '',
+      llegaHasta: busqueda.tipo === 'llegada' ? busqueda.hasta : '',
       proveedorId: busqueda.proveedorId,
       pagina,
     }),
@@ -57,7 +57,7 @@ export default async function OrdenesPage({ searchParams }) {
   ]);
   const hayFiltros = Boolean(busqueda.tipo);
   const nombreProveedor = proveedores.find((p) => p.id === busqueda.proveedorId)?.nombre;
-  const NOMBRE_FECHA = { compra: 'fecha de compra', llegada: 'fecha de entrada' };
+  const NOMBRE_FECHA = { compra: 'fecha de compra', llegada: 'fecha de llegada' };
   let descripcionBusqueda = '';
   if (busqueda.tipo === 'compra' || busqueda.tipo === 'llegada') {
     descripcionBusqueda = `con ${NOMBRE_FECHA[busqueda.tipo]} el ${busqueda.desde}`;
@@ -120,7 +120,7 @@ export default async function OrdenesPage({ searchParams }) {
               <tr>
                 <th>N° OC</th>
                 <th>Fecha compra</th>
-                <th>Fecha entrada</th>
+                <th>Llegada</th>
                 <th>Proveedor</th>
                 <th>Telas (referencias)</th>
                 <th className="num">Valor total</th>
@@ -133,7 +133,12 @@ export default async function OrdenesPage({ searchParams }) {
                 <tr key={o.id}>
                   <td data-label="N° OC" className="codigo-oc celda-titulo"><strong>{o.numero}</strong></td>
                   <td data-label="Fecha compra" className="sin-corte">{o.fecha}</td>
-                  <td data-label="Fecha entrada" className="sin-corte">{o.fechaProgramada ?? '—'}</td>
+                  <td data-label="Llegada" className="sin-corte">
+                    {o.llegada?.fecha ?? o.fechaEsperada ?? '—'}
+                    {!o.llegada && o.fechaEsperada && (
+                      <div className="nota">Debe llegar</div>
+                    )}
+                  </td>
                   <td data-label="Proveedor">{o.proveedor.nombre}</td>
                   <td data-label="Telas">{o.detalles.map((d) => d.referencia).join(', ')}</td>
                   <td data-label="Valor total" className="num">

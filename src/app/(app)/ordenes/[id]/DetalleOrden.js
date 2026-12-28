@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { obtenerOrden, listarCambiosEstado } from '@/modules/ordenes-compra/service';
+import { requerirRol } from '@/lib/auth';
+import { obtenerOrden, listarCambiosEstado, listarEdiciones } from '@/modules/ordenes-compra/service';
 import { cambiarEstadoAction } from '@/modules/ordenes-compra/actions';
 import { MIN_JUSTIFICACION } from '@/modules/ordenes-compra/validation';
 import { obtenerRecepcion } from '@/modules/recepcion/service';
@@ -32,14 +33,25 @@ function RefConFoto({ tela }) {
  *  - /pedidos/[id]  (desde Pedidos, para no salir de esa sección)
  * @param volver { href, texto } enlace para regresar a la lista de origen
  */
-export default async function DetalleOrden({ id, creada = false, volver }) {
+export default async function DetalleOrden({ id, creada = false, editada = false, volver }) {
+  const sesion = await requerirRol('ADMIN', 'USUARIO');
   const idNumero = Number(id);
   if (!Number.isInteger(idNumero) || idNumero <= 0) notFound();
 
   const orden = await obtenerOrden(idNumero);
   if (!orden) notFound();
 
-  const [recepcion, cambios] = await Promise.all([obtenerRecepcion(orden.id), listarCambiosEstado(orden.id)]);
+  const [recepcion, cambios, ediciones] = await Promise.all([
+    obtenerRecepcion(orden.id),
+    listarCambiosEstado(orden.id),
+    listarEdiciones(orden.id),
+  ]);
+  // Cambios de estado y correcciones juntos, lo más reciente primero.
+  const historial = [
+    ...cambios.map((c) => ({ ...c, clave: `estado-${c.id}` })),
+    ...ediciones.map((e) => ({ ...e, clave: `edicion-${e.id}` })),
+  ].sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const ultima = historial[0];
   const accionEstado = cambiarEstadoAction.bind(null, orden.id);
   // Se puede recibir parcialmente si en la verificación hubo telas aceptadas y telas devueltas.
   const puedeParcial =
@@ -74,8 +86,16 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
           <h1 style={{ margin: 0 }}>{orden.numero}</h1>
           <EtiquetaEstado estado={orden.estado} movimiento={orden.ultimoMovimiento} />
         </div>
-        <Link href={volver.href}>← {volver.texto}</Link>
+        <div className="acciones-fila">
+          <Link href={volver.href}>← {volver.texto}</Link>
+          {/* Corregir la orden: solo el administrador y mientras no haya llegado. */}
+          {sesion.rol === 'ADMIN' && orden.estado === 'PENDIENTE' && !recepcion && (
+            <Link href={`/ordenes/${orden.id}/editar`} className="boton secundario">✏ Editar orden</Link>
+          )}
+        </div>
       </div>
+
+      {editada && <div className="alerta ok"><strong>Cambios guardados.</strong> Lo que cambió quedó en el historial.</div>}
 
       {creada && (
         <div className="alerta ok">
@@ -93,10 +113,12 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
           <label>Fecha de la orden</label>
           <div>{orden.fecha}</div>
         </div>
-        <div>
-          <label>Fecha de entrada</label>
-          <div>{orden.fechaProgramada ?? '—'}</div>
-        </div>
+        {(orden.estado === 'PENDIENTE' || orden.fechaEsperada) && (
+          <div>
+            <label>{orden.estado === 'PENDIENTE' ? 'Debe llegar' : 'Debía llegar'}</label>
+            <div>{orden.fechaEsperada ?? '—'}</div>
+          </div>
+        )}
         <div>
           <label>Llegada</label>
           {recepcion ? (
@@ -111,11 +133,11 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
         </div>
         <div>
           <label>Última acción</label>
-          {orden.ultimoMovimiento ? (
+          {ultima ? (
             <>
-              <div>{ESTADOS_ORDEN[orden.ultimoMovimiento.estado]}</div>
+              <div>{ultima.cambios ? 'Editada' : ESTADOS_ORDEN[ultima.estadoNuevo]}</div>
               <div className="nota">
-                {formatoFechaHora(orden.ultimoMovimiento.fecha)} · {orden.ultimoMovimiento.usuario}
+                {formatoFechaHora(ultima.fecha)} · {ultima.usuario}
               </div>
             </>
           ) : (
@@ -326,23 +348,28 @@ export default async function DetalleOrden({ id, creada = false, volver }) {
         </>
       )}
 
-      {cambios.length > 0 && (
+      {historial.length > 0 && (
         <>
-          <h2>Historial de estados</h2>
+          <h2>Historial</h2>
           <div className="tarjeta">
             <ol className="historial">
-              {cambios.map((c) => (
-                <li key={c.id}>
+              {historial.map((c) => (
+                <li key={c.clave}>
                   <div className="cabecera">
-                    <span>
-                      <span className={`etiqueta ${c.estadoAnterior}`}>{ESTADOS_ORDEN[c.estadoAnterior]}</span>
-                      {' → '}
-                      <span className={`etiqueta ${c.estadoNuevo}`}>{ESTADOS_ORDEN[c.estadoNuevo]}</span>
-                    </span>
+                    {c.cambios ? (
+                      <strong>Se editó la orden</strong>
+                    ) : (
+                      <span>
+                        <span className={`etiqueta ${c.estadoAnterior}`}>{ESTADOS_ORDEN[c.estadoAnterior]}</span>
+                        {' → '}
+                        <span className={`etiqueta ${c.estadoNuevo}`}>{ESTADOS_ORDEN[c.estadoNuevo]}</span>
+                      </span>
+                    )}
                     <span className="nota">
                       {formatoFechaHora(c.fecha)} · {c.usuario}
                     </span>
                   </div>
+                  {c.cambios && <div style={{ whiteSpace: 'pre-wrap' }}>{c.cambios}</div>}
                 </li>
               ))}
             </ol>

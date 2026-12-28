@@ -3,8 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { requerirRol } from '@/lib/auth';
 import { esArchivo, validarImagen } from '@/lib/uploads';
-import { ordenSchema, mensajesOrden, cambioEstadoSchema, MIN_JUSTIFICACION } from './validation';
-import { crearOrden, cambiarEstadoOrden } from './service';
+import { ordenSchema, edicionSchema, mensajesOrden, cambioEstadoSchema, MIN_JUSTIFICACION } from './validation';
+import { crearOrden, editarOrden, cambiarEstadoOrden } from './service';
 
 const ROLES = ['ADMIN', 'USUARIO'];
 
@@ -50,6 +50,26 @@ export async function crearOrdenAction(formData) {
     console.error('Error al crear la orden de compra:', error);
     return { ok: false, errores: ['No se pudo guardar la orden. Intenta de nuevo.'] };
   }
+}
+
+/** Corregir una orden pendiente (fecha de llegada, observaciones, metros y precio): solo el administrador. */
+export async function editarOrdenAction(id, datos) {
+  const sesion = await requerirRol('ADMIN');
+  const resultado = edicionSchema.safeParse(datos);
+  if (!resultado.success) return { ok: false, errores: mensajesOrden(resultado.error) };
+
+  try {
+    const respuesta = await editarOrden(Number(id), resultado.data, sesion.id);
+    if (!respuesta.ok) return respuesta;
+  } catch (error) {
+    console.error('Error al editar la orden de compra:', error);
+    return { ok: false, errores: ['No se pudieron guardar los cambios. Intenta de nuevo.'] };
+  }
+  revalidatePath('/ordenes', 'layout');
+  revalidatePath('/pedidos', 'layout');
+  revalidatePath('/recepcion', 'layout');
+  revalidatePath('/telas', 'layout');
+  return { ok: true };
 }
 
 export async function cambiarEstadoAction(id, _estadoPrevio, formData) {

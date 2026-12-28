@@ -34,7 +34,7 @@ function aPedido(orden) {
     id: orden.id,
     numero: orden.numero,
     fecha: deFechaDB(orden.fecha),
-    fechaProgramada: orden.fechaProgramada ? deFechaDB(orden.fechaProgramada) : null,
+    fechaEsperada: orden.fechaProgramada ? deFechaDB(orden.fechaProgramada) : null,
     observaciones: orden.observaciones,
     proveedor: orden.proveedor.nombre,
     detalles,
@@ -148,6 +148,8 @@ export async function obtenerRecepcion(ordenCompraId) {
  */
 export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJustificacion = 10, fotos = {}) {
   return prisma.$transaction(async (tx) => {
+    // Se bloquea la orden para que no la editen mientras se guarda la verificación.
+    await tx.$queryRaw`SELECT id FROM ordenes_compra WHERE id = ${ordenId} FOR UPDATE`;
     const orden = await tx.ordenCompra.findUnique({
       where: { id: ordenId },
       select: {
@@ -280,12 +282,7 @@ export async function guardarRecepcion(ordenId, verificadorId, datos, minimoJust
       },
     });
 
-    // Fecha de entrada: se pone sola cuando el pedido queda recibido (completo o parcialmente).
-    const recibido = estadoFinal === 'RECIBIDA' || estadoFinal === 'RECIBIDA_PARCIAL';
-    await tx.ordenCompra.update({
-      where: { id: ordenId },
-      data: { estado: estadoFinal, ...(recibido ? { fechaProgramada: aFechaDB(fechaLlegada) } : {}) },
-    });
+    await tx.ordenCompra.update({ where: { id: ordenId }, data: { estado: estadoFinal } });
     await tx.cambioEstadoOrden.create({
       data: {
         ordenCompraId: ordenId,
