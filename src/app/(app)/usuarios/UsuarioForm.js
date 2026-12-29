@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 
 /** Qué hace cada rol (se muestra debajo de la lista para elegir con claridad). */
 const ROLES_FORM = [
@@ -20,6 +20,10 @@ export default function UsuarioForm({ accion }) {
   const valores = estado?.valores ?? {};
   const errores = estado?.errores ?? {};
   const [rol, setRol] = useState(valores.rol ?? 'USUARIO');
+  // Tras enviar, la lista y su explicación quedan en el rol que se envió (o en el primero si ya se creó).
+  useEffect(() => {
+    if (estado) setRol(estado.valores?.rol ?? 'USUARIO');
+  }, [estado]);
   const elegido = ROLES_FORM.find((r) => r.valor === rol) ?? ROLES_FORM[0];
 
   return (
@@ -49,7 +53,8 @@ export default function UsuarioForm({ accion }) {
       </div>
       <div className="campo">
         <label htmlFor="u-rol">Rol</label>
-        <select id="u-rol" name="rol" value={rol} onChange={(e) => setRol(e.target.value)}>
+        {/* key: si la app rechaza el usuario, React devolvería la lista a "Compras"; así queda el rol escogido. */}
+        <select id="u-rol" name="rol" key={valores.rol ?? ''} defaultValue={valores.rol ?? 'USUARIO'} onChange={(e) => setRol(e.target.value)}>
           {ROLES_FORM.map((r) => (
             <option key={r.valor} value={r.valor}>{r.texto}</option>
           ))}
