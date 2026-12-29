@@ -647,6 +647,8 @@ export default function OrdenCorteForm({
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+    // Con todos los rollos anotados la hoja puede quedar llena: desde ahí ya no se cambia.
+    if (usoRollos.length > 0 && totalUso.sinAnotar === 0 && !window.confirm('¿Guardar la hoja de corte? Revisa bien: si ya quedó llena, después no se podrá cambiar ni eliminar.')) return;
     const formData = new FormData();
     // Un largo que llegó de la ficha y no se tendió no cuenta como trazo.
     const tendido = (k) => d.tendidos.some((t) => Number(t.capas[k]) > 0);

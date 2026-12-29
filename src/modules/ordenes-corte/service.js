@@ -5,9 +5,10 @@ import { aFechaDB, deFechaDB, idRollo, idRolloSinOc } from '@/lib/formato';
 import { resumenTendido, codigoOrdenCorte } from '@/lib/corte';
 import { tallasDeHoja } from '@/lib/tallas';
 import { SALIDAS_PARA_SALDO, metrosParaOrden } from '@/modules/salidas-rollo/saldo';
-import { revisarSalidasOrden, guardarSalidasOrden, liberarSalidasOrden, rollosSinHoja, rollosFueraDeOrden, ErrorSalidas } from '@/modules/salidas-rollo/service';
+import { revisarSalidasOrden, guardarSalidasOrden, liberarSalidasOrden, rollosSinHoja, rollosFueraDeOrden, salidasDeOrden, ErrorSalidas } from '@/modules/salidas-rollo/service';
 import { datosParaHoja } from '@/modules/ordenes-trabajo/service';
 import { sinPrecios } from '@/lib/trabajo';
+import { rollosUsados, resumenUso } from './reporte';
 
 const numero = (v) => (v === null || v === undefined ? null : Number(v));
 
@@ -362,6 +363,28 @@ export async function obtenerOrdenCorte(id) {
   return o ? aPlano(o) : null;
 }
 
+export const HOJA_CERRADA = 'Esta hoja de corte ya se guardó llena y no se puede cambiar.';
+
+/**
+ * ¿La hoja ya quedó llena? Desde ahí nadie la cambia ni la elimina. Está llena cuando su orden de trabajo se
+ * finalizó, o cuando la tela ya se extendió y se cortó (solo puede faltar Tiqueteo) y la hoja tiene el tendido,
+ * las prendas y lo usado de todos sus rollos. Mientras falte algo de eso, sigue en proceso y se puede editar.
+ */
+export async function hojaCerrada(orden) {
+  if (!orden) return false;
+  const otId = orden.ordenTrabajo?.id ?? null;
+  if (orden.ordenTrabajo?.estado === 'FINALIZADA') return true;
+  // Hojas viejas con el cronómetro corriendo: todavía se están cortando.
+  if (orden.cronometroDesde) return false;
+  if (!orden.tendidos.length || !(tallasDeHoja(orden.ordenTrabajo?.tallas ?? null, orden.colores).total > 0)) return false;
+  const [salidas, sinHoja, sinTerminar] = await Promise.all([
+    salidasDeOrden(orden.id),
+    otId ? rollosSinHoja(otId) : [],
+    otId ? prisma.subprocesoOrden.count({ where: { ordenTrabajoId: otId, tipo: { not: 'TIQUETEO' }, terminadoEn: null } }) : 0,
+  ]);
+  return !sinHoja.length && !sinTerminar && resumenUso(rollosUsados(orden, salidas), salidas).porAnotar === 0;
+}
+
 /** Datos para guardar: encabezado + filas (las filas vacías ya vienen filtradas). */
 function datosHijos(datos) {
   return {
@@ -588,6 +611,7 @@ export async function crearOrdenCorte(usuarioId, datos) {
  * lo que se usó de cada rollo (los rollos nuevos salen de bodega; los que se quitan vuelven).
  */
 export async function actualizarOrdenCorte(id, datos, usuarioId) {
+  if (await hojaCerrada(await obtenerOrdenCorte(id))) return { ok: false, errores: { cerrada: HOJA_CERRADA } };
   // La hoja de una orden de trabajo sigue tomando el personal y el tiempo de sus subprocesos.
   const unida = await prisma.ordenCorte.findUnique({ where: { id }, select: { ordenTrabajoId: true } });
   if ((unida?.ordenTrabajoId ?? null) !== (datos.ordenTrabajoId ?? null)) {
@@ -678,9 +702,7 @@ export async function reiniciarTemporizador(id) {
  * alguno se haya usado después en otra orden: entonces no se elimina. -> { ok, errores? }
  */
 export async function eliminarOrdenCorte(id) {
-  const o = await prisma.ordenCorte.findUnique({ where: { id }, select: { ordenTrabajo: { select: { estado: true } } } });
-  // La hoja de una orden de trabajo ya finalizada no se elimina (la orden quedaría sin cierre).
-  if (o?.ordenTrabajo?.estado === 'FINALIZADA') return { ok: false, errores: ['Es la hoja de cierre de una orden de trabajo finalizada'] };
+  if (await hojaCerrada(await obtenerOrdenCorte(id))) return { ok: false, errores: [HOJA_CERRADA] };
   return prisma.$transaction(async (tx) => {
     const errores = await liberarSalidasOrden(tx, id);
     if (errores.length) return { ok: false, errores };
