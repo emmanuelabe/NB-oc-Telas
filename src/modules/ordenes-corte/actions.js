@@ -11,6 +11,7 @@ import {
   actualizarOrdenCorte,
   eliminarOrdenCorte,
   obtenerOrdenCorte,
+  hojaCerrada,
   iniciarTemporizador,
   pararTemporizador,
   reiniciarTemporizador,
@@ -102,6 +103,7 @@ export async function temporizadorAction(id, accion) {
   await requerirRol(...ROLES);
   const n = Number(id);
   if (!Number.isInteger(n) || n <= 0) return;
+  if (await hojaCerrada(await obtenerOrdenCorte(n))) return;
   if (accion === 'iniciar') await iniciarTemporizador(n);
   else if (accion === 'parar') await pararTemporizador(n);
   else if (accion === 'reiniciar') await reiniciarTemporizador(n);

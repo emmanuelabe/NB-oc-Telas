@@ -7,7 +7,7 @@ import { textoSalida } from '@/lib/jornada';
 import { SUBPROCESOS, SUBPROCESOS_OPCIONALES, NOMBRE_SUBPROCESO, ESTADOS_TRABAJO, nombresSubprocesos, resumenTiempos, trazoTerminado, personasDe, estadoSubproceso, sinPrecios } from '@/lib/trabajo';
 import { fichaParaImprimir, datosEditorTallas } from '@/lib/ficha';
 import { obtenerOrdenTrabajo, cambiosDeFicha, ocupacionPersonal, tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
-import { obtenerOrdenCorte, entradasDeHoja } from '@/modules/ordenes-corte/service';
+import { obtenerOrdenCorte, hojaCerrada, entradasDeHoja } from '@/modules/ordenes-corte/service';
 import { listarCortadores } from '@/modules/cortadores/service';
 import { anularOrdenTrabajoAction, mandarAPendientesAction } from '@/modules/ordenes-trabajo/actions';
 import BotonIniciar from '../BotonIniciar';
@@ -60,6 +60,7 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
     esAdmin && hoja ? entradasDeHoja(hoja.id) : null,
     cambiosDeFicha(o.id, { conPrecios: esAdmin }),
   ]);
+  const cerradaHoja = hojaCompleta ? await hojaCerrada(hojaCompleta) : false;
   const ficha = fichaParaImprimir(esAdmin ? o : sinPrecios(o), hojaCompleta, tiempos, entradas);
   // Rollos escaneados en Extendido que todavía no están en la hoja de corte (hay que pasarlos a la hoja).
   const sinHoja = o.rollos.filter((x) => !x.enHoja).length;
@@ -207,7 +208,8 @@ export default async function OrdenTrabajoPage({ params, searchParams }) {
                 ) : (
                   <span className="nota">La hoja de corte se puede llenar cuando termine el Trazo.</span>
                 ))}
-              {hoja && (
+              {hoja && cerradaHoja && <span className="nota">🔒 La hoja de corte ya se guardó llena y no se puede cambiar.</span>}
+              {hoja && !cerradaHoja && (
                 <Link href={`/corte/ordenes/${hoja.id}/editar${hoja.porAnotar || sinHoja ? '#uso-rollos' : ''}`} className="boton secundario">
                   {hoja.porAnotar || sinHoja ? 'Anotar lo usado de los rollos' : 'Editar hoja de corte'}
                 </Link>

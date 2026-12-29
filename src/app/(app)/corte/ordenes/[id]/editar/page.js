@@ -1,8 +1,8 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { requerirRol } from '@/lib/auth';
 import { fechaHoy } from '@/lib/formato';
-import { obtenerOrdenCorte, opcionesOrdenCorte } from '@/modules/ordenes-corte/service';
+import { obtenerOrdenCorte, hojaCerrada, opcionesOrdenCorte } from '@/modules/ordenes-corte/service';
 import { rollosSinHoja } from '@/modules/salidas-rollo/service';
 import { actualizarOrdenCorteAction } from '@/modules/ordenes-corte/actions';
 import OrdenCorteForm from '../../OrdenCorteForm';
@@ -15,6 +15,8 @@ export default async function EditarOrdenCortePage({ params }) {
   if (!Number.isInteger(id) || id <= 0) notFound();
   const orden = await obtenerOrdenCorte(id);
   if (!orden) notFound();
+  // Una hoja ya guardada llena no se edita.
+  if (await hojaCerrada(orden)) redirect(`/corte/ordenes/${id}`);
   // Hoja de una orden de trabajo: los rollos escaneados en Extendido después de hacer la hoja entran solos al tendido.
   const otId = orden.ordenTrabajo?.id ?? null;
   const [opciones, rollosExtendido] = await Promise.all([

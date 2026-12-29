@@ -12,7 +12,7 @@ import {
   formatoDuracion,
   segundosTemporizador,
 } from '@/lib/corte';
-import { obtenerOrdenCorte } from '@/modules/ordenes-corte/service';
+import { obtenerOrdenCorte, hojaCerrada } from '@/modules/ordenes-corte/service';
 import { tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
 import { salidasDeOrden } from '@/modules/salidas-rollo/service';
 import { prendasPorTalla, tallasDeHoja } from '@/lib/tallas';
@@ -40,6 +40,7 @@ export default async function OrdenCortePage({ params, searchParams }) {
   if (!Number.isInteger(id) || id <= 0) notFound();
   const [o, salidas] = await Promise.all([obtenerOrdenCorte(id), salidasDeOrden(id)]);
   if (!o) notFound();
+  const cerrada = await hojaCerrada(o);
   // Hoja de cierre de una orden de trabajo: cuánto duró cada subproceso y quiénes lo hicieron.
   const tiempos = o.ordenTrabajo ? await tiemposDeOrdenTrabajo(o.ordenTrabajo.id) : null;
   const noSeElimino = (await searchParams)?.aviso === 'no-eliminar';
@@ -62,17 +63,21 @@ export default async function OrdenCortePage({ params, searchParams }) {
         <h1>Orden de corte · {o.codigo}</h1>
         <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <Link href={o.ordenTrabajo ? `/corte/trabajo/${o.ordenTrabajo.id}` : '/corte/fichas'}>← Volver</Link>
-          <Link href={`/corte/ordenes/${o.id}/editar`} className="boton">Editar</Link>
-          <BotonesHoja id={o.id} eliminar={eliminarOrdenCorteAction} />
+          {!cerrada && <Link href={`/corte/ordenes/${o.id}/editar`} className="boton">Editar</Link>}
+          <BotonesHoja id={o.id} eliminar={cerrada ? null : eliminarOrdenCorteAction} />
         </div>
       </div>
 
       {noSeElimino && (
         <div className="alerta error no-imprimir" role="alert">
-          {o.ordenTrabajo?.estado === 'FINALIZADA'
-            ? 'Esta orden no se puede eliminar porque es la hoja de cierre de una orden de trabajo finalizada.'
+          {cerrada
+            ? 'Esta hoja de corte no se puede eliminar porque ya se guardó llena.'
             : 'Esta orden no se puede eliminar porque algún rollo de esta orden ya se usó después en otra orden.'}
         </div>
+      )}
+
+      {cerrada && (
+        <div className="alerta aviso no-imprimir" role="status">🔒 Esta hoja ya se guardó llena. Se puede ver, imprimir y descargar, pero no cambiar.</div>
       )}
 
       {o.ordenTrabajo && (
@@ -128,11 +133,11 @@ export default async function OrdenCortePage({ params, searchParams }) {
               <strong className="no-imprimir resumen-tiempo">{formatoDuracion(tiempos ? tiempos.suma : o.tiempoSegundos)}</strong>
             ) : (
               <div className="no-imprimir">
-                <TemporizadorOrden
+                {cerrada ? <strong className="resumen-tiempo">{formatoDuracion(segundosTemporizador(o.tiempoSegundos, o.cronometroDesde))}</strong> : <TemporizadorOrden
                   id={o.id}
                   valor={{ tiempoSegundos: o.tiempoSegundos, cronometroDesde: o.cronometroDesde }}
                   accion={temporizadorAction}
-                />
+                />}
               </div>
             )}
             {/* Al imprimir sale el tiempo como texto. */}
