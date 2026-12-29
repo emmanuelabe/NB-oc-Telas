@@ -39,7 +39,8 @@ export default function MovimientoTelaForm({ accion, telas, tipos, vePrecios, ul
         <div className="rejilla">
           <div className="campo">
             <label htmlFor="mv-tela">Tela *</label>
-            <select id="mv-tela" name="telaId" defaultValue={valores.telaId ?? telas[0]?.id} required>
+            {/* key: si la app rechaza el movimiento, React devolvería la lista a la primera opción; así queda la escogida. */}
+            <select id="mv-tela" name="telaId" key={valores.telaId ?? ''} defaultValue={valores.telaId ?? telas[0]?.id} required>
               {telas.map((t) => (
                 <option key={t.id} value={t.id}>{t.texto}</option>
               ))}
@@ -57,7 +58,7 @@ export default function MovimientoTelaForm({ accion, telas, tipos, vePrecios, ul
           {tipo === 'AJUSTE' && (
             <div className="campo">
               <label htmlFor="mv-sentido">Ajuste *</label>
-              <select id="mv-sentido" name="sentido" defaultValue={valores.sentido ?? 'restar'}>
+              <select id="mv-sentido" name="sentido" key={valores.sentido ?? ''} defaultValue={valores.sentido ?? 'restar'}>
                 <option value="sumar">Suma metros (hay más de lo que dice)</option>
                 <option value="restar">Resta metros (hay menos de lo que dice)</option>
               </select>
