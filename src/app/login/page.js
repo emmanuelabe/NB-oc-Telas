@@ -9,7 +9,8 @@ export const metadata = { title: 'Ingresar · Nauty Blue' };
 
 const PASOS = ['Llegada de telas', 'Verificación', 'Corte'];
 
-export default function LoginPage() {
+export default async function LoginPage({ searchParams }) {
+  const fuera = Boolean((await searchParams)?.fuera);
   return (
     <div className={`login ${clasesFuentes}`}>
       <PanelInteractivo>
@@ -46,9 +47,10 @@ export default function LoginPage() {
           <p className="login-etiqueta">Acceso</p>
           <h2>Inicia sesión</h2>
           <p className="login-intro">Usa el correo y la contraseña que te dio el administrador.</p>
+          {fuera && <div className="alerta aviso" role="status">Tu sesión se cerró. Ingresa otra vez; si no te deja, habla con el administrador.</div>}
           <LoginForm accionLogin={loginAction} />
           <div className="login-notas">
-            <p>¿Olvidaste tu contraseña? Pídele al administrador que te asigne una temporal.</p>
+            <p>¿Olvidaste tu contraseña? El administrador te puede crear otra en Usuarios, con el botón Restablecer.</p>
             <p>¿Es tu primera vez? Al entrar, el sistema te pedirá cambiar la contraseña inicial.</p>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { requerirRol } from '@/lib/auth';
 import DetalleOrden from '@/app/(app)/ordenes/[id]/DetalleOrden';
 import { SECCIONES_PEDIDOS } from '@/modules/ordenes-compra/service';
 
@@ -13,6 +14,7 @@ const NOMBRE_PESTANA = {
 };
 
 export default async function DetallePedidoPage({ params, searchParams }) {
+  await requerirRol('ADMIN', 'USUARIO');
   const { id } = await params;
   const sp = await searchParams;
   const estado = SECCIONES_PEDIDOS.includes(sp.estado) ? sp.estado : null;

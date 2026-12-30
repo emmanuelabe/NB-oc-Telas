@@ -24,6 +24,9 @@ export const RUTAS_CORTE = ['/corte', '/cambiar-contrasena', '/api/uploads', '/a
 /** Página para cambiar la contraseña (obligatoria si la contraseña es temporal). */
 export const RUTA_CAMBIAR_CONTRASENA = '/cambiar-contrasena';
 
+/** Ingreso de quien tenía sesión y ya no vale (desactivado o con otro rol): el middleware le borra la sesión. */
+export const RUTA_FUERA = '/login?fuera=1';
+
 function clave() {
   const secreto = process.env.AUTH_SECRET;
   if (!secreto || secreto.length < 32) {

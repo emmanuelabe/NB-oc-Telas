@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { requerirRol } from '@/lib/auth';
 import { obtenerProveedor } from '@/modules/proveedores/service';
 import { actualizarProveedorAction } from '@/modules/proveedores/actions';
 import ProveedorForm from '../ProveedorForm';
 
 export default async function EditarProveedorPage({ params }) {
+  await requerirRol('ADMIN', 'USUARIO');
   const { id } = await params;
   const idNumero = Number(id);
   if (!Number.isInteger(idNumero) || idNumero <= 0) notFound();
