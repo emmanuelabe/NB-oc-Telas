@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { requerirRol } from '@/lib/auth';
 import { sinPrecios } from '@/lib/trabajo';
 import { fichaParaImprimir, datosEditorTallas } from '@/lib/ficha';
-import { obtenerOrdenTrabajo, cambiosDeFicha, tiemposDeOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
+import { obtenerOrdenTrabajo, cambiosDeFicha } from '@/modules/ordenes-trabajo/service';
 import { obtenerOrdenCorte, entradasDeHoja } from '@/modules/ordenes-corte/service';
 import BotonImprimir from '@/components/BotonImprimir';
 import FichaImpresa from './FichaImpresa';
@@ -25,14 +25,13 @@ export default async function FichaTecnicaPage({ params }) {
   if (!Number.isInteger(id) || id <= 0) notFound();
   const orden = await obtenerOrdenTrabajo(id);
   if (!orden) notFound();
-  const [hoja, tiempos, entradas, cambios] = await Promise.all([
+  const [hoja, entradas, cambios] = await Promise.all([
     orden.ordenCorte ? obtenerOrdenCorte(orden.ordenCorte.id) : null,
-    tiemposDeOrdenTrabajo(id),
     // Precio y fecha de entrada de las telas sacados de sus rollos (solo los ve el administrador).
     esAdmin && orden.ordenCorte ? entradasDeHoja(orden.ordenCorte.id) : null,
     cambiosDeFicha(id, { conPrecios: esAdmin }),
   ]);
-  const f = fichaParaImprimir(esAdmin ? orden : sinPrecios(orden), hoja, tiempos, entradas);
+  const f = fichaParaImprimir(esAdmin ? orden : sinPrecios(orden), hoja, null, entradas);
 
   return (
     <>

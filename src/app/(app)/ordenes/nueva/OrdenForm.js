@@ -21,13 +21,13 @@ const nuevaLinea = () => ({
 });
 
 // La acción de guardar llega desde la página (servidor) como prop.
-export default function OrdenForm({ proveedores, telas, hoy, crearOrden }) {
+export default function OrdenForm({ proveedores, telas, hoy, crearOrden, sugeridas = [], proveedorSugerido = '' }) {
   const router = useRouter();
   const [enviando, iniciarTransicion] = useTransition();
-  const [proveedorId, setProveedorId] = useState('');
+  const [proveedorId, setProveedorId] = useState(proveedorSugerido);
   const [fecha, setFecha] = useState(hoy);
   const [observaciones, setObservaciones] = useState('');
-  const [lineas, setLineas] = useState(() => [nuevaLinea()]);
+  const [lineas, setLineas] = useState(() => (sugeridas.length ? sugeridas.map((x) => ({ ...nuevaLinea(), ...x })) : [nuevaLinea()]));
   const [errores, setErrores] = useState([]);
   const alertaRef = useRef(null);
 

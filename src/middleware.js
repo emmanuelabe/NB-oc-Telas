@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { SESSION_COOKIE, RENOVAR_CADA_MS, MAXIMO_DESDE_INGRESO_MS, opcionesCookie, firmarToken, verificarToken, inicioPara, RUTAS_VERIFICADOR, RUTAS_CORTE, RUTA_CAMBIAR_CONTRASENA } from '@/lib/session-token';
+import { SESSION_COOKIE, RENOVAR_CADA_MS, MAXIMO_DESDE_INGRESO_MS, opcionesCookie, firmarToken, verificarToken, inicioPara, RUTAS_VERIFICADOR, RUTAS_CORTE, RUTAS_CONFECCION, RUTA_CAMBIAR_CONTRASENA } from '@/lib/session-token';
 
 const DESARROLLO = process.env.NODE_ENV !== 'production';
 
@@ -76,10 +76,16 @@ export async function middleware(request) {
     return NextResponse.redirect(new URL(inicioPara(sesion.rol), request.url));
   }
 
-  // Compras (USUARIO) no entra a recepción, usuarios ni corte.
+  // La supervisora de confección solo entra a su área.
+  if (sesion.rol === 'CONFECCION' && !RUTAS_CONFECCION.some((ruta) => pathname.startsWith(ruta))) {
+    if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Sin permiso' }, { status: 403 });
+    return NextResponse.redirect(new URL(inicioPara(sesion.rol), request.url));
+  }
+
+  // Compras (USUARIO) no entra a recepción, usuarios, corte, confección ni costos.
   if (
     sesion.rol === 'USUARIO' &&
-    (pathname.startsWith('/recepcion') || pathname.startsWith('/usuarios') || pathname.startsWith('/corte'))
+    ['/recepcion', '/usuarios', '/corte', '/confeccion', '/costos'].some((ruta) => pathname.startsWith(ruta))
   ) {
     return NextResponse.redirect(new URL(inicioPara(sesion.rol), request.url));
   }

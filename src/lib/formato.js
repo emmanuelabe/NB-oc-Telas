@@ -34,6 +34,7 @@ export const ROLES = {
   USUARIO: 'Compras',
   VERIFICADOR: 'Verificador',
   CORTE: 'Administrador de corte',
+  CONFECCION: 'Supervisora de confección',
 };
 
 export const RESULTADOS_RECEPCION = {

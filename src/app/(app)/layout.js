@@ -12,6 +12,7 @@ import { contarErroresRecientes, COOKIE_IMPRESIONES_VISTAS } from '@/modules/eti
 import { textoSalida } from '@/lib/jornada';
 import AvisoContadores from '@/components/AvisoContadores';
 import AvisoFichasNuevas from '@/components/AvisoFichasNuevas';
+import { contarPorConfeccionar } from '@/modules/confeccion/service';
 import { fichasNuevas } from '@/modules/fichas-nuevas/service';
 import './interior.css';
 
@@ -27,21 +28,24 @@ export default async function AppLayout({ children }) {
   const grupos = [];
   // Con contraseña temporal no se muestra el menú: primero debe cambiarla.
   const conMenu = !sesion.cambiar;
+  // Corte y Confección solo tienen su sección; los demás ven Entrada de telas.
+  const soloSuArea = rol === 'CORTE' || rol === 'CONFECCION';
   // Aviso de errores de impresión nuevos (se borra al abrir Impresiones).
   const vistas = (await cookies()).get(COOKIE_IMPRESIONES_VISTAS)?.value;
-  const erroresImpresion = conMenu && rol !== 'CORTE' ? await contarErroresRecientes(vistas).catch(() => 0) : 0;
-  if (rol !== 'VERIFICADOR' && rol !== 'CORTE') {
+  const erroresImpresion = conMenu && !soloSuArea ? await contarErroresRecientes(vistas).catch(() => 0) : 0;
+  if (rol !== 'VERIFICADOR' && !soloSuArea) {
     grupos.push({
       titulo: 'Compras',
       enlaces: [
         { href: '/pedidos', texto: 'Pedidos' },
         { href: '/ordenes', texto: 'Órdenes de compra' },
         { href: '/ordenes/nueva', texto: 'Nueva OC' },
+        { href: '/ordenes/consumo', texto: 'Qué comprar' },
         { href: '/reportes/llegadas', texto: 'Reporte de llegadas' },
       ],
     });
   }
-  if (rol !== 'CORTE') grupos.push({
+  if (!soloSuArea) grupos.push({
     titulo: 'Recepción',
     enlaces: [
       ...(rol === 'VERIFICADOR' || rol === 'ADMIN' ? [{ href: '/recepcion', texto: 'Pedidos por llegar' }] : []),
@@ -52,7 +56,7 @@ export default async function AppLayout({ children }) {
       { href: '/impresiones', texto: 'Impresiones', aviso: erroresImpresion },
     ],
   });
-  if (rol !== 'VERIFICADOR' && rol !== 'CORTE') {
+  if (rol !== 'VERIFICADOR' && !soloSuArea) {
     grupos.push({
       titulo: 'Catálogos',
       enlaces: [
@@ -104,6 +108,42 @@ export default async function AppLayout({ children }) {
     });
   }
 
+  if (rol === 'ADMIN' || rol === 'CONFECCION') {
+    const porConfeccionar = conMenu ? await contarPorConfeccionar().catch(() => 0) : 0;
+    secciones.push({
+      clave: 'confeccion',
+      titulo: 'Confección',
+      inicio: '/confeccion',
+      prefijos: ['/confeccion'],
+      grupos: [
+        {
+          titulo: 'Confección',
+          enlaces: [
+            { href: '/confeccion', texto: 'Referencias', aviso: porConfeccionar },
+            { href: '/confeccion/categorias', texto: 'Categorías y procesos' },
+          ],
+        },
+      ],
+    });
+  }
+  if (rol === 'ADMIN') {
+    secciones.push({
+      clave: 'costos',
+      titulo: 'Costos',
+      inicio: '/costos',
+      prefijos: ['/costos'],
+      grupos: [
+        {
+          titulo: 'Costos',
+          enlaces: [
+            { href: '/costos', texto: 'Hojas de costos' },
+            { href: '/costos/minuto', texto: 'Valor del minuto' },
+          ],
+        },
+      ],
+    });
+  }
+
   return (
     <div className={`app ${clasesFuentes}`}>
       {/* Barra rosada a la izquierda (en el celular, franja arriba y menú que se desliza) */}
@@ -123,7 +163,7 @@ export default async function AppLayout({ children }) {
           </Suspense>
           {children}
         </div>
-        <VisorFotos puedeImprimir={conMenu && rol !== 'CORTE'} />
+        <VisorFotos puedeImprimir={conMenu && !soloSuArea} />
       </main>
     </div>
   );
