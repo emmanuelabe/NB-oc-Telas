@@ -14,6 +14,7 @@ export async function excelConsumo(d) {
       { clave: 'proveedor', titulo: 'Proveedor de la última compra', ancho: 18 },
       { clave: 'tela', titulo: 'Tela', ancho: 20 },
       { clave: 'color', titulo: 'Color', ancho: 12 },
+      { clave: 'nota', titulo: 'Nota', ancho: 18, valor: (f) => [f.desactivada ? 'Desactivada' : '', f.repartida ? 'Prendas repartidas por igual entre sus colores' : ''].filter(Boolean).join('. ') },
       { clave: 'gastado', titulo: 'Se gastó (m)', ancho: 10, formato: METROS },
       { clave: 'piden', titulo: 'Piden las órdenes (m)', ancho: 10, formato: METROS },
       { clave: 'bodega', titulo: 'En bodega (m)', ancho: 10, formato: METROS },

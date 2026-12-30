@@ -55,6 +55,25 @@ export function insumosDeOrden(insumos, porTalla, prendas) {
 }
 
 /**
+ * Qué parte de las prendas lleva cada tela de una orden (de 0 a 1), en el orden de `telas` ([{ clave, nombre }],
+ * con el mismo nombre para los colores de una misma tela):
+ * - si la referencia ya se cortó con esas mismas telas, como salió en esos cortes;
+ * - si no, telas distintas van juntas en la prenda (1) y los colores de una misma tela van en prendas
+ *   distintas, en partes iguales (la ficha no dice cuántas de cada color).
+ * cortes: [{ total, prendas: { [clave]: n } }]. Devuelve [{ parte, supuesta }].
+ */
+export function partePorTela(telas, cortes) {
+  const claves = new Set(telas.map((t) => t.clave));
+  const iguales = cortes.filter((c) => c.total > 0 && Object.keys(c.prendas).length === claves.size && Object.keys(c.prendas).every((k) => claves.has(k)));
+  const total = iguales.reduce((s, c) => s + c.total, 0);
+  return telas.map((t) => {
+    if (total) return { parte: Math.min(1, iguales.reduce((s, c) => s + c.prendas[t.clave], 0) / total), supuesta: false };
+    const colores = new Set(telas.filter((x) => x.nombre === t.nombre).map((x) => x.clave)).size;
+    return { parte: 1 / colores, supuesta: colores > 1 };
+  });
+}
+
+/**
  * Metros que conviene comprar para el periodo: lo que más pida entre lo gastado en el periodo anterior y lo
  * que piden las órdenes abiertas, menos lo que hay en bodega y lo que ya viene en camino. Al metro de arriba.
  */

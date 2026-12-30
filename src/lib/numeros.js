@@ -25,3 +25,9 @@ export function escribirNumero(valor) {
   const n = Number(valor);
   return Number.isFinite(n) ? formato.format(n) : String(valor);
 }
+
+/** Número de registro que llega en una dirección o un formulario ("12" → 12); null si no puede ser uno. */
+export function idValido(valor) {
+  const n = Number(valor);
+  return Number.isInteger(n) && n > 0 && n <= 2147483647 ? n : null;
+}

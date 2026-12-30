@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useTransition } from 'react';
-import { enPesos, faltaEnFila, totalesHoja, totalFila } from '@/lib/costos';
+import { useEffect, useState, useTransition } from 'react';
+import { datosBase, enPesos, faltaEnFila, totalesHoja, totalFila } from '@/lib/costos';
 import { guardarHojaCostoAction } from '@/modules/costos/actions';
 import CampoValor from '../CampoValor';
 
@@ -12,9 +12,32 @@ const NUEVA = {
   procesos: { tipo: '', clave: '', proveedor: 'DUMESA', descripcion: '', consumo: 1, precio: null, porTiempo: false, nota: '' },
 };
 
+/** Con cambios sin guardar pregunta antes de cerrar la página o de ir a otra por un enlace. */
+function useAvisoAlSalir(activo) {
+  useEffect(() => {
+    if (!activo) return undefined;
+    const alCerrar = (e) => e.preventDefault();
+    const alTocar = (e) => {
+      const a = e.target.closest?.('a[href]');
+      if (!a || a.target === '_blank' || a.hasAttribute('download') || e.ctrlKey || e.metaKey) return;
+      if (!window.confirm('La hoja tiene cambios sin guardar. ¿Salir y perderlos?')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('beforeunload', alCerrar);
+    document.addEventListener('click', alTocar, true);
+    return () => {
+      window.removeEventListener('beforeunload', alCerrar);
+      document.removeEventListener('click', alTocar, true);
+    };
+  }, [activo]);
+}
+
 /** Hoja de costos con el formato de la empresa. Se puede corregir todo; los totales cambian al escribir. */
-export default function HojaCostoForm({ ordenId, calculada, guardada, textoGuardada }) {
-  const [h, setH] = useState(guardada ?? calculada);
+export default function HojaCostoForm({ ordenId, calculada, guardada, cambios, textoGuardada }) {
+  const [h, setH] = useState(guardada ?? { ...calculada, base: datosBase(calculada) });
+  const [alDia, setAlDia] = useState(cambios.length === 0);
   const [cambio, setCambio] = useState(false); // hay algo sin guardar
   const [aviso, setAviso] = useState(null);
   const [enviando, iniciar] = useTransition();
@@ -29,8 +52,12 @@ export default function HojaCostoForm({ ordenId, calculada, guardada, textoGuard
       setAviso(r?.ok ? { ok: 'Hoja de costos guardada.' } : { error: r?.error ?? 'No se pudo guardar' });
     });
   const recalcular = () => {
-    if (window.confirm('¿Llenar la hoja otra vez con los consumos, tiempos y precios de hoy? Se pierde lo que se haya cambiado a mano hasta que guardes.')) poner(calculada);
+    if (window.confirm('¿Llenar la hoja otra vez con los consumos, tiempos y precios de hoy? Se pierde lo que se haya cambiado a mano hasta que guardes.')) {
+      poner({ ...calculada, base: datosBase(calculada) });
+      setAlDia(true);
+    }
   };
+  useAvisoAlSalir(cambio);
   const texto = (s, i, campo, etiqueta, max = 200) => (
     <input value={h[s][i][campo]} maxLength={max} onChange={(e) => ponerFila(s, i, { [campo]: e.target.value })} aria-label={etiqueta} />
   );
@@ -54,6 +81,11 @@ export default function HojaCostoForm({ ordenId, calculada, guardada, textoGuard
     <>
       <div className="no-imprimir">
         {textoGuardada && <p className="nota">{textoGuardada} Conserva los valores de ese día.</p>}
+        {!alDia && (
+          <div className="alerta aviso">
+            Esta hoja ya no coincide con los datos de hoy. {cambios.slice(0, 6).join('. ')}{cambios.length > 6 ? '…' : '.'} Para usarlos, toca &quot;Volver a llenar con los datos de hoy&quot; y guarda.
+          </div>
+        )}
         {!guardada && <div className="alerta aviso">Esta hoja se llenó sola y todavía no se ha guardado. Revisen lo marcado en amarillo.</div>}
         {!calculada.confeccionTerminada && <div className="alerta aviso">Confección todavía no termina esta referencia: el costo puede subir cuando registren más tiempo. <Link href={`/confeccion/${ordenId}`}>Ver los tiempos</Link></div>}
         {h.minutoIncompleto && <div className="alerta aviso">El valor del minuto no es definitivo porque le faltan datos. <Link href="/costos/minuto">Completar los datos</Link></div>}

@@ -7,14 +7,15 @@ import { listarCategorias, listarProcesos, obtenerConfeccion, tejidoSugerido } f
 import EscogerCategoria from './EscogerCategoria';
 import Sesiones from './Sesiones';
 import CerrarConfeccion from './CerrarConfeccion';
+import { idValido } from '@/lib/numeros';
 
 export const metadata = { title: 'Confección de una referencia · Nauty Blue' };
 
 /** Una referencia en Confección: sus datos, las sesiones de trabajo y el total de minutos. */
 export default async function ReferenciaConfeccionPage({ params }) {
   const sesion = await requerirRol('ADMIN', 'CONFECCION');
-  const id = Number((await params).id);
-  if (!Number.isInteger(id) || id <= 0) notFound();
+  const id = idValido((await params).id);
+  if (!id) notFound();
   const o = await obtenerConfeccion(id);
   if (!o) notFound();
   const c = o.confeccion;

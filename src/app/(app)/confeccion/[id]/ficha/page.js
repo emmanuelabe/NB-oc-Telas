@@ -5,14 +5,15 @@ import BotonImprimir from '@/components/BotonImprimir';
 import { fichaDeConfeccion } from '@/modules/confeccion/ficha';
 import FichaImpresa from '@/app/(app)/corte/trabajo/[id]/ficha/FichaImpresa';
 import UnaHoja from '@/app/(app)/corte/trabajo/[id]/ficha/UnaHoja';
+import { idValido } from '@/lib/numeros';
 
 export const metadata = { title: 'Ficha de trabajo · Nauty Blue' };
 
 /** Ficha final para Confección: lo que puso Diseño y lo que llenó Corte, sin precios ni tiempos de Corte. */
 export default async function FichaConfeccionPage({ params }) {
   await requerirRol('ADMIN', 'CONFECCION');
-  const id = Number((await params).id);
-  const f = Number.isInteger(id) && id > 0 ? await fichaDeConfeccion(id) : null;
+  const id = idValido((await params).id);
+  const f = id ? await fichaDeConfeccion(id) : null;
   if (!f) notFound();
   return (
     <>

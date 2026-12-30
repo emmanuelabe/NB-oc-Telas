@@ -113,6 +113,7 @@ function filasTelas(orden, hoja, entradas = null, cortado = null) {
       largoTrazo: ficha?.largoTrazo || (hayTendido ? trazos.filter((t) => num(t.largo) > 0).map((t) => `${numeroFicha(t.largo)} m`).join(' / ') : ''),
       promedioTeorico: ficha?.promedioTeorico ?? '',
       promedioReal: hayTendido && unidades > 0 && extendidos > 0 ? decimal3.format(extendidos / unidades) : ficha?.promedioReal ?? '',
+      prendas: hayTendido && unidades > 0 ? unidades : null, // en cuántas prendas va esta tela
       capas: hayTendido ? capas : null,
       extendidos: hayTendido ? extendidos : null,
       sesgos: hayTendido && sesgos > 0 ? sesgos : null,

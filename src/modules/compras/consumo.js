@@ -5,7 +5,7 @@ import { fichaParaImprimir } from '@/lib/ficha';
 import { normal, numeroFicha } from '@/lib/stock-tela';
 import { buscarTelas, telasDeFicha } from '@/lib/telas-ficha';
 import { tallasDeHoja } from '@/lib/tallas';
-import { insumosDeOrden, PERIODOS, porComprar, r2 } from '@/lib/consumo';
+import { insumosDeOrden, partePorTela, PERIODOS, porComprar, r2 } from '@/lib/consumo';
 import { existenciasTelas } from '@/modules/inventario/service';
 import { sinPrecios } from '@/lib/trabajo';
 
@@ -42,10 +42,10 @@ export async function ultimasCompras(telaIds = null) {
 export async function consumoParaCompras(clave = 'quincena', ahora = new Date()) {
   const periodo = PERIODOS[clave] ?? PERIODOS.quincena;
   const desde = new Date(ahora.getTime() - periodo.dias * 86400000);
-  const [cortadas, abiertas, existencias, enCamino, compras, sacados] = await Promise.all([
+  const [cortadas, abiertas, todasLasTelas, enCamino, compras, sacados] = await Promise.all([
     prisma.ordenTrabajo.findMany({ where: { estado: 'FINALIZADA', finalizadaEn: { gte: desde }, ordenCorte: { isNot: null } }, select: CAMPOS }),
     prisma.ordenTrabajo.findMany({ where: { estado: { in: ['PENDIENTE', 'EN_PROCESO'] } }, select: CAMPOS }),
-    existenciasTelas(),
+    existenciasTelas({ inactivas: true }),
     prisma.ordenCompraDetalle.findMany({ where: { orden: { estado: { in: ['PENDIENTE', 'POR_VERIFICAR'] } } }, select: { telaId: true, metraje: true } }),
     ultimasCompras(),
     // Rollos que ya se llevó Corte para las órdenes abiertas: esa tela ya no hay que comprarla.
@@ -54,6 +54,7 @@ export async function consumoParaCompras(clave = 'quincena', ahora = new Date())
       select: { ordenTrabajoId: true, metrosAntes: true, metrosUsados: true, cerradoEn: true, recepcionRollo: { select: { detalle: { select: { ordenDetalle: { select: { telaId: true } } } } } }, rolloSinOc: { select: { telaId: true } } },
     }),
   ]);
+  const existencias = todasLasTelas.filter((t) => t.activa);
   const referenciasEnUso = [...new Set([...cortadas, ...abiertas].map((o) => o.referencia))];
   // El promedio de cada referencia sale de todas las veces que se ha cortado, no solo del periodo.
   const anteriores = await prisma.ordenTrabajo.findMany({
@@ -64,11 +65,12 @@ export async function consumoParaCompras(clave = 'quincena', ahora = new Date())
   // ---- Promedio por referencia ----
   const referencias = new Map();
   const deReferencia = (o) => {
-    if (!referencias.has(o.referencia)) referencias.set(o.referencia, { referencia: o.referencia, descripcion: o.descripcion ?? '', cortes: 0, prendas: 0, abiertas: [], telas: new Map() });
+    if (!referencias.has(o.referencia)) referencias.set(o.referencia, { referencia: o.referencia, descripcion: o.descripcion ?? '', cortes: 0, prendas: 0, abiertas: [], telas: new Map(), veces: [] });
     return referencias.get(o.referencia);
   };
+  const claveTela = (tela, color) => `${normal(tela)}|${normal(color)}`;
   const filaTela = (r, tela, color) => {
-    const k = `${normal(tela)}|${normal(color)}`;
+    const k = claveTela(tela, color);
     if (!r.telas.has(k)) r.telas.set(k, { tela: [tela, color].filter(Boolean).join(' '), extendidos: 0, prendas: 0, teorico: null });
     return r.telas.get(k);
   };
@@ -77,6 +79,8 @@ export async function consumoParaCompras(clave = 'quincena', ahora = new Date())
     const r = deReferencia(o);
     r.cortes += 1;
     r.prendas += f.totalUnidades ?? 0;
+    const vez = { total: f.totalUnidades ?? 0, prendas: {} };
+    r.veces.push(vez);
     for (const t of f.telas.filter((x) => normal(x.tela))) {
       const x = filaTela(r, t.tela, t.color);
       const real = t.extendidos > 0 ? numeroFicha(t.promedioReal) : null;
@@ -84,29 +88,35 @@ export async function consumoParaCompras(clave = 'quincena', ahora = new Date())
       if (real) {
         x.extendidos += t.extendidos;
         x.prendas += t.extendidos / real;
+        vez.prendas[claveTela(t.tela, t.color)] = t.prendas ?? 0;
       }
     }
   }
   const promedioReal = (referencia, tela, color) => {
-    const x = referencias.get(referencia)?.telas.get(`${normal(tela)}|${normal(color)}`);
+    const x = referencias.get(referencia)?.telas.get(claveTela(tela, color));
     return x?.prendas ? x.extendidos / x.prendas : null;
   };
 
   // ---- Telas ----
   const telas = new Map();
   const deTela = (tela, color, hallada) => {
-    const h = hallada === undefined ? buscarTelas(tela, color, existencias).elegida : hallada;
+    // Una tela desactivada, escrita igual, es ella misma: no se suma a otro color de esa referencia.
+    const escrita = todasLasTelas.filter((e) => claveTela(e.referencia, e.color) === claveTela(tela, color));
+    const desactivada = escrita.some((e) => e.activa) ? null : escrita[0];
+    const h = desactivada ?? (hallada === undefined ? buscarTelas(tela, color, existencias).elegida : hallada);
     const k = h ? `${h.referencia}|${h.color}` : `?|${normal(tela)}|${normal(color)}`;
     if (!telas.has(k)) {
-      const suyas = h ? existencias.filter((e) => e.referencia === h.referencia && (!h.color || e.color === h.color)) : [];
+      const suyas = desactivada ? [desactivada] : h ? existencias.filter((e) => e.referencia === h.referencia && (!h.color || e.color === h.color)) : [];
       const ids = suyas.map((e) => e.id);
       telas.set(k, {
         clave: k,
-        id: ids.length === 1 ? ids[0] : null,
+        id: ids.length === 1 && !desactivada ? ids[0] : null,
         tela: h?.referencia ?? tela,
         color: h ? h.color : color,
         enInventario: Boolean(h),
         variosColores: ids.length > 1,
+        desactivada: Boolean(desactivada),
+        repartida: false,
         gastado: 0,
         piden: 0,
         ops: [],
@@ -152,7 +162,13 @@ export async function consumoParaCompras(clave = 'quincena', ahora = new Date())
       continue;
     }
     sumarInsumos(o, tallas, 'piden');
-    for (const f of deFicha) {
+    // Prendas de cada tela: las de la hoja de corte si ya las anotaron; si no, la parte que le toca.
+    const nombreDe = (f) => normal(f.enInventario?.referencia ?? f.tela);
+    const partes = partePorTela(deFicha.map((f) => ({ clave: claveTela(f.tela, f.color), nombre: nombreDe(f) })), ref.veces);
+    const enHoja = o.ordenCorte?.colores.some((c) => c.tela) ? fichaParaImprimir(sinPrecios(o), { ...o.ordenCorte, cortadores: [] }).telas : [];
+    const anotadas = deFicha.map((f) => enHoja.find((t) => claveTela(t.tela, t.color) === claveTela(f.tela, f.color))?.prendas ?? null);
+    const conAnotadas = anotadas.length > 0 && anotadas.every((n) => n !== null);
+    for (const [i, f] of deFicha.entries()) {
       const promedio = promedioReal(o.referencia, f.tela, f.color) ?? numeroFicha(f.promedioTeorico);
       if (!promedio) {
         sinCalculo.push({ op: o.op, falta: `el promedio de ${f.tela}` });
@@ -162,10 +178,11 @@ export async function consumoParaCompras(clave = 'quincena', ahora = new Date())
       const yaSacado = sacados
         .filter((s) => s.ordenTrabajoId === o.id && t.ids.includes(s.rolloSinOc?.telaId ?? s.recepcionRollo?.detalle.ordenDetalle.telaId))
         .reduce((s, x2) => s + Number((x2.cerradoEn ? x2.metrosUsados : x2.metrosAntes) ?? 0), 0);
-      const pide = Math.max(0, promedio * tallas.total - yaSacado);
+      const pide = Math.max(0, promedio * (conAnotadas ? anotadas[i] : tallas.total * partes[i].parte) - yaSacado);
       if (pide > 0) {
         t.piden += pide;
         t.ops.push(o.op);
+        if (!conAnotadas && partes[i].supuesta) t.repartida = true;
       }
     }
   }
@@ -186,7 +203,7 @@ export async function consumoParaCompras(clave = 'quincena', ahora = new Date())
       .map((i) => ({ ...i, gastado: r2(i.gastado), piden: r2(i.piden), pedir: porComprar(i) }))
       .sort((a, b) => a.insumo.localeCompare(b.insumo, 'es')),
     referencias: [...referencias.values()]
-      .map((r) => ({
+      .map(({ veces, ...r }) => ({
         ...r,
         telas: [...r.telas.values()].map((t) => ({ tela: t.tela, teorico: t.teorico, real: t.prendas ? Math.round((t.extendidos / t.prendas) * 1000) / 1000 : null })),
       }))

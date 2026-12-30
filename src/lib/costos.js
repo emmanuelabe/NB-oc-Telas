@@ -127,6 +127,35 @@ export function totalesHoja(h) {
 /** ¿Los valores ya son definitivos? Todo tiene precio y el valor del minuto no quedó a medias. */
 export const hojaCompleta = (h) => h.materiaPrima.length > 0 && totalesHoja(h).faltan === 0 && !h.minutoIncompleto;
 
+/** Datos de la app con que se llenó una hoja; se guardan con ella para saber después si cambiaron. */
+export const datosBase = (h) => [
+  ...h.materiaPrima.map((f) => ({ que: f.descripcion, consumo: f.consumo, precio: f.precio })),
+  ...h.procesos.filter((f) => f.porTiempo).map((f) => ({ que: f.tipo, consumo: f.consumo, precio: f.precio })),
+];
+
+/**
+ * Lo que cambió en la app después de guardar la hoja, en frases: ["CONFECCION: el consumo pasó de 2 a 3"].
+ * Las hojas guardadas sin `base` se comparan con sus propios valores (sin lo que se agregó o quitó a mano).
+ */
+export function cambiosDeHoja(guardada, calculada) {
+  const ahora = datosBase(calculada);
+  const antes = guardada.base ?? datosBase(guardada);
+  const frases = [];
+  const comparar = (que, nombre, a, b, texto) => a !== b && frases.push(`${que}: ${nombre} pasó de ${a === null ? 'vacío' : texto(a)} a ${b === null ? 'vacío' : texto(b)}`);
+  const quedan = [...antes];
+  for (const f of ahora) {
+    const i = quedan.findIndex((x) => x.que === f.que);
+    if (i < 0) {
+      if (guardada.base) frases.push(`${f.que}: antes no tenía datos y ahora sí`);
+      continue;
+    }
+    const [a] = quedan.splice(i, 1);
+    comparar(f.que, 'el consumo', a.consumo, f.consumo, escribir);
+    comparar(f.que, 'el precio', a.precio, f.precio, enPesos);
+  }
+  return [...frases, ...(guardada.base ? quedan : []).map((f) => `${f.que}: ya no tiene datos en la app`)];
+}
+
 const formato = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 });
 const pesos = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });
 /** Número para un campo o la hoja: 0.845 -> "0,845"; null -> "". */
@@ -142,7 +171,9 @@ export const leer = (texto) => leerNumero(texto);
 export function leerPrecio(texto) {
   const valores = String(texto ?? '')
     .split('/')
-    .map((t) => leerNumero(t.replace(/[^\d.,]/g, '').replace(/[.,]+$/, '')))
+    .map((t) => t.replace(/[^\d.,]/g, '').replace(/[.,]+$/, ''))
+    // "21,300": un precio no lleva tres decimales, esa coma separa los miles.
+    .map((t) => leerNumero(/^\d{1,3}(,\d{3})+$/.test(t) ? t.replaceAll(',', '') : t))
     .filter((n) => Number.isFinite(n) && n > 0);
   return valores.length ? { precio: r2(valores.reduce((s, n) => s + n, 0) / valores.length), varios: valores.length > 1 } : null;
 }

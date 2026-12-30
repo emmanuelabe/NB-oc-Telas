@@ -4,14 +4,15 @@ import { requerirAdmin } from '@/lib/auth';
 import { formatoFechaHora } from '@/lib/formato';
 import { obtenerHojaCosto } from '@/modules/costos/service';
 import HojaCostoForm from './HojaCostoForm';
+import { idValido } from '@/lib/numeros';
 
 export const metadata = { title: 'Hoja de costos · Nauty Blue' };
 
 /** Hoja de costos de una referencia: la guardada o, si no hay, la que se llena sola con los datos de hoy. */
 export default async function HojaCostoPage({ params }) {
   await requerirAdmin();
-  const id = Number((await params).id);
-  const h = Number.isInteger(id) && id > 0 ? await obtenerHojaCosto(id) : null;
+  const id = idValido((await params).id);
+  const h = id ? await obtenerHojaCosto(id) : null;
   if (!h) notFound();
   return (
     <>
@@ -27,6 +28,7 @@ export default async function HojaCostoPage({ params }) {
         ordenId={id}
         calculada={h.calculada}
         guardada={h.guardada}
+        cambios={h.cambios}
         textoGuardada={h.guardadaEn ? `Guardada el ${formatoFechaHora(h.guardadaEn)} por ${h.guardadaPor}.` : ''}
       />
     </>

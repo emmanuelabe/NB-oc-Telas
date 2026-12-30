@@ -13,6 +13,8 @@ const nombre = (t) => (
   <>
     <strong>{t.tela}</strong>{t.color ? ` · ${t.color}` : ''}
     {!t.enInventario && <div className="nota">No se encontró con ese nombre en el inventario</div>}
+    {t.desactivada && <div className="nota">Está desactivada en el inventario</div>}
+    {t.repartida && <div className="nota">La ficha no dice cuántas prendas van de cada color: se repartieron por igual</div>}
     {t.variosColores && <div className="nota">La ficha no dice el color: se suman todos</div>}
   </>
 );
