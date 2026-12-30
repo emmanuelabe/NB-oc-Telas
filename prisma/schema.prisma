@@ -16,6 +16,7 @@ enum Rol {
   USUARIO
   VERIFICADOR
   CORTE // administrador del área de corte
+  CONFECCION // supervisora de confección: registra las sesiones de trabajo
 }
 
 enum ResultadoRecepcion {
@@ -66,6 +67,10 @@ model Usuario {
   fichasVistas              FichaVista[]
   suscripcionesPush         PushSuscripcion[]
   cambiosFicha              CambioFicha[]
+  confeccionesIniciadas     OrdenConfeccion[]  @relation("ConfeccionIniciadaPor")
+  confeccionesTerminadas    OrdenConfeccion[]  @relation("ConfeccionTerminadaPor")
+  sesionesConfeccion        SesionConfeccion[]
+  hojasCosto                HojaCosto[]
 
   @@map("usuarios")
 }
@@ -270,6 +275,8 @@ model OrdenTrabajo {
   vistas            FichaVista[]       // quién ya vio el aviso de ficha nueva
   avisoPushEn       DateTime?          @map("aviso_push_en") // cuándo se mandó la notificación push de ficha nueva
   cambiosFicha      CambioFicha[]      // historial de cambios de la ficha
+  confeccion        OrdenConfeccion?   // su paso por Confección (después de Corte)
+  hojaCosto         HojaCosto?
 
   @@unique([op, referencia])
   @@index([estado])
@@ -735,4 +742,114 @@ model MovimientoTela {
   @@index([fecha])
   @@index([op])
   @@map("movimientos_tela")
+}
+
+// ── Confección ───────────────────────────────────────────────────────────────────────────────
+// Cuando Corte finaliza una orden de trabajo, pasa a Confección. La supervisora anota cada sesión:
+// el proceso, cuántas personas lo hacen, a qué hora empiezan y a qué hora terminan. El desayuno y el
+// almuerzo se descuentan solos (ver lib/confeccion.js).
+
+enum Tejido {
+  PLANO
+  PUNTO
+}
+
+enum EstadoConfeccion {
+  EN_PROCESO
+  TERMINADA
+}
+
+// Categorías de prendas de cada tejido (ej. Punto: Camisetas). Se manejan en la página.
+model CategoriaPrenda {
+  id      Int               @id @default(autoincrement())
+  tejido  Tejido
+  nombre  String            @db.VarChar(80)
+  activa  Boolean           @default(true)
+  ordenes OrdenConfeccion[]
+
+  @@unique([tejido, nombre])
+  @@map("categorias_prenda")
+}
+
+// Procesos que hacen las operarias (ej. Alistamiento). filaCosto: en qué fila de la hoja de costos
+// se suma su tiempo (CONFECCION, PLANCHA, TERMINACION o LAVANDERIA).
+model ProcesoConfeccion {
+  id        Int                @id @default(autoincrement())
+  nombre    String             @unique @db.VarChar(80)
+  filaCosto String             @default("CONFECCION") @map("fila_costo") @db.VarChar(20)
+  activo    Boolean            @default(true)
+  sesiones  SesionConfeccion[]
+
+  @@map("procesos_confeccion")
+}
+
+model OrdenConfeccion {
+  id             Int                @id @default(autoincrement())
+  ordenTrabajoId Int                @unique @map("orden_trabajo_id")
+  ordenTrabajo   OrdenTrabajo       @relation(fields: [ordenTrabajoId], references: [id], onDelete: Restrict)
+  categoriaId    Int                @map("categoria_id")
+  categoria      CategoriaPrenda    @relation(fields: [categoriaId], references: [id], onDelete: Restrict)
+  estado         EstadoConfeccion   @default(EN_PROCESO)
+  iniciadaEn     DateTime           @default(now()) @map("iniciada_en")
+  iniciadaPorId  Int                @map("iniciada_por_id")
+  iniciadaPor    Usuario            @relation("ConfeccionIniciadaPor", fields: [iniciadaPorId], references: [id])
+  terminadaEn    DateTime?          @map("terminada_en")
+  terminadaPorId Int?               @map("terminada_por_id")
+  terminadaPor   Usuario?           @relation("ConfeccionTerminadaPor", fields: [terminadaPorId], references: [id])
+  sesiones       SesionConfeccion[]
+
+  @@index([estado])
+  @@map("ordenes_confeccion")
+}
+
+// Una vez que unas personas hicieron un proceso de una referencia. fin vacío = sigue en curso.
+// Empieza y termina el mismo día.
+model SesionConfeccion {
+  id                Int               @id @default(autoincrement())
+  ordenConfeccionId Int               @map("orden_confeccion_id")
+  orden             OrdenConfeccion   @relation(fields: [ordenConfeccionId], references: [id], onDelete: Cascade)
+  procesoId         Int               @map("proceso_id")
+  proceso           ProcesoConfeccion @relation(fields: [procesoId], references: [id], onDelete: Restrict)
+  personas          Int
+  inicio            DateTime
+  fin               DateTime?
+  nota              String?           @db.VarChar(300)
+  usuarioId         Int               @map("usuario_id") // quién la registró
+  usuario           Usuario           @relation(fields: [usuarioId], references: [id])
+  creadoEn          DateTime          @default(now()) @map("creado_en")
+  actualizadoEn     DateTime          @updatedAt @map("actualizado_en")
+
+  @@index([ordenConfeccionId])
+  @@index([inicio])
+  @@map("sesiones_confeccion")
+}
+
+// ── Costos (solo el administrador) ───────────────────────────────────────────────────────────
+
+// Hoja de costos de una referencia, con el formato de la empresa. Guarda los valores con que se
+// calculó, para que no cambien si después sube un precio. datos: ver lib/costos.js.
+model HojaCosto {
+  id             Int          @id @default(autoincrement())
+  ordenTrabajoId Int          @unique @map("orden_trabajo_id")
+  ordenTrabajo   OrdenTrabajo @relation(fields: [ordenTrabajoId], references: [id], onDelete: Restrict)
+  datos          Json
+  costoPrenda    Decimal      @map("costo_prenda") @db.Decimal(14, 2)
+  completa       Boolean      @default(false) // no le falta ningún precio ni consumo
+  usuarioId      Int          @map("usuario_id")
+  usuario        Usuario      @relation(fields: [usuarioId], references: [id])
+  creadoEn       DateTime     @default(now()) @map("creado_en")
+  actualizadoEn  DateTime     @updatedAt @map("actualizado_en")
+
+  @@map("hojas_costo")
+}
+
+// Último precio escrito de cada insumo o proceso: se propone solo en la siguiente hoja de costos.
+model PrecioCosto {
+  tipo          String   @db.VarChar(10) // INSUMO o PROCESO
+  nombre        String   @db.VarChar(120) // en mayúsculas y sin tildes
+  precio        Decimal  @db.Decimal(14, 2)
+  actualizadoEn DateTime @updatedAt @map("actualizado_en")
+
+  @@id([tipo, nombre])
+  @@map("precios_costo")
 }

@@ -12,6 +12,7 @@ const ROLES_FORM = [
     clase: 'rol-VERIFICADOR',
   },
   { valor: 'CORTE', texto: 'Administrador de corte', explica: 'Maneja las órdenes de corte y los cortadores.', clase: 'rol-CORTE' },
+  { valor: 'CONFECCION', texto: 'Supervisora de confección', explica: 'Registra las sesiones de confección. No ve precios ni tiempos de Corte.', clase: 'rol-CORTE' },
   { valor: 'ADMIN', texto: 'Administrador', explica: 'Entra a todo, también a esta pantalla de usuarios.', clase: 'rol-ADMIN' },
 ];
 

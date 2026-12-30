@@ -12,7 +12,7 @@ export const RENOVAR_CADA_MS = 30 * 60 * 1000;
 export const MAXIMO_DESDE_INGRESO_MS = 16 * 60 * 60 * 1000;
 
 /** Página de inicio de cada rol. */
-const INICIO_POR_ROL = { ADMIN: '/ordenes', USUARIO: '/ordenes', VERIFICADOR: '/recepcion', CORTE: '/corte/trabajo' };
+const INICIO_POR_ROL = { ADMIN: '/ordenes', USUARIO: '/ordenes', VERIFICADOR: '/recepcion', CORTE: '/corte/trabajo', CONFECCION: '/confeccion' };
 export const inicioPara = (rol) => INICIO_POR_ROL[rol] ?? '/ordenes';
 
 /** Rutas a las que puede entrar el verificador. */
@@ -20,6 +20,9 @@ export const RUTAS_VERIFICADOR = ['/recepcion', '/devoluciones', '/cambiar-contr
 
 /** Rutas a las que puede entrar el administrador de corte: su área y el inventario de telas (solo consulta). */
 export const RUTAS_CORTE = ['/corte', '/cambiar-contrasena', '/api/uploads', '/api/fichas-nuevas', '/telas', '/inventario'];
+
+/** Rutas a las que puede entrar la supervisora de confección: solo su área. */
+export const RUTAS_CONFECCION = ['/confeccion', '/cambiar-contrasena', '/api/uploads'];
 
 /** Página para cambiar la contraseña (obligatoria si la contraseña es temporal). */
 export const RUTA_CAMBIAR_CONTRASENA = '/cambiar-contrasena';

@@ -199,6 +199,7 @@ const ICONOS = {
   '/pedidos': 'caja',
   '/ordenes': 'documento',
   '/ordenes/nueva': 'mas',
+  '/ordenes/consumo': 'tablero',
   '/recepcion': 'camion',
   '/devoluciones': 'devolver',
   '/proveedores': 'tienda',
@@ -213,6 +214,10 @@ const ICONOS = {
   '/corte/tiempos': 'reporte',
   '/corte/reportes': 'reporte',
   '/corte/cortadores': 'persona',
+  '/confeccion': 'maquina',
+  '/confeccion/categorias': 'estante',
+  '/costos': 'documento',
+  '/costos/minuto': 'reloj',
 };
 
 const TRAZOS = {
@@ -227,6 +232,8 @@ const TRAZOS = {
   personas: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0113 0M16 4.5a3.5 3.5 0 010 7M18 14a6 6 0 013.5 6" /></>,
   persona: <><circle cx="12" cy="8" r="4" /><path d="M4.5 21a7.5 7.5 0 0115 0" /></>,
   tijeras: <><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M8.5 7.5L20 18M8.5 16.5L20 6" /></>,
+  maquina: <><path d="M4 19h16M6 19v-3h12v3M8 8h11v8M8 8V5h4v3M8 8v4M6.5 12h3" /></>,
+  reloj: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
   lupa: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>,
   tablero: <><rect x="3.5" y="4" width="17" height="16" rx="2" /><path d="M9 4v16M15 4v16M5.5 8h1.5M11 8h2M17 8h1.5M11 12h2" /></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
