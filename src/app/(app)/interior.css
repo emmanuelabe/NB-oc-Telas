@@ -1072,53 +1072,57 @@ button.enlace { background: none; border: 0; padding: 0; color: var(--primario);
 .costos-resultado dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .costos-resultado .total { font-weight: 700; font-size: 1.15rem; border-bottom: 0; }
 
-.hoja-costos { max-width: 980px; }
-.hc-cabeza { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 1.5rem; margin-bottom: 1.2rem; }
-.hc-marca > img { width: 100%; background: var(--lateral); padding: .7rem 1.2rem; display: block; }
-.hc-foto { height: 190px; border: 2px solid #222; margin-top: .8rem; display: grid; place-items: center; overflow: hidden; }
-.hc-foto img { max-width: 100%; max-height: 186px; object-fit: contain; }
-.hc-datos { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem 1.4rem; align-content: start; }
-.hc-datos h2 { grid-column: 1 / -1; text-align: center; margin: 0; }
-.hc-datos > :is(label, div) { display: flex; align-items: baseline; gap: .6rem; margin: 0; border-bottom: 1px solid #555; min-height: 2.1rem; font-weight: 400; }
-.hc-datos span { flex: none; font-size: .85rem; }
-.hc-datos input { border: 0; padding: .2rem; min-width: 0; background: none; }
-.hc-datos .ancho { grid-column: 1 / -1; }
-.hc-tabla { width: 100%; min-width: 720px; margin-bottom: 0; border-collapse: collapse; table-layout: fixed; }
-.hc-tabla caption { background: #a6a6a6; color: #fff; font-weight: 700; padding: .3rem; text-align: center; }
-.hc-tabla :is(th, td) { border: 1px solid #777; padding: .15rem .3rem; }
-.hc-tabla th { background: #d9d9d9; color: #222; text-align: center; font-size: .8rem; width: 7.2rem; }
-.hc-tabla th.hc-nombre { width: auto; }
-.hc-tabla td > strong { font-size: .85rem; overflow-wrap: anywhere; }
-.hc-tabla th:last-child { width: 2.6rem; }
-.hc-tabla :is(input, textarea) { border: 1px solid transparent; background: none; padding: .3rem; width: 100%; min-width: 0; font-size: .92rem; }
-.hc-tabla textarea { display: block; min-height: 0; line-height: 1.3; resize: none; overflow: hidden; field-sizing: content; }
-.hc-tabla :is(input, textarea):is(:hover, :focus) { border-color: var(--borde); background: #fff; }
-.hc-tabla input.falta { background: #fff2cc; border-color: #e0b64c; }
-.hc-tabla .nota { padding: 0 .3rem .2rem; font-size: .8rem; }
-.hc-tabla .hc-total { white-space: nowrap; }
-.hc-tabla tfoot td { background: #d9d9d9; text-align: right; white-space: nowrap; }
-.hc-quitar { text-align: center; }
-.hc-quitar button { padding: .15rem .45rem; }
+/* Hoja de costos: calcada de la de la empresa. --u es una unidad de aquella hoja, que mide 700 de ancho. */
+.hc-marco { overflow-x: auto; width: fit-content; max-width: 100%; }
+.hoja-costos { --u: 1.2px; width: calc(var(--u) * 700); margin-right: 2.2rem; color: #000; font-family: Calibri, Carlito, Arial, sans-serif; font-size: calc(var(--u) * 14.5); line-height: 1.25; }
+.hoja-costos :is(input, textarea) { font: inherit; color: inherit; border: 1px solid transparent; border-radius: 0; background: none; padding: 0 .05rem; margin: 0; width: 100%; min-width: 0; min-height: 0; height: auto; box-shadow: none; }
+.hoja-costos :is(input, textarea):is(:hover, :focus) { border-color: #999; background: #fff; }
+.hoja-costos input.falta { background: #fff2cc; border-color: #e0b64c; }
+.hc-cabeza { position: relative; padding-top: calc(var(--u) * 222); padding-bottom: calc(var(--u) * 20); }
+.hc-cabeza h2 { position: absolute; top: 0; left: 0; right: 0; margin: 0; text-align: center; font: 700 calc(var(--u) * 18)/1.2 Calibri, Carlito, Arial, sans-serif; color: #000; }
+.hc-marca { position: absolute; z-index: 1; left: calc(var(--u) * 2); top: 0; width: calc(var(--u) * 178); height: calc(var(--u) * 73); background: #ec008b; display: grid; place-items: center; }
+.hc-marca img { width: 72%; display: block; }
+.hc-foto { position: absolute; left: 0; top: calc(var(--u) * 94); width: calc(var(--u) * 178); height: calc(var(--u) * 189); margin: 0; border: 2px solid #000; display: grid; place-items: center; overflow: hidden; cursor: pointer; font-weight: 400; color: #777; font-size: .85em; }
+.hc-foto img { width: 100%; height: calc(var(--u) * 185); object-fit: contain; display: block; }
+.hoja-costos .hc-foto input { position: absolute; inset: 0; opacity: 0; height: 100%; cursor: pointer; }
+.hc-foto:focus-within { outline: 2px solid var(--primario); }
+.hc-rotulo, .hc-valor { position: absolute; height: calc(var(--u) * 19); white-space: nowrap; }
+.hc-valor { border-bottom: 1px solid #000; padding-left: .3rem; overflow: hidden; }
+.hc-valor.hc-centro { padding: 0; }
+.hc-valor input { padding: 0; margin-left: -1px; }
+.hoja-costos .hc-valor input[type=date] { position: absolute; inset: 0; opacity: 0; height: 100%; cursor: pointer; }
+.hc-valor input[type=date]::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.hc-valor:focus-within { background: #f6eef2; }
+.hc-descripcion { margin-left: calc(var(--u) * 211); }
+.hc-descripcion div { height: calc(var(--u) * 20.5); padding-left: .25rem; border-bottom: 1px solid #000; white-space: nowrap; overflow: hidden; }
+.hc-tabla { width: calc(var(--u) * 700 + 2.2rem); min-width: 0; margin: -1px 0 0; border-collapse: collapse; table-layout: fixed; background: none; border-radius: 0; box-shadow: none; }
+.hc-tabla :is(th, td) { border: 1px solid #000; padding: 0 .2rem; height: calc(var(--u) * 20.8); font-size: inherit; color: #000; background: none; vertical-align: middle; text-transform: none; letter-spacing: 0; }
+.hc-tabla thead th { background: #d9d9d9; font-weight: 700; text-align: center; }
+.hc-tabla thead th.hc-titulo { background: #a6a6a6; border-color: #a6a6a6; color: #fff; font-size: 1.15em; height: calc(var(--u) * 23); }
+.hc-tabla tfoot td { font-weight: 700; text-align: right; background: #d9d9d9; }
+.hc-tabla tfoot td:last-child { background: #fff; }
+.hc-tabla textarea { display: block; line-height: 1.25; resize: none; overflow: hidden; field-sizing: content; }
+.hc-fijo { padding-left: calc(.05rem + 1px); }
+.hc-centro, .hc-centro :is(input, textarea) { text-align: center; }
+.hc-pesos { display: flex; align-items: baseline; justify-content: space-between; gap: .3rem; padding: 0 .15rem; font-variant-numeric: tabular-nums; }
+.hc-pesos input { text-align: right; padding: 0; }
+.hc-col-quitar { width: 2.2rem; }
+.hc-tabla td.hc-quitar { border: 0; padding: 0 0 0 .35rem; }
+.hc-quitar button { padding: 0 .4rem; min-height: 0; font-size: .75rem; line-height: 1.5; opacity: .45; }
+.hc-quitar button:is(:hover, :focus-visible) { opacity: 1; }
 .hc-pie { max-width: 980px; }
 @media (max-width: 700px) {
-  .hc-cabeza { grid-template-columns: 1fr; }
-  .hc-datos { grid-template-columns: 1fr; }
   .costos-gastos li { grid-template-columns: minmax(0, 1fr) 7.5rem auto; }
 }
 @media print {
-  .hoja-costos { border: 0; box-shadow: none; padding: 0; max-width: none; }
-  .hc-tabla { min-width: 0; }
-  .hoja-costos { zoom: .82; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  .hc-tabla :is(input, textarea) { border: 0; padding: .1rem .2rem; font-size: .85rem; }
+  .app-principal:has(.hc-marco) { padding: 0; }
+  .tarjeta.hc-marco { overflow: visible; width: auto; border: 0; padding: 0; margin: 0; box-shadow: none; }
+  .hoja-costos { zoom: var(--zoom, .86); margin: 0 auto; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .hoja-costos h2, .formato h2 { display: block !important; }
-  .hc-datos input::-webkit-calendar-picker-indicator { display: none; }
-  .hc-tabla input.falta { background: none; }
+  .hoja-costos input.falta { background: none; border-color: transparent; }
+  .hc-tabla { width: calc(var(--u) * 700); }
   .hc-tabla tr { break-inside: avoid; }
-  .hc-cabeza { grid-template-columns: 170px minmax(0, 1fr); }
-  .hc-foto { height: 140px; } .hc-foto img { max-height: 136px; }
+  .hc-valor:focus-within { background: none; }
 }
 .sin-partir { white-space: nowrap; }
 .conf-form :is(select, input) { height: 2.75rem; }
-.compra-grupo { margin-bottom: 1rem; }
-.compra-grupo .panel-cabeza { align-items: center; }
-.compra-grupo h3 { margin: 0; }

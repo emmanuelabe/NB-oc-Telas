@@ -199,7 +199,6 @@ const ICONOS = {
   '/pedidos': 'caja',
   '/ordenes': 'documento',
   '/ordenes/nueva': 'mas',
-  '/ordenes/consumo': 'tablero',
   '/recepcion': 'camion',
   '/devoluciones': 'devolver',
   '/proveedores': 'tienda',

@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { requerirAdmin } from '@/lib/auth';
 import { esFechaValida } from '@/lib/formato';
 import { idValido } from '@/lib/numeros';
+import { esArchivo, guardarImagen, validarImagen } from '@/lib/uploads';
 import { APORTES, AREAS } from '@/lib/costos';
 import { guardarHojaCosto, guardarParametros } from './service';
 
@@ -53,6 +54,7 @@ const hojaSchema = z.object({
   insumos: z.array(z.object({ ...fila, descripcion: texto(200).min(1, 'Un insumo no tiene nombre') })).max(80),
   procesos: z.array(z.object({ ...fila, tipo: texto(80).min(1, 'Un proceso no tiene nombre'), clave: texto(20).default(''), proveedor: texto(80), descripcion: texto(200), porTiempo: z.boolean() })).max(40),
   minutoIncompleto: z.boolean(),
+  foto: z.string().regex(/^\/api\/uploads\/[a-f0-9-]{36}\.(jpg|png|webp)$/).nullable().default(null),
   base: z.array(z.object({ que: z.string().max(200), consumo: z.number().nullable(), precio: z.number().nullable() })).max(100).nullable().default(null),
 });
 const SECCION = { materiaPrima: 'Materia prima', insumos: 'Insumos', procesos: 'Procesos' };
@@ -70,4 +72,14 @@ export async function guardarHojaCostoAction(ordenId, datos) {
   revalidatePath('/costos');
   revalidatePath(`/costos/${id}`);
   return respuesta;
+}
+
+/** Guarda la foto de la prenda y devuelve su dirección; queda en la hoja cuando se guarda la hoja. */
+export async function subirFotoHojaAction(formData) {
+  await requerirAdmin();
+  const foto = formData.get('foto');
+  if (!esArchivo(foto)) return { ok: false, error: 'Escoge una foto' };
+  const mal = validarImagen(foto);
+  if (mal) return { ok: false, error: mal };
+  return { ok: true, url: await guardarImagen(foto) };
 }

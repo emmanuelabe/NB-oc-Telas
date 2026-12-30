@@ -183,3 +183,18 @@ export function leerCantidad(texto) {
   const m = String(texto ?? '').trim().match(/^(\d+(?:[.,]\d+)?)\s*(u|un|und|unds|unid|unidad|unidades)?\.?$/i);
   return m ? leerNumero(m[1]) : null;
 }
+
+/** Parte la descripción en las líneas de la hoja de costos: tres, o más si no cabe. */
+export function enLineas(texto, largo = 58) {
+  const lineas = [];
+  for (const parte of String(texto ?? '').split('\n')) {
+    lineas.push('');
+    for (const palabra of parte.trim().split(/\s+/)) {
+      const junta = `${lineas.at(-1)} ${palabra}`.trim();
+      if (junta.length <= largo || !lineas.at(-1)) lineas[lineas.length - 1] = junta;
+      else lineas.push(palabra);
+    }
+  }
+  while (lineas.length < 3) lineas.push('');
+  return lineas;
+}

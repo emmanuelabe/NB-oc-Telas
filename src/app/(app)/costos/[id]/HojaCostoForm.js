@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useEffect, useState, useTransition } from 'react';
-import { datosBase, enPesos, faltaEnFila, totalesHoja, totalFila } from '@/lib/costos';
-import { guardarHojaCostoAction } from '@/modules/costos/actions';
+import { datosBase, enLineas, enPesos, faltaEnFila, totalesHoja, totalFila } from '@/lib/costos';
+import { guardarHojaCostoAction, subirFotoHojaAction } from '@/modules/costos/actions';
 import CampoValor from '../CampoValor';
 
 const NUEVA = {
@@ -34,7 +34,21 @@ function useAvisoAlSalir(activo) {
   }, [activo]);
 }
 
-/** Hoja de costos con el formato de la empresa. Se puede corregir todo; los totales cambian al escribir. */
+/** Valor en pesos como en la hoja de la empresa: el signo a la izquierda y el número a la derecha. */
+const Pesos = ({ children }) => <div className="hc-pesos"><span>$</span>{children}</div>;
+
+/** Un dato del encabezado, en el mismo punto que en la hoja de la empresa (medidas de una hoja de 700 de ancho). */
+function Dato({ rotulo, x, y, valor, ancho, centro, children }) {
+  const u = (n) => `calc(var(--u) * ${n})`;
+  return (
+    <>
+      <span className="hc-rotulo" style={{ left: u(x), top: u(y) }}>{rotulo}</span>
+      {valor !== undefined && <div className={`hc-valor ${centro ? 'hc-centro' : ''}`} style={{ left: u(valor), top: u(y), width: u(ancho) }}>{children}</div>}
+    </>
+  );
+}
+
+/** Hoja de costos calcada de la que usa la empresa. Se puede corregir todo; los totales cambian al escribir. */
 export default function HojaCostoForm({ ordenId, calculada, guardada, cambios, textoGuardada }) {
   const [h, setH] = useState(guardada ?? { ...calculada, base: datosBase(calculada) });
   const [alDia, setAlDia] = useState(cambios.length === 0);
@@ -45,6 +59,7 @@ export default function HojaCostoForm({ ordenId, calculada, guardada, cambios, t
   const poner = (x) => { setH((v) => ({ ...v, ...x })); setCambio(true); setAviso(null); };
   const ponerFila = (s, i, x) => poner({ [s]: h[s].map((f, k) => (k === i ? { ...f, ...x } : f)) });
   const quitar = (s, i) => poner({ [s]: h[s].filter((_, k) => k !== i) });
+  const agregar = (s) => poner({ [s]: [...h[s], NUEVA[s]] });
   const guardar = () =>
     iniciar(async () => {
       const r = await guardarHojaCostoAction(ordenId, h);
@@ -58,6 +73,18 @@ export default function HojaCostoForm({ ordenId, calculada, guardada, cambios, t
     }
   };
   useAvisoAlSalir(cambio);
+  const subirFoto = (e) => {
+    const [archivo] = e.target.files;
+    e.target.value = '';
+    if (!archivo) return;
+    iniciar(async () => {
+      const datos = new FormData();
+      datos.set('foto', archivo);
+      const r = await subirFotoHojaAction(datos).catch(() => null);
+      if (r?.ok) poner({ foto: r.url });
+      else setAviso({ error: r?.error ?? 'No se pudo subir la foto. Prueba con una de menos de 5 MB' });
+    });
+  };
   const texto = (s, i, campo, etiqueta, max = 200) => (
     <input value={h[s][i][campo]} maxLength={max} onChange={(e) => ponerFila(s, i, { [campo]: e.target.value })} aria-label={etiqueta} />
   );
@@ -65,17 +92,34 @@ export default function HojaCostoForm({ ordenId, calculada, guardada, cambios, t
   const parrafo = (s, i, etiqueta) => (
     <textarea rows={1} value={h[s][i].descripcion} maxLength={200} onChange={(e) => ponerFila(s, i, { descripcion: e.target.value.replace(/\s*\n\s*/g, ' ') })} aria-label={etiqueta} />
   );
+  // Lo que salió de los tiempos deja de serlo si se escribe a mano.
+  const aMano = (f) => (f.porTiempo ? { porTiempo: false, descripcion: '', nota: 'Escrito a mano' } : {});
   const cierre = (s, i, f, nombre) => (
     <>
-      <td className="num"><CampoValor valor={f.consumo} alCambiar={(v) => ponerFila(s, i, { consumo: v, ...(f.porTiempo ? { porTiempo: false, descripcion: '', nota: 'Escrito a mano' } : {}) })} aria-label={`Consumo de ${nombre}`} className={f.consumo === null ? 'falta' : ''} /></td>
-      <td className="num"><CampoValor valor={f.precio} alCambiar={(v) => ponerFila(s, i, { precio: v, ...(f.porTiempo ? { porTiempo: false, descripcion: '', nota: 'Escrito a mano' } : {}) })} aria-label={`Precio de ${nombre}`} className={f.precio === null && f.consumo !== 0 ? 'falta' : ''} /></td>
-      <td className="num hc-total">{faltaEnFila(f) ? '—' : enPesos(totalFila(f))}</td>
+      <td className="hc-centro"><CampoValor valor={f.consumo} alCambiar={(v) => ponerFila(s, i, { consumo: v, ...aMano(f) })} aria-label={`Consumo de ${nombre}`} className={f.consumo === null ? 'falta' : ''} /></td>
+      <td><Pesos><CampoValor valor={f.precio} alCambiar={(v) => ponerFila(s, i, { precio: v, ...aMano(f) })} aria-label={`Precio de ${nombre}`} className={f.precio === null && f.consumo !== 0 ? 'falta' : ''} /></Pesos></td>
+      <td><Pesos>{faltaEnFila(f) ? '' : totalFila(f) === 0 ? '-' : enPesos(totalFila(f)).slice(2)}</Pesos></td>
       <td className="no-imprimir hc-quitar"><button type="button" className="pequeno secundario" aria-label={`Quitar ${nombre}`} onClick={() => quitar(s, i)}>✕</button></td>
     </>
   );
-  const agregar = (s, que) => (
-    <tr className="no-imprimir"><td colSpan={7}><button type="button" className="pequeno secundario" onClick={() => poner({ [s]: [...h[s], NUEVA[s]] })}>+ Agregar {que}</button></td></tr>
+  /** Una tabla de la hoja: título gris, encabezados, filas y total. anchos: los de la hoja de la empresa, de 700. */
+  const seccion = (titulo, anchos, columnas, filas, total) => (
+    <table className="hc-tabla">
+      <colgroup>{[...anchos, 102, 102, 115].map((w, i) => <col key={i} style={{ width: `calc(var(--u) * ${w})` }} />)}<col className="hc-col-quitar no-imprimir" /></colgroup>
+      <thead>
+        <tr><th className="hc-titulo" colSpan={anchos.length + 3}>{titulo}</th></tr>
+        <tr>{[...columnas, 'CONSUMO', 'PRECIO', 'TOTAL'].map((c) => <th key={c}>{c}</th>)}</tr>
+      </thead>
+      <tbody>{filas}</tbody>
+      <tfoot><tr><td colSpan={anchos.length + 2}>TOTAL {titulo}</td><td><Pesos>{total === 0 ? '-' : enPesos(total).slice(2)}</Pesos></td></tr></tfoot>
+    </table>
   );
+  const notas = ['materiaPrima', 'insumos', 'procesos'].flatMap((s) => h[s].filter((f) => f.nota).map((f) => ({ que: s === 'procesos' ? f.tipo : f.descripcion, nota: f.nota })));
+  const lineas = enLineas(h.descripcion);
+  // Para que impresa quepa en una hoja aunque tenga muchas filas.
+  const filas = h.materiaPrima.length + h.insumos.length + h.procesos.length;
+  const alto = 1.2 * (310 + 21 * (filas + 9 + lineas.length - 3)); // en pantalla; en una carta caben unos 950
+  const zoom = Math.max(0.5, Math.min(0.86, 950 / alto));
 
   return (
     <>
@@ -91,85 +135,72 @@ export default function HojaCostoForm({ ordenId, calculada, guardada, cambios, t
         {h.minutoIncompleto && <div className="alerta aviso">El valor del minuto no es definitivo porque le faltan datos. <Link href="/costos/minuto">Completar los datos</Link></div>}
       </div>
 
-      <article className="tarjeta hoja-costos">
-        <header className="hc-cabeza">
-          <div className="hc-marca">
+      <div className="tarjeta hc-marco">
+        <article className="hoja-costos" style={{ '--zoom': zoom }}>
+          <header className="hc-cabeza">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/marca/logo.png" alt="Nauty Blue" />
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <div className="hc-foto">{h.dibujo && <img src={h.dibujo} alt="Dibujo de la prenda" />}</div>
-          </div>
-          <div className="hc-datos">
+            <div className="hc-marca"><img src="/marca/logo.png" alt="Nauty Blue" /></div>
             <h2>HOJA DE COSTOS</h2>
-            <label><span>FECHA:</span><input type="date" value={h.fecha} onChange={(e) => poner({ fecha: e.target.value })} /></label>
-            <label><span>SEGMENTO:</span><input value={h.segmento} maxLength={80} onChange={(e) => poner({ segmento: e.target.value })} /></label>
-            <label><span>CATEGORIA:</span><input value={h.categoria} maxLength={80} onChange={(e) => poner({ categoria: e.target.value })} /></label>
-            <div><span>REFERENCIA:</span><strong>{h.referencia}</strong></div>
-            <div><span>OP:</span><strong>{h.op}</strong></div>
-            <div><span>UNIDADES:</span><strong>{h.unidades ?? '—'}</strong></div>
-            <div className="ancho"><span>DESCRIPCION:</span>{h.descripcion}</div>
-          </div>
-        </header>
+            <label className="hc-foto" title="Toca para poner la foto de la prenda">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {h.foto || h.dibujo ? <img src={h.foto || h.dibujo} alt="Foto de la prenda" /> : <span className="no-imprimir">Toca para poner la foto</span>}
+              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={subirFoto} disabled={enviando} aria-label="Foto de la prenda" />
+            </label>
+            <Dato rotulo="FECHA:" x={467} valor={517} ancho={183} y={24} centro>
+              {h.fecha ? h.fecha.slice(2).split('-').reverse().join('/') : ''}
+              <input type="date" value={h.fecha} onChange={(e) => poner({ fecha: e.target.value })} aria-label="Fecha" />
+            </Dato>
+            <Dato rotulo="SEGMENTO:" x={215} valor={313} ancho={239} y={76}><input value={h.segmento} maxLength={80} onChange={(e) => poner({ segmento: e.target.value })} aria-label="Segmento" /></Dato>
+            <Dato rotulo="CATEGORIA:" x={215} valor={313} ancho={239} y={108}><input value={h.categoria} maxLength={80} onChange={(e) => poner({ categoria: e.target.value })} aria-label="Categoría" /></Dato>
+            <Dato rotulo="REFERENCIA:" x={215} valor={313} ancho={137} y={172}>{h.referencia}</Dato>
+            <Dato rotulo="OP:" x={487} valor={517} ancho={137} y={172}>{h.op}</Dato>
+            <Dato rotulo="DESCRIPCION" x={215} y={204} />
+            <Dato rotulo="UNIDADES:" x={444} valor={517} ancho={137} y={204}>{h.unidades ?? ''}</Dato>
+            <div className="hc-descripcion">{lineas.map((l, i) => <div key={i}>{l}</div>)}</div>
+          </header>
 
-        <div className="tabla-contenedor">
-          <table className="hc-tabla">
-            <caption>MATERIA PRIMA</caption>
-            <thead><tr><th>CODIGO</th><th className="hc-nombre">DESCRIPCION</th><th>ANCHO</th><th>CONSUMO</th><th>PRECIO</th><th>TOTAL</th><th className="no-imprimir"></th></tr></thead>
-            <tbody>
-              {h.materiaPrima.map((f, i) => (
-                <tr key={i}>
-                  <td>{texto('materiaPrima', i, 'codigo', 'Código', 40)}</td>
-                  <td>{parrafo('materiaPrima', i, 'Tela')}{f.nota && <div className="nota no-imprimir">{f.nota}</div>}</td>
-                  <td className="num">{texto('materiaPrima', i, 'ancho', 'Ancho', 30)}</td>
-                  {cierre('materiaPrima', i, f, f.descripcion || 'la tela')}
-                </tr>
-              ))}
-              {agregar('materiaPrima', 'tela')}
-            </tbody>
-            <tfoot><tr><td colSpan={5}>TOTAL MATERIA PRIMA</td><td>{enPesos(t.materiaPrima)}</td><td className="no-imprimir"></td></tr></tfoot>
-          </table>
+          {seccion('MATERIA PRIMA', [68, 211, 102], ['CODIGO', 'DESCRIPCION', 'ANCHO'], h.materiaPrima.map((f, i) => (
+            <tr key={i}>
+              <td>{texto('materiaPrima', i, 'codigo', 'Código', 40)}</td>
+              <td className="hc-centro">{parrafo('materiaPrima', i, 'Tela')}</td>
+              <td className="hc-centro">{texto('materiaPrima', i, 'ancho', 'Ancho', 30)}</td>
+              {cierre('materiaPrima', i, f, f.descripcion || 'la tela')}
+            </tr>
+          )), t.materiaPrima)}
+          {seccion('INSUMOS', [68, 313], ['CODIGO', 'DESCRIPCION'], h.insumos.map((f, i) => (
+            <tr key={i}>
+              <td>{texto('insumos', i, 'codigo', 'Código', 40)}</td>
+              <td>{parrafo('insumos', i, 'Insumo')}</td>
+              {cierre('insumos', i, f, f.descripcion || 'el insumo')}
+            </tr>
+          )), t.insumos)}
+          {seccion('PROCESOS', [143, 102, 136], ['TIPO PROCESO', 'PROVEEDOR', 'DESCRIPCION'], h.procesos.map((f, i) => (
+            <tr key={i}>
+              <td>{f.clave ? <span className="hc-fijo">{f.tipo}</span> : texto('procesos', i, 'tipo', 'Proceso', 80)}</td>
+              <td className="hc-centro">{texto('procesos', i, 'proveedor', 'Proveedor', 80)}</td>
+              <td className="hc-centro">{parrafo('procesos', i, 'Descripción')}</td>
+              {cierre('procesos', i, f, f.tipo || 'el proceso')}
+            </tr>
+          )), t.procesos)}
+        </article>
+      </div>
 
-          <table className="hc-tabla">
-            <caption>INSUMOS</caption>
-            <thead><tr><th>CODIGO</th><th className="hc-nombre" colSpan={2}>DESCRIPCION</th><th>CONSUMO</th><th>PRECIO</th><th>TOTAL</th><th className="no-imprimir"></th></tr></thead>
-            <tbody>
-              {h.insumos.map((f, i) => (
-                <tr key={i}>
-                  <td>{texto('insumos', i, 'codigo', 'Código', 40)}</td>
-                  <td colSpan={2}>{parrafo('insumos', i, 'Insumo')}{f.nota && <div className="nota no-imprimir">{f.nota}</div>}</td>
-                  {cierre('insumos', i, f, f.descripcion || 'el insumo')}
-                </tr>
-              ))}
-              {agregar('insumos', 'insumo')}
-            </tbody>
-            <tfoot><tr><td colSpan={5}>TOTAL INSUMOS</td><td>{enPesos(t.insumos)}</td><td className="no-imprimir"></td></tr></tfoot>
-          </table>
-
-          <table className="hc-tabla">
-            <caption>PROCESOS</caption>
-            <thead><tr><th>TIPO PROCESO</th><th>PROVEEDOR</th><th className="hc-nombre">DESCRIPCION</th><th>CONSUMO</th><th>PRECIO</th><th>TOTAL</th><th className="no-imprimir"></th></tr></thead>
-            <tbody>
-              {h.procesos.map((f, i) => (
-                <tr key={i}>
-                  <td>{f.clave ? <strong>{f.tipo.replace('/', '/\u200b')}</strong> : texto('procesos', i, 'tipo', 'Proceso', 80)}</td>
-                  <td>{texto('procesos', i, 'proveedor', 'Proveedor', 80)}</td>
-                  <td>{parrafo('procesos', i, 'Descripción')}{f.nota && <div className="nota no-imprimir">{f.nota}</div>}</td>
-                  {cierre('procesos', i, f, f.tipo || 'el proceso')}
-                </tr>
-              ))}
-              {agregar('procesos', 'proceso')}
-            </tbody>
-            <tfoot><tr><td colSpan={5}>TOTAL PROCESOS</td><td>{enPesos(t.procesos)}</td><td className="no-imprimir"></td></tr></tfoot>
-          </table>
+      <div className="no-imprimir hc-pie">
+        <div className="acciones-fila">
+          <button type="button" className="pequeno secundario" onClick={() => agregar('materiaPrima')}>+ Agregar tela</button>
+          <button type="button" className="pequeno secundario" onClick={() => agregar('insumos')}>+ Agregar insumo</button>
+          <button type="button" className="pequeno secundario" onClick={() => agregar('procesos')}>+ Agregar proceso</button>
         </div>
-
         <div className="formato-total">
           <div><span>Costo total por prenda{t.faltan > 0 || h.minutoIncompleto ? ' (faltan datos)' : ''}</span><strong>{enPesos(t.prenda)}</strong></div>
           {t.orden !== null && <div><span>Costo de las {h.unidades} prendas</span><strong>{enPesos(t.orden)}</strong></div>}
         </div>
-      </article>
-
-      <div className="no-imprimir hc-pie">
+        {notas.length > 0 && (
+          <details className="tarjeta">
+            <summary>De dónde sale cada valor</summary>
+            <ul>{notas.map((n, i) => <li key={i}><strong>{n.que}</strong>: {n.nota}</li>)}</ul>
+          </details>
+        )}
         {t.faltan > 0 && <div className="alerta aviso">{t.faltan === 1 ? 'Falta 1 fila' : `Faltan ${t.faltan} filas`} por completar (en amarillo). Si la prenda no lleva algo, escribe 0 en el consumo o quita la fila.</div>}
         {aviso?.error && <div className="alerta error" role="alert">{aviso.error}</div>}
         {aviso?.ok && <div className="alerta ok" role="status">{aviso.ok}</div>}
