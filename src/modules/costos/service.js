@@ -2,15 +2,17 @@
 import { prisma } from '@/lib/prisma';
 import { fechaHoy } from '@/lib/formato';
 import { normal, numeroFicha } from '@/lib/stock-tela';
+import { eliminarImagen } from '@/lib/uploads';
 import { NOMBRE_SUBPROCESO, segundosPersona, sinPrecios } from '@/lib/trabajo';
 import { fichaParaImprimir } from '@/lib/ficha';
 import { FILAS_COSTO, resumenConfeccion } from '@/lib/confeccion';
-import { cambiosDeHoja, hojaCompleta, INSUMOS_FIJOS, leerCantidad, leerPrecio, PARAMETROS_INICIALES, PROCESOS_HOJA, totalesHoja, valorMinuto } from '@/lib/costos';
+import { cambiosDeHoja, enPesos, escribir, hojaCompleta, INSUMOS_FIJOS, leerCantidad, leerPrecio, PARAMETROS_INICIALES, PROCESOS_HOJA, totalesHoja, valorMinuto } from '@/lib/costos';
 import { obtenerOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
 import { entradasDeHoja, obtenerOrdenCorte } from '@/modules/ordenes-corte/service';
 import { obtenerConfeccion } from '@/modules/confeccion/service';
 
 const CLAVE = 'costos_parametros';
+const r2 = (n) => Math.round(n * 100) / 100;
 /** Textos de la ficha, al largo que cabe en la hoja. */
 const corto = (t, max) => String(t ?? '').trim().slice(0, max).trim();
 
@@ -126,7 +128,17 @@ async function calcularHoja(id) {
     const base = { tipo, clave, proveedor: 'DUMESA' };
     if (t?.minutos > 0 && unidades) {
       usadas.add(t.area);
-      return { ...base, descripcion: corto(`Minutos por prenda (${t.que.join(', ')})`, 200), consumo: Math.round((t.minutos / unidades) * 1000) / 1000, precio: minuto[t.area].total, porTiempo: true, nota: `${Math.round(t.minutos).toLocaleString('es-CO')} minutos-persona en ${unidades} prendas` };
+      // Como en la hoja de la empresa: consumo 1 y, en el precio, lo que vale el proceso en una prenda.
+      const minutos = Math.round((t.minutos / unidades) * 1000) / 1000;
+      const valor = minuto[t.area].total;
+      return {
+        ...base,
+        descripcion: '',
+        consumo: 1,
+        precio: valor === null ? null : r2(minutos * valor),
+        porTiempo: true,
+        nota: corto(`${t.que.join(', ')}: ${Math.round(t.minutos).toLocaleString('es-CO')} minutos-persona en ${unidades} prendas = ${escribir(minutos)} min por prenda${valor === null ? '' : ` × ${enPesos(valor)} el minuto`}`, 300),
+      };
     }
     return { ...base, descripcion: '', consumo: 1, precio: precioGuardado('PROCESO', tipo), porTiempo: false, nota: !t ? '' : t.minutos > 0 ? 'Tiene tiempo, pero no se sabe cuántas prendas son' : 'Sin tiempo registrado' };
   });
@@ -170,11 +182,12 @@ export async function obtenerHojaCosto(id) {
 export async function guardarHojaCosto(ordenTrabajoId, datos, usuarioId) {
   const orden = await prisma.ordenTrabajo.findUnique({ where: { id: ordenTrabajoId }, select: { estado: true } });
   if (orden?.estado !== 'FINALIZADA') return { ok: false, error: 'Corte todavía no termina esta orden' };
+  const previa = await prisma.hojaCosto.findUnique({ where: { ordenTrabajoId }, select: { datos: true } });
   const costoPrenda = totalesHoja(datos).prenda;
   const valores = { datos, costoPrenda, completa: hojaCompleta(datos), usuarioId };
   const precios = new Map();
   for (const f of datos.insumos) if (f.precio !== null && f.descripcion) precios.set(`INSUMO|${normal(f.descripcion).slice(0, 120)}`, f.precio);
-  // De los procesos solo el precio por prenda completa: uno por minuto no sirve para otra referencia.
+  // De los procesos solo el precio por prenda completa.
   for (const f of datos.procesos) if (f.precio !== null && !f.porTiempo && f.consumo === 1) precios.set(`PROCESO|${normal(f.tipo).slice(0, 120)}`, f.precio);
   await prisma.$transaction([
     prisma.hojaCosto.upsert({ where: { ordenTrabajoId }, update: valores, create: { ordenTrabajoId, ...valores } }),
@@ -183,5 +196,7 @@ export async function guardarHojaCosto(ordenTrabajoId, datos, usuarioId) {
       return prisma.precioCosto.upsert({ where: { tipo_nombre: { tipo, nombre } }, update: { precio }, create: { tipo, nombre, precio } });
     }),
   ]);
+  // La foto que se cambió ya no la usa nadie.
+  if (previa?.datos.foto && previa.datos.foto !== datos.foto) await eliminarImagen(previa.datos.foto);
   return { ok: true };
 }

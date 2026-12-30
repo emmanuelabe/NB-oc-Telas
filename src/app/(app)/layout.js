@@ -40,7 +40,6 @@ export default async function AppLayout({ children }) {
         { href: '/pedidos', texto: 'Pedidos' },
         { href: '/ordenes', texto: 'Órdenes de compra' },
         { href: '/ordenes/nueva', texto: 'Nueva OC' },
-        { href: '/ordenes/consumo', texto: 'Qué comprar' },
         { href: '/reportes/llegadas', texto: 'Reporte de llegadas' },
       ],
     });
