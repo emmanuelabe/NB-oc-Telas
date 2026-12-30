@@ -6,7 +6,7 @@
 // - QR de la tela de un pedido ("NB-PED:<id>"), de una tela en su color ("NB-COLOR:<id>") o
 //   antiguos: solo muestran información, no guardan nada.
 import { prisma } from '@/lib/prisma';
-import { leerCodigoQr, slugTipo, calcularPago, redondear } from '@/lib/reglas';
+import { leerCodigoQr, codigoQrRollo, codigoQrSinOc, slugTipo, calcularPago, redondear } from '@/lib/reglas';
 import { registrarMovimiento, descontarRolloDelSaldo, devolverRolloAlSaldo } from '@/modules/movimientos-tela/service';
 import { refConColor, deFechaDB, idRollo, idRolloSinOc } from '@/lib/formato';
 
@@ -301,6 +301,37 @@ export async function registrarEscaneo(usuarioId, codigo, { soloConsulta = false
     : telas.find((t) => t.referencia === leido.referencia);
   if (!tela) return { ok: false, error: `Código incorrecto: "${texto}" no es de ningún rollo ni de ninguna tela registrada. No se registró nada.` };
   return { ok: true, registrado: null, info: await infoTelaColor(tela.id) };
+}
+
+/**
+ * Rollo que Corte saca de bodega sin que nadie lo hubiera registrado: queda registrado en ese momento, para
+ * que lo que sobre aparezca en el inventario. Si ya estaba registrado no hace nada. Va dentro de la
+ * transacción que saca el rollo. rollo: { tipo: 'R' | 'SOC', id } -> true si se acaba de registrar.
+ */
+export async function registrarSiFalta(tx, rollo, usuarioId) {
+  let datos;
+  let sinOc = null;
+  if (rollo.tipo === 'R') {
+    const r = await tx.recepcionRollo.findUnique({
+      where: { id: rollo.id },
+      select: { registro: { select: { id: true } }, detalle: { select: { ordenDetalleId: true, ordenDetalle: { select: { telaId: true } } } } },
+    });
+    if (!r || r.registro) return false;
+    datos = { telaId: r.detalle.ordenDetalle.telaId, ordenDetalleId: r.detalle.ordenDetalleId, recepcionRolloId: rollo.id, codigo: codigoQrRollo(rollo.id) };
+  } else {
+    sinOc = await tx.rolloSinOc.findUnique({ where: { id: rollo.id }, select: { telaId: true, metraje: true, registro: { select: { id: true } } } });
+    if (!sinOc || sinOc.registro) return false;
+    datos = { telaId: sinOc.telaId, rolloSinOcId: rollo.id, codigo: codigoQrSinOc(rollo.id) };
+  }
+  // Si otro equipo lo registra al mismo tiempo, queda un solo registro.
+  const { count } = await tx.escaneoRollo.createMany({ data: [{ ...datos, usuarioId }], skipDuplicates: true });
+  if (!count) return false;
+  // Igual que en el escáner: los metros de un rollo sin OC salen del saldo sin QR (ya se cuentan con el rollo).
+  if (sinOc) {
+    const metraje = sinOc.metraje === null ? null : Number(sinOc.metraje);
+    await descontarRolloDelSaldo({ telaId: sinOc.telaId, rolloSinOcId: rollo.id, metraje }, usuarioId, tx);
+  }
+  return true;
 }
 
 /** Quita el registro de un rollo hecho por error (el rollo vuelve a quedar sin registrar). */

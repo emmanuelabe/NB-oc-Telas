@@ -8,10 +8,13 @@
 // - En una orden de trabajo, el rollo se escanea en Extendido: sale de bodega para esa orden de trabajo
 //   (ordenTrabajoId) antes de que exista su hoja de corte. Al guardar la hoja queda también con ella
 //   (ordenCorteId) y ahí se anota cuánto se usó.
+// - Si un rollo sale sin que nadie lo hubiera registrado con el escáner, queda registrado ahí mismo: así lo
+//   que sobre aparece en el inventario.
 // - Saldo de un rollo = metrosQuedan de su última salida cerrada, o su metraje si nunca ha salido.
 import { prisma } from '@/lib/prisma';
 import { idRollo, idRolloSinOc } from '@/lib/formato';
 import { codigoOrdenCorte } from '@/lib/corte';
+import { registrarSiFalta } from '@/modules/escaneos/service';
 import { saldoDe, calcularUso } from './saldo';
 
 const num = (v) => (v === null || v === undefined ? null : Number(v));
@@ -182,7 +185,7 @@ async function planearSalidas(db, ordenCorteId, rollos, previos = [], ordenTraba
       else if (mismoUso(propia, uso) && (!ordenCorteId || propia.ordenCorteId === ordenCorteId)) continue;
       else if (propia.id !== ultima.id) {
         errores.push(`El rollo ${codigo} ya se usó después en la orden ${codigoOrden(ultima)}: no se puede cambiar lo que se usó en esta.`);
-      } else pasos.push({ accion: 'actualizar', salidaId: propia.id, uso });
+      } else pasos.push({ accion: 'actualizar', rollo: { tipo: r.tipo, id: r.id }, salidaId: propia.id, uso });
       continue;
     }
 
@@ -254,6 +257,7 @@ export async function guardarSalidasOrden(tx, { ordenCorteId, usuarioId, rollos,
   if (errores.length) throw new ErrorSalidas(errores);
   const ahora = new Date();
   for (const p of pasos) {
+    if (p.accion !== 'borrar') await registrarSiFalta(tx, p.rollo, usuarioId);
     if (p.accion === 'crear') {
       await tx.salidaRollo.create({
         data: {
@@ -356,7 +360,8 @@ export async function sacarRolloParaTrabajo({ ordenTrabajoId, rollo, usuarioId, 
           : {}),
       },
     });
-    return { ok: true, codigo, autorizado: revision.fuera };
+    const registrado = await registrarSiFalta(tx, rollo, usuarioId);
+    return { ok: true, codigo, autorizado: revision.fuera, registrado };
   });
 }
 
