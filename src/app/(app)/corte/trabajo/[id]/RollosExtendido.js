@@ -6,6 +6,7 @@ import { formatoNumero, formatoFechaHora } from '@/lib/formato';
 import { rolloExtendidoAction } from '@/modules/ordenes-trabajo/actions';
 import { Camara, avisar } from '@/app/(app)/telas/escanear/EscanerInventario';
 
+const NUEVO = '. No estaba registrado: ya quedó en el inventario';
 const metros = (m) => (m === null || m === undefined ? 'sin metros' : `${formatoNumero(m)} m`);
 
 /**
@@ -42,7 +43,7 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
     }
     if (r?.ok) {
       setEnFila((l) => l.map((x) => (x.clave === clave ? { ...x, codigo: r.codigo, estado: 'ok' } : x)));
-      setMensaje({ tipo: 'ok', texto: `${r.codigo} anotado: queda en corte para esta orden` });
+      setMensaje({ tipo: 'ok', texto: `${r.codigo} anotado: queda en corte para esta orden${r.registrado ? NUEVO : ''}` });
       return;
     }
     avisar(false);
@@ -89,7 +90,7 @@ export default function RollosExtendido({ ordenId, rollos = [], puedeEscanear })
       if (r?.ok) {
         avisar(true);
         setFuera(null);
-        setMensaje({ tipo: 'ok', texto: `${r.codigo} anotado con la autorización de ${auto.nombre.trim()}` });
+        setMensaje({ tipo: 'ok', texto: `${r.codigo} anotado con la autorización de ${auto.nombre.trim()}${r.registrado ? NUEVO : ''}` });
       } else if (r?.errorAutorizacion) {
         setFuera((f) => ({ ...f, error: r.errorAutorizacion }));
       } else {
