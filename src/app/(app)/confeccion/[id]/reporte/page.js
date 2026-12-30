@@ -4,14 +4,15 @@ import { requerirRol } from '@/lib/auth';
 import BotonImprimir from '@/components/BotonImprimir';
 import { obtenerConfeccion } from '@/modules/confeccion/service';
 import { reporteConfeccion } from '@/modules/reportes/confeccion';
+import { idValido } from '@/lib/numeros';
 
 export const metadata = { title: 'Reporte de confección · Nauty Blue' };
 
 /** Formato del reporte de una referencia: arriba sus datos, abajo cada sesión y al final el total de minutos. */
 export default async function ReporteConfeccionPage({ params }) {
   await requerirRol('ADMIN', 'CONFECCION');
-  const id = Number((await params).id);
-  const o = Number.isInteger(id) && id > 0 ? await obtenerConfeccion(id) : null;
+  const id = idValido((await params).id);
+  const o = id ? await obtenerConfeccion(id) : null;
   if (!o?.confeccion) notFound();
   const d = reporteConfeccion(o);
   return (

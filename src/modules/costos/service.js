@@ -5,12 +5,14 @@ import { normal, numeroFicha } from '@/lib/stock-tela';
 import { NOMBRE_SUBPROCESO, segundosPersona, sinPrecios } from '@/lib/trabajo';
 import { fichaParaImprimir } from '@/lib/ficha';
 import { FILAS_COSTO, resumenConfeccion } from '@/lib/confeccion';
-import { hojaCompleta, INSUMOS_FIJOS, leerCantidad, leerPrecio, PARAMETROS_INICIALES, PROCESOS_HOJA, totalesHoja, valorMinuto } from '@/lib/costos';
+import { cambiosDeHoja, hojaCompleta, INSUMOS_FIJOS, leerCantidad, leerPrecio, PARAMETROS_INICIALES, PROCESOS_HOJA, totalesHoja, valorMinuto } from '@/lib/costos';
 import { obtenerOrdenTrabajo } from '@/modules/ordenes-trabajo/service';
 import { entradasDeHoja, obtenerOrdenCorte } from '@/modules/ordenes-corte/service';
 import { obtenerConfeccion } from '@/modules/confeccion/service';
 
 const CLAVE = 'costos_parametros';
+/** Textos de la ficha, al largo que cabe en la hoja. */
+const corto = (t, max) => String(t ?? '').trim().slice(0, max).trim();
 
 /** Datos con que se calcula el valor del minuto (los guardados, o los de ley para empezar). */
 export async function leerParametros() {
@@ -64,20 +66,33 @@ async function calcularHoja(id) {
   const f = fichaParaImprimir(sinPrecios(orden), hojaCorte, null, entradas);
   const unidades = f.totalUnidades || null;
 
+  // Metros por prenda contando todas las de la referencia: si un color va solo en una parte, pesa esa parte.
+  // Así la suma de las telas es lo que cuesta una prenda, venga en uno o en varios colores.
+  const consumoDe = (t) => {
+    const teorico = numeroFicha(t.promedioTeorico);
+    const colores = f.telas.filter((x) => x.tela && normal(x.tela) === normal(t.tela));
+    if (t.extendidos > 0 && unidades) {
+      const parte = t.prendas && t.prendas < unidades ? ` en ${t.prendas} de las ${unidades} prendas (${t.promedioReal} m cada una)` : '';
+      return { consumo: Math.round((t.extendidos / unidades) * 1000) / 1000, nota: `Consumo real de Corte${parte}` };
+    }
+    if (colores.some((x) => x.extendidos > 0)) return { consumo: 0, nota: 'Este color no se extendió en Corte' };
+    if (colores.length > 1 && teorico) return { consumo: Math.round((teorico / colores.length) * 1000) / 1000, nota: `Consumo teórico de Diseño, repartido entre ${colores.length} colores` };
+    return { consumo: teorico, nota: teorico ? 'Consumo teórico de Diseño' : '' };
+  };
   const materiaPrima = f.telas.filter((t) => t.tela).map((t, i) => {
     const enTabla = (orden.precios ?? []).find((p) => normal(p.tela) === normal(t.tela));
     const delPedido = leerPrecio(t.precio);
     const deFicha = leerPrecio(orden.telas[i]?.precio) ?? leerPrecio(enTabla?.precio);
     const p = delPedido ?? deFicha;
-    const real = numeroFicha(t.promedioReal);
+    const { consumo, nota } = consumoDe(t);
     return {
       codigo: '',
-      descripcion: [t.tela, t.color].filter(Boolean).join(' '),
-      ancho: String(t.ancho ?? ''),
-      consumo: real ?? numeroFicha(t.promedioTeorico),
+      descripcion: corto([t.tela, t.color].filter(Boolean).join(' '), 200),
+      ancho: corto(t.ancho, 30),
+      consumo,
       precio: p?.precio ?? null,
       nota: [
-        real ? 'Consumo real de Corte' : t.promedioTeorico ? 'Consumo teórico de Diseño' : '',
+        nota,
         p ? `${p.varios ? 'promedio de varios precios' : 'precio'} ${delPedido ? 'del pedido' : 'de la ficha'}` : '',
       ].filter(Boolean).join(' · '),
     };
@@ -85,10 +100,10 @@ async function calcularHoja(id) {
 
   const deFicha = f.insumos.filter((i) => i.insumo).map((i) => ({
     codigo: '',
-    descripcion: [i.insumo, i.medida].filter(Boolean).join(' '),
+    descripcion: corto([i.insumo, i.medida].filter(Boolean).join(' '), 200),
     consumo: leerCantidad(i.cantidad),
     precio: precioGuardado('INSUMO', [i.insumo, i.medida].filter(Boolean).join(' ')),
-    nota: i.cantidad && leerCantidad(i.cantidad) === null ? `La ficha dice: ${i.cantidad}` : '',
+    nota: i.cantidad && leerCantidad(i.cantidad) === null ? corto(`La ficha dice: ${i.cantidad}`, 300) : '',
   }));
   const letras = (t) => normal(t).replace(/[^A-Z0-9]/g, '');
   const fijos = INSUMOS_FIJOS.filter((x) => !deFicha.some((i) => letras(i.descripcion).startsWith(letras(x.descripcion))))
@@ -111,9 +126,9 @@ async function calcularHoja(id) {
     const base = { tipo, clave, proveedor: 'DUMESA' };
     if (t?.minutos > 0 && unidades) {
       usadas.add(t.area);
-      return { ...base, descripcion: `Minutos por prenda (${t.que.join(', ')})`, consumo: Math.round((t.minutos / unidades) * 1000) / 1000, precio: minuto[t.area].total, porTiempo: true, nota: `${Math.round(t.minutos).toLocaleString('es-CO')} minutos-persona en ${unidades} prendas` };
+      return { ...base, descripcion: corto(`Minutos por prenda (${t.que.join(', ')})`, 200), consumo: Math.round((t.minutos / unidades) * 1000) / 1000, precio: minuto[t.area].total, porTiempo: true, nota: `${Math.round(t.minutos).toLocaleString('es-CO')} minutos-persona en ${unidades} prendas` };
     }
-    return { ...base, descripcion: '', consumo: 1, precio: precioGuardado('PROCESO', tipo), porTiempo: false, nota: t ? 'Sin tiempo registrado' : '' };
+    return { ...base, descripcion: '', consumo: 1, precio: precioGuardado('PROCESO', tipo), porTiempo: false, nota: !t ? '' : t.minutos > 0 ? 'Tiene tiempo, pero no se sabe cuántas prendas son' : 'Sin tiempo registrado' };
   });
 
   return {
@@ -134,7 +149,7 @@ async function calcularHoja(id) {
   };
 }
 
-/** { calculada, guardada, guardadaEn, guardadaPor } o null si Corte no ha terminado la referencia. */
+/** { calculada, guardada, cambios, guardadaEn, guardadaPor } o null si Corte no ha terminado la referencia. */
 export async function obtenerHojaCosto(id) {
   const [calculada, h] = await Promise.all([
     calcularHoja(id),
@@ -143,6 +158,7 @@ export async function obtenerHojaCosto(id) {
   if (!calculada) return null;
   const { op, referencia, descripcion, dibujo } = calculada;
   return {
+    cambios: h ? cambiosDeHoja(h.datos, calculada) : [],
     calculada,
     guardada: h ? { ...h.datos, op, referencia, descripcion, dibujo } : null,
     guardadaEn: h?.actualizadoEn.toISOString() ?? null,
@@ -158,7 +174,8 @@ export async function guardarHojaCosto(ordenTrabajoId, datos, usuarioId) {
   const valores = { datos, costoPrenda, completa: hojaCompleta(datos), usuarioId };
   const precios = new Map();
   for (const f of datos.insumos) if (f.precio !== null && f.descripcion) precios.set(`INSUMO|${normal(f.descripcion).slice(0, 120)}`, f.precio);
-  for (const f of datos.procesos) if (f.precio !== null && !f.porTiempo) precios.set(`PROCESO|${normal(f.tipo).slice(0, 120)}`, f.precio);
+  // De los procesos solo el precio por prenda completa: uno por minuto no sirve para otra referencia.
+  for (const f of datos.procesos) if (f.precio !== null && !f.porTiempo && f.consumo === 1) precios.set(`PROCESO|${normal(f.tipo).slice(0, 120)}`, f.precio);
   await prisma.$transaction([
     prisma.hojaCosto.upsert({ where: { ordenTrabajoId }, update: valores, create: { ordenTrabajoId, ...valores } }),
     ...[...precios].map(([clave, precio]) => {

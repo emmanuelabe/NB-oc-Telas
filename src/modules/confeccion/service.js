@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { deFechaDB } from '@/lib/formato';
 import { tallasDeHoja } from '@/lib/tallas';
 import { telasDeFicha } from '@/lib/telas-ficha';
-import { alMinuto, diaDe, resumenConfeccion } from '@/lib/confeccion';
+import { alMinuto, diaDe, diaTexto, minutosSesion, resumenConfeccion } from '@/lib/confeccion';
 
 const iso = (d) => (d ? d.toISOString() : null);
 const OPCIONES_TX = { maxWait: 10_000, timeout: 30_000 };
@@ -149,7 +149,7 @@ const CERRADA = 'La confección de esta referencia ya se terminó: no se le pued
 /** Aparta la confección de una referencia mientras se le cambian tiempos. */
 async function apartar(tx, ordenTrabajoId) {
   await tx.$queryRaw`SELECT id FROM ordenes_confeccion WHERE orden_trabajo_id = ${ordenTrabajoId} FOR UPDATE`;
-  const c = await tx.ordenConfeccion.findUnique({ where: { ordenTrabajoId }, include: { sesiones: true } });
+  const c = await tx.ordenConfeccion.findUnique({ where: { ordenTrabajoId }, include: { sesiones: true, ordenTrabajo: { select: { fecha: true, creadoEn: true } } } });
   if (!c) return { error: 'Primero inicia la confección de esta referencia' };
   if (c.estado !== 'EN_PROCESO') return { error: CERRADA };
   return { c };
@@ -165,6 +165,9 @@ function errorHoras(inicio, fin, ahora = new Date()) {
   return null;
 }
 
+/** Primer día posible de una sesión: el de la ficha (o cuando entró a la app, si fue antes). Ataja años mal escritos. */
+const primerDia = ({ fecha, creadoEn }) => [diaDe(creadoEn), fecha && deFechaDB(fecha)].filter(Boolean).sort()[0];
+
 /** Botón "Iniciar ahora": empieza una sesión con la hora de este momento. */
 export async function iniciarSesion(ordenTrabajoId, { procesoId, personas }, usuarioId) {
   return guardarSesion(ordenTrabajoId, null, { procesoId, personas, inicio: alMinuto(new Date()), fin: null, nota: null }, usuarioId);
@@ -179,6 +182,12 @@ export async function guardarSesion(ordenTrabajoId, sesionId, datos, usuarioId) 
     if (error) return { ok: false, error };
     const previa = sesionId ? c.sesiones.find((s) => s.id === sesionId) : null;
     if (sesionId && !previa) return { ok: false, error: 'Esa sesión ya no existe' };
+    const desde = primerDia(c.ordenTrabajo);
+    if (diaDe(datos.inicio) < desde) return { ok: false, error: `La ficha de esta orden es del ${diaTexto(desde)}: revisa la fecha de la sesión` };
+    if (datos.fin && minutosSesion(datos).minutos === 0) return { ok: false, error: 'Esas horas caen todas en el descanso: no queda ningún minuto trabajado' };
+    const repetida = datos.fin && c.sesiones.some((s) => s.id !== sesionId && s.procesoId === datos.procesoId && s.personas === datos.personas && s.fin
+      && s.inicio.getTime() === datos.inicio.getTime() && s.fin.getTime() === datos.fin.getTime() && (s.nota ?? '') === (datos.nota ?? ''));
+    if (repetida) return { ok: false, error: 'Esa sesión ya está registrada. Si es otro grupo de personas, escríbelo en la nota' };
     const proceso = await tx.procesoConfeccion.findUnique({ where: { id: datos.procesoId } });
     if (!proceso || (!proceso.activo && previa?.procesoId !== proceso.id)) return { ok: false, error: 'Escoge el proceso' };
     // Doble clic en "Iniciar ahora": el mismo proceso no queda dos veces en curso con la misma hora.

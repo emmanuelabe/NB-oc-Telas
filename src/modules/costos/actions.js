@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { requerirAdmin } from '@/lib/auth';
 import { esFechaValida } from '@/lib/formato';
+import { idValido } from '@/lib/numeros';
 import { APORTES, AREAS } from '@/lib/costos';
 import { guardarHojaCosto, guardarParametros } from './service';
 
@@ -52,14 +53,19 @@ const hojaSchema = z.object({
   insumos: z.array(z.object({ ...fila, descripcion: texto(200).min(1, 'Un insumo no tiene nombre') })).max(80),
   procesos: z.array(z.object({ ...fila, tipo: texto(80).min(1, 'Un proceso no tiene nombre'), clave: texto(20).default(''), proveedor: texto(80), descripcion: texto(200), porTiempo: z.boolean() })).max(40),
   minutoIncompleto: z.boolean(),
+  base: z.array(z.object({ que: z.string().max(200), consumo: z.number().nullable(), precio: z.number().nullable() })).max(100).nullable().default(null),
 });
+const SECCION = { materiaPrima: 'Materia prima', insumos: 'Insumos', procesos: 'Procesos' };
 
 export async function guardarHojaCostoAction(ordenId, datos) {
   const sesion = await requerirAdmin();
   const r = hojaSchema.safeParse(datos);
-  if (!r.success) return primerError(r);
-  const id = Number(ordenId);
-  if (!Number.isInteger(id) || id <= 0) return { ok: false, error: 'No se encontró la orden' };
+  if (!r.success) {
+    const { message, path } = r.error.issues[0];
+    return { ok: false, error: SECCION[path[0]] && Number.isInteger(path[1]) ? `${SECCION[path[0]]}, fila ${path[1] + 1}: ${message}` : message };
+  }
+  const id = idValido(ordenId);
+  if (!id) return { ok: false, error: 'No se encontró la orden' };
   const respuesta = await guardarHojaCosto(id, r.data, sesion.id);
   revalidatePath('/costos');
   revalidatePath(`/costos/${id}`);

@@ -140,11 +140,11 @@ export async function pedidosDeTelas(telaIds, limite = 100) {
 /**
  * Lo que hay en bodega de cada tela activa (referencia + color): los metros de sus rollos con QR más
  * el saldo sin QR (kárdex del Drive), igual que en Inventario de telas. Los rollos que están en corte
- * no cuentan. [{ id, referencia, color, metros, rollos }]
+ * no cuentan. Con `inactivas`, también las desactivadas. [{ id, referencia, color, activa, metros, rollos }]
  */
-export async function existenciasTelas() {
+export async function existenciasTelas({ inactivas = false } = {}) {
   const [telas, conQr, sinQr] = await Promise.all([
-    prisma.tela.findMany({ where: { activa: true }, select: { id: true, referencia: true, color: true } }),
+    prisma.tela.findMany({ where: inactivas ? {} : { activa: true }, select: { id: true, referencia: true, color: true, activa: true } }),
     prisma.$queryRaw`
       SELECT t.id, COUNT(esc.id)::int AS rollos, COALESCE(SUM(${METROS_ROLLO}), 0)::float AS metros
       ${desdeInventario(null)}
@@ -157,6 +157,7 @@ export async function existenciasTelas() {
     id: t.id,
     referencia: t.referencia,
     color: t.color ?? '',
+    activa: t.activa,
     metros: redondear(Math.max(0, saldo.get(t.id) ?? 0) + (qr.get(t.id)?.metros ?? 0)),
     rollos: qr.get(t.id)?.rollos ?? 0,
   }));

@@ -2,11 +2,11 @@
 
 import { revalidatePath } from 'next/cache';
 import { requerirRol } from '@/lib/auth';
+import { idValido } from '@/lib/numeros';
 import { categoriaSchema, inicioSchema, procesoSchema, sesionSchema } from './validation';
 import * as servicio from './service';
 
 const ROLES = ['ADMIN', 'CONFECCION'];
-const idValido = (v) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
 const primerError = (r) => ({ ok: false, error: r.error.issues[0].message });
 const NO_EXISTE = { ok: false, error: 'No se encontró' };
 
