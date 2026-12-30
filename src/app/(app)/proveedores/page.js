@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { requerirRol } from '@/lib/auth';
 import { listarProveedores } from '@/modules/proveedores/service';
 import { crearProveedorAction, cambiarActivoProveedorAction } from '@/modules/proveedores/actions';
 import ProveedorForm from './ProveedorForm';
@@ -6,6 +7,7 @@ import ProveedorForm from './ProveedorForm';
 export const metadata = { title: 'Proveedores · Nauty Blue' };
 
 export default async function ProveedoresPage() {
+  await requerirRol('ADMIN', 'USUARIO');
   const proveedores = await listarProveedores();
 
   return (

@@ -2,10 +2,12 @@
 
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { requerirAdmin, requerirSesion, crearSesion, cerrarSesion, inicioPara } from '@/lib/auth';
 import { RUTA_CAMBIAR_CONTRASENA } from '@/lib/session-token';
 import { erroresPorCampo } from '@/lib/validacion';
+import { contarIntento, olvidarIntentos, ESPERA_MIN } from '@/lib/intentos';
 import { autenticar, crearUsuario, cambiarActivoUsuario, restablecerPassword, cambiarPassword } from './service';
 
 const usuarioSchema = z.object({
@@ -15,16 +17,34 @@ const usuarioSchema = z.object({
   rol: z.enum(['ADMIN', 'USUARIO', 'VERIFICADOR', 'CORTE'], { errorMap: () => ({ message: 'Rol no válido' }) }),
 });
 
+// Qué hacer si no recuerda la contraseña (el botón está en Usuarios).
+const PEDIR_OTRA = 'Si no la recuerdas, pídele al administrador que te cree otra: en Usuarios, con el botón Restablecer.';
+
+/** Equipo o red de donde entran (por el túnel de Cloudflare viene en cf-connecting-ip). */
+async function ipDeQuienEntra() {
+  const h = await headers();
+  return (h.get('cf-connecting-ip') || h.get('x-forwarded-for')?.split(',')[0] || '').trim().slice(0, 60);
+}
+
 export async function loginAction(_estadoPrevio, formData) {
-  const email = String(formData.get('email') ?? '').trim().toLowerCase();
+  const email = String(formData.get('email') ?? '').trim().toLowerCase().slice(0, 200);
   const password = String(formData.get('password') ?? '');
   if (!email || !password) {
     return { error: 'Escribe tu correo y contraseña', email };
   }
+  const intento = contarIntento(email, await ipDeQuienEntra());
+  if (intento.espera) {
+    return { error: `Demasiados intentos. Espera ${intento.espera} ${intento.espera === 1 ? 'minuto' : 'minutos'} para volver a probar. ${PEDIR_OTRA}`, email };
+  }
   const usuario = await autenticar(email, password);
   if (!usuario) {
-    return { error: 'Correo o contraseña incorrectos', email };
+    const { quedan } = intento;
+    const cuantos = quedan === 0
+      ? `Ahora debes esperar ${ESPERA_MIN} minutos para volver a probar.`
+      : quedan <= 2 ? `Te ${quedan === 1 ? 'queda 1 intento' : `quedan ${quedan} intentos`}.` : '';
+    return { error: ['Correo o contraseña incorrectos.', cuantos, PEDIR_OTRA].filter(Boolean).join(' '), email };
   }
+  olvidarIntentos(email);
   await crearSesion(usuario);
   // Con contraseña temporal, primero debe cambiarla.
   redirect(usuario.debeCambiarPassword ? RUTA_CAMBIAR_CONTRASENA : inicioPara(usuario.rol));
@@ -76,6 +96,8 @@ export async function restablecerPasswordAction(id, _estadoPrevio, formData) {
 
   const respuesta = await restablecerPassword(Number(id), resultado.data);
   if (!respuesta.ok) return respuesta;
+  // Si estaba esperando por claves malas, ya puede entrar con la nueva.
+  olvidarIntentos(respuesta.usuario.email);
   revalidatePath('/usuarios');
   return {
     ok: true,

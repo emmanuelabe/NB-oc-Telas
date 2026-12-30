@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { requerirRol } from '@/lib/auth';
 import { listarOrdenes } from '@/modules/ordenes-compra/service';
 import { listarProveedores } from '@/modules/proveedores/service';
 import { formatoMoneda, esFechaValida } from '@/lib/formato';
@@ -37,6 +38,7 @@ function leerBusqueda(sp) {
 }
 
 export default async function OrdenesPage({ searchParams }) {
+  await requerirRol('ADMIN', 'USUARIO');
   const sp = await searchParams;
   const busqueda = leerBusqueda(sp);
   const pagina = Math.max(1, parseInt(texto(sp.pagina), 10) || 1);

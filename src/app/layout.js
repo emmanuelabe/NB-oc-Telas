@@ -1,6 +1,9 @@
 import DespertarPantalla from '@/components/DespertarPantalla';
 import './globals.css';
 
+// Cada visita lleva su propio código de seguridad (ver middleware): ninguna página se deja armada de antes.
+export const dynamic = 'force-dynamic';
+
 export const metadata = {
   title: 'Nauty Blue · Compras',
   description: 'Registro de órdenes de compra de telas',
